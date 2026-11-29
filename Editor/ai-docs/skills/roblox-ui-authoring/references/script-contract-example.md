@@ -9,7 +9,7 @@ RewardUI.Panel 下已有 TitleTxt、StatusTxt 和 ClaimBtn。下例配对展示�
 单条奖励接入契约
 
 职责边界
-  View 绑定按钮、渲染文字与点击许可。游戏接入提供奖励状态、校验资格并处理请求。
+  View 按奖励状态更新文字和点击许可。客户端接入订阅状态并发请求。服务端校验资格并负责发奖。
 
 Config
   entryId: string，必填，稳定奖励条目 ID。
@@ -30,8 +30,9 @@ State（首次显示前提供完整状态）
   3. 实现 OnReady()，先父方法绑定节点，再 BindUIData()、Show()。
      需要订阅时覆写 BindUIData()，读取完整状态、RefreshUI() 并订阅一次，取代父类的单次刷新。
      TrackConnection(connection) 托管并返回原连接。后续写入完整 State，再调用 RefreshUI()。
-  4. 必须实现 OnUIAction(action: string, payload: table)。检查 Claim 和 entryId，防重并发送请求；
-     服务端校验并发奖，收到结果后刷新。父实现会报错，此处不调用 Super。
+  4. 必须实现 OnUIAction(action: string, payload: table)，用 Claim 和 entryId 发送请求。
+     按钮继续按当前状态工作。服务端校验领取资格，保证每份奖励只发一次并同步权威状态。
+     客户端收到数据更新后刷新。父实现会报错，此处不调用 Super。
   5. 项目仅调用 Show()/Hide()。继承的 OnShow() 刷新当前状态，隐藏期间保留订阅。
      Render、按钮绑定、EmitUIAction 和 SetButtonEnabled 由 View 管理。
   6. 有未托管资源时覆写 Dtor()：释放资源、阻止过期回调，再调用父 Dtor()。
@@ -150,7 +151,7 @@ end
 return CRewardPreview
 ```
 
-运行示例并点击 Claim，检查状态从 Claimable 变为 Claimed。再分别提供 Locked 和带 error 的状态，核对按钮与提示。
+运行示例并点击 Claim，检查状态从 Claimable 变为 Claimed。再分别提供 Locked 和带 error 的状态，核对按钮与提示。模拟只接收动作、暂不更新状态时，验证 Claim 仍可点击。
 
 ## 字典字段示例
 
