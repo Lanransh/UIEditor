@@ -220,12 +220,13 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
   </section>;
 }
 
-export function DocumentPreview({ document: shown, strategy, imageAssets, selected: selection, runtime, onNodePointerDown, onResize }: {
+export function DocumentPreview({ document: shown, strategy, imageAssets, selected: selection, runtime, respectRootEnabled = runtime?.active, onNodePointerDown, onResize }: {
   document: UIDocument;
   strategy: ProjectStrategy;
   imageAssets?: ImageAsset[];
   selected?: UINode;
   runtime?: Pick<DocumentEditor['runtime'], 'active' | 'frame' | 'activate'>;
+  respectRootEnabled?: boolean;
   onNodePointerDown?: (event: PointerEvent, node: UINode) => void;
   onResize?: (event: PointerEvent, node: UINode) => void;
 }) {
@@ -299,5 +300,5 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, select
     </div>;
   }
   const rectangles = strategy.layout(shown.root, 1280, 720);
-  return <>{shown.root.properties.Enabled && shown.root.children.filter(isObject).map(node => renderNode(node, rectangles.get(node.id)!))}</>;
+  return <>{(!respectRootEnabled || shown.root.properties.Enabled) && shown.root.children.filter(isObject).map(node => renderNode(node, rectangles.get(node.id)!))}</>;
 }

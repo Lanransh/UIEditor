@@ -12,11 +12,10 @@ test('小组件聚焦实际尺寸，忽略不可见节点，保持文档不变',
   const hidden = robloxStrategy.createNode('Frame');
   hidden.properties.Visible = false;
   document.root.children.push(button, hidden);
+  document.root.properties.Enabled = false;
   const before = structuredClone(document);
   assert.deepEqual(stylePreviewBounds(document), { x: 598, y: 318, width: 84, height: 84 });
   assert.deepEqual(document, before);
-  document.root.properties.Enabled = false;
-  assert.deepEqual(stylePreviewBounds(document), { x: 0, y: 0, width: 1280, height: 720 });
 });
 
 test('多个组件合并范围，考虑 Scale、锚点和旋转', () => {

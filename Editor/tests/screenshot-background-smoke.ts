@@ -12,6 +12,10 @@ const output = await mkdtemp(resolve('test-results/screenshot-background-'));
 const parent = join(output, 'project'); await mkdir(parent);
 const { project } = await createProject(parent);
 const document = rewardExample();
+document.root.properties.Enabled = false;
+const [title, status, claim] = document.root.children;
+status.properties.Visible = false;
+claim.properties.BackgroundColor3 = '#315d9a';
 await writeDocument(join(project.path, 'interfaces', 'Reward.json'), document);
 const discovery = join(output, 'runtime/ui-editor-automation.json');
 const env: Record<string, string> = { ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)), UI_EDITOR_BACKGROUND: '0', UI_EDITOR_USER_DATA: join(output, 'runtime'), UI_EDITOR_OPEN_WORKSPACE: project.path };
@@ -59,7 +63,16 @@ try {
   const page = await app.firstWindow();
   await page.getByRole('button', { name: '运行', exact: true }).waitFor();
   await mutate('uie.document.open', { relativePath: 'Reward.json' });
-  await screenshot('foreground-design');
+  await screenshot('foreground-design', [0x31, 0x5d, 0x9a]);
+  const artboard = page.getByTestId('ui-artboard');
+  const thumbnail = page.getByRole('img', { name: 'Reward 缩略图', exact: true });
+  for (const surface of [artboard, thumbnail]) {
+    await surface.locator(`[data-node-id="${title.id}"]`).waitFor({ state: 'visible' });
+    assert.equal(await surface.locator(`[data-node-id="${status.id}"]`).count(), 0);
+  }
+  await artboard.locator(`[data-node-id="${title.id}"]`).click();
+  assert.equal(await page.getByLabel('节点名称', { exact: true }).inputValue(), title.name);
+  assert.equal((await call('uie.editor.get_state', { detail: 'full' })).document.root.properties.Enabled, false);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
   await screenshot('hidden-design');
   await app.evaluate(({ BrowserWindow }) => {
@@ -80,7 +93,11 @@ try {
   const button = (await call('uie.nodes.find', { name: 'ClaimButton', view: 'runtime' })).nodes[0];
   await mutate('uie.runtime.click', { id: button.id });
   await screenshot('minimized-claimed', [0x66, 0x77, 0x77]);
-  await screenshot('minimized-saved', undefined, { target: { library: 'project', documentId: document.id } });
+  await screenshot('minimized-saved', [0x31, 0x5d, 0x9a], { target: { library: 'project', documentId: document.id } });
+  await page.getByRole('button', { name: '隐藏', exact: true }).evaluate(button => (button as HTMLButtonElement).click());
+  await artboard.locator('[data-node-id]').first().waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: '打开', exact: true }).evaluate(button => (button as HTMLButtonElement).click());
+  await artboard.locator(`[data-node-id="${claim.id}"]`).waitFor({ state: 'visible' });
   await mutate('uie.runtime.control', { action: 'stop' });
   // Capture failure must also restore throttling and leave subsequent requests usable.
   await app.evaluate(({ BrowserWindow }) => {

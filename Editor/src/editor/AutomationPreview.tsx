@@ -50,6 +50,6 @@ export function AutomationPreview() {
     return () => { alive = false; };
   }, [document, bake, assets]);
   return <div style={{ position: 'fixed', inset: 0, width: 1280, height: 720, overflow: 'hidden', background: '#fff' }}>
-    {document && <DocumentPreview document={document} imageAssets={assets} strategy={robloxStrategy} />}
+    {document && <DocumentPreview document={document} imageAssets={assets} strategy={robloxStrategy} respectRootEnabled={!!bake} />}
   </div>;
 }

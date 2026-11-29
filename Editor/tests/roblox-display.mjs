@@ -24,7 +24,7 @@ try {
   const results = [];
   for (let i = 0; i < cases.length; i++) {
     await page.evaluate(i => window.displayQA.show(i), i);
-    await page.waitForFunction(i => document.querySelector('[data-node-id]')?.getAttribute('data-node-id') === window.displayQA.cases[i].document.root.children[0].id || !window.displayQA.cases[i].document.root.properties.Enabled, i);
+    await page.waitForFunction(i => document.querySelector('[data-node-id]')?.getAttribute('data-node-id') === window.displayQA.cases[i].document.root.children[0].id, i);
     await page.getByLabel('画布缩放').selectOption('1');
     const nodes = await page.evaluate(async () => {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
