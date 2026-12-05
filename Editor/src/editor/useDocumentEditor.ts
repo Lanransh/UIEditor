@@ -5,6 +5,7 @@ import { findNode, updateNode, type PropertyValue, type UIDocument, type UINode 
 import { useEditorHistory } from '../history/useEditorHistory';
 import { useHistoryShortcuts } from '../history/useHistoryShortcuts';
 import { projectStrategy } from './roblox';
+import { snapshotFontSizes } from './text';
 import { deleteNode, documentCommand, duplicateNode, insertNode, pasteNode, reparentNode } from './commands';
 import { useRuntime } from './useRuntime';
 import { mergeSavedDocument } from './reloadDocument';
@@ -32,6 +33,7 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
   const [saved, setSaved] = useState(JSON.stringify(initial));
   const fileState = useRef({ path: null as string | null, saved: JSON.stringify(initial) });
   const [error, setError] = useState('');
+  const [miniExport, setMiniExport] = useState<{ path: string; warnings: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const operating = useRef(false);
   const clipboard = useRef<UINode | null>(null);
@@ -297,9 +299,18 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
       return result.value !== null;
     } finally { operating.current = false; setBusy(false); }
   }
+  async function writeMiniExport(snapshot: UIDocument) {
+    await window.document.fonts.ready;
+    const result = await window.projects.exportMini(snapshot, snapshotFontSizes(snapshot));
+    if (!result.ok) throw new Error(result.error);
+    setError('');
+    setMiniExport(result.value);
+    return result.value;
+  }
   const editor = { projectId: project.manifest.id, projectName: project.name, projectPath: project.path, strategy, document, inspectionDocument, inspectionBusy: busy || assetsLoading || (runtime.active && !runtime.ready), hasDocument, history, selected, select, editNode, editProperty, execute, add, reparent,
     inspectedAssetId, inspectAsset, clearAssetInspection, setAssetConfigurationDirty, assetConfigurationDirty,
     imageAssetRevision, documentAssetRevision, imageAssets, inspectImages: () => liveImageAssets.current, assetsLoading, refreshImages, configureImage, configureImageRobloxId, importImage, useImage, bakeImage,
+    miniExport, writeMiniExport, exportMini: () => run(async () => { await writeMiniExport(document); }),
     moveImage: (id: string, folder: string) => changeProjectImages(() => window.imageAssets.move(id, folder)),
     removeImage: (id: string) => changeProjectImages(() => window.imageAssets.remove(id)),
     location: documentLocation(project.path, path), newDocument, openDocument, openTemplate, saveTemplate, moveAsset, deleteAsset, save: (saveAs = false) => run(async () => { await save(saveAs); }),

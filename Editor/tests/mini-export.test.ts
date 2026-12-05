@@ -1,0 +1,143 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { writeMiniExport } from '../electron/mini/nodeIds';
+import { uiDirectory } from '../electron/mini/client';
+import { miniTree } from '../electron/mini/nodes';
+import { projectStrategy } from '../src/editor/roblox';
+import { dim, dim2 } from '../src/shared/uiDocument';
+
+test('Mini uses canvas layout for anchors, rotation, scale and sibling order', () => {
+  const strategy = projectStrategy('mini');
+  assert.equal(strategy.mode, 'mini');
+  const doc = strategy.createDocument('Rewards');
+  const button = strategy.createNode('TextButton');
+  Object.assign(button.properties, { Size: dim2(100, 60), Position: { x: dim(.5, 10), y: dim(.5, -5) }, AnchorPoint: { x: 1, y: .5 }, Rotation: 25, ZIndex: 4 });
+  const scale = strategy.createNode('UIScale');
+  scale.properties.Scale = 2;
+  button.children.push(scale);
+  const back = strategy.createNode('Frame'); back.name = 'Back';
+  doc.root.children.push(button, back);
+  const root = miniTree(doc);
+  assert.deepEqual(root.children.map(child => child.name), ['Back', 'TextButton']);
+  const { fields, children } = root.children[1];
+  assert.deepEqual([fields.HRelationLength, fields.VRelationLength], [550, 355]);
+  assert.deepEqual(fields.Scale, [2, 2]); assert.equal(fields.Rotation, 25);
+  assert.equal(children[0].fields.Rotation, 0); assert.deepEqual(children[0].fields.Scale, [1, 1]);
+});
+
+test('Mini reserves whole batches including existing node files and child indexes', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'mini-ids-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = join(root, 'UIEditorWorkspace'), starter = join(root, 'Code', 'ServiceNodes', 'StarterGui');
+  await mkdir(workspace); await mkdir(starter, { recursive: true });
+  await writeFile(join(starter, 'Existing.json'), JSON.stringify({ NodeId: '1199' }));
+  await writeFile(join(starter, 'childrenIndex'), '1201;Other\n');
+  const keys = Array.from({ length: 101 }, (_, i) => 'node:' + i);
+  const save = async (name: string, keys: string[]) => {
+    const path = await writeMiniExport(workspace, name, 'doc-' + name, keys, async ids => new Map([
+      ['Code/ServiceNodes/StarterGui/' + name + '.json', Buffer.from(JSON.stringify(Object.fromEntries(ids)))],
+    ]));
+    return JSON.parse(await readFile(path, 'utf8'));
+  };
+  const first = await save('Rewards', keys);
+  assert.equal(first[keys[0]], 1300);
+  assert.equal((await save('Inventory', ['root'])).root, 1500);
+  const next = await save('Rewards', [...keys.map(k => 'label:' + k), ...keys.slice().reverse()]);
+  for (const key of keys) assert.equal(next[key], first[key]);
+  assert.ok(Object.values(next).includes(1600));
+  const ledger = join(workspace, 'mini-node-batches.json');
+  const before = await readFile(ledger);
+  for (const name of ['Rewards', 'Failed']) {
+    await assert.rejects(writeMiniExport(workspace, name, 'doc-' + name, ['extra'], async () => { throw new Error('bake failed'); }), /bake failed/);
+  }
+  assert.deepEqual(await readFile(ledger), before);
+  assert.deepEqual(JSON.parse(await readFile(join(starter, 'Rewards.json'), 'utf8')), next);
+  assert.equal(await readFile(join(starter, 'childrenIndex'), 'utf8'), '1201;Other\n' + next['label:' + keys[0]] + ';Rewards\n1500;Inventory\n');
+  await assert.rejects(save('Existing', ['root']), /同名/);
+  await assert.rejects(save('Other', ['root']), /同名/);
+  await assert.rejects(save('Oversized', Array.from({ length: 8901 }, (_, i) => String(i))), /空位/);
+});
+
+test('Mini reports unsupported clipping and group opacity and skips fully transparent groups', () => {
+  const strategy = projectStrategy('mini');
+  const doc = strategy.createDocument('Rewards');
+  const group = strategy.createNode('CanvasGroup');
+  group.properties.GroupTransparency = 0.5;
+  const scroll = strategy.createNode('ScrollingFrame');
+  const frame = strategy.createNode('Frame');
+  frame.properties.ClipsDescendants = true;
+  const button = strategy.createNode('TextButton');
+  button.properties.Position = dim2(0, 300);
+  frame.children.push(button);
+  scroll.children.push(frame);
+  group.children.push(scroll);
+  doc.root.children.push(group);
+  const warnings: string[] = [];
+  miniTree(doc, {}, warnings);
+  assert.ok(warnings.some(message => message.includes('CanvasGroup') && message.includes('GroupTransparency')));
+  for (const name of ['ScrollingFrame', 'Frame']) assert.ok(warnings.some(message => message.startsWith(name + '：') && message.includes('裁剪')));
+  group.properties.GroupTransparency = 1;
+  const hiddenWarnings: string[] = [];
+  assert.equal(miniTree(doc, {}, hiddenWarnings).children.length, 0);
+  assert.deepEqual(hiddenWarnings, []);
+});
+
+test('Mini native list keeps its background and reports unsupported decoration', () => {
+  const strategy = projectStrategy('mini');
+  const doc = strategy.createDocument('Menu');
+  const list = strategy.createNode('ScrollingFrame');
+  list.properties.BackgroundColor3 = '#123456';
+  list.properties.BackgroundTransparency = 0.5;
+  list.children.push(strategy.createNode('UIListLayout'), strategy.createNode('UIGradient'));
+  doc.root.children.push(list);
+  const warnings: string[] = [];
+  const exported = miniTree(doc, {}, warnings).children[0];
+  assert.equal(exported.kind, 'List');
+  assert.deepEqual(exported.fields.FillColor, [18, 52, 86, 128]);
+  assert.ok(warnings.some(w => w.includes(list.name) && w.includes('UIGradient')));
+});
+
+test('a legacy export acquires its document owner only after confirmation', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'mini-owner-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = join(root, 'UIEditorWorkspace');
+  await mkdir(workspace);
+  const ledger = join(workspace, 'mini-node-batches.json');
+  const old = JSON.stringify([{ name: '_CON', start: 1100, size: 100, installed: true, ids: { root: 1107 } }]);
+  await writeFile(ledger, old);
+  const build = async (ids: ReadonlyMap<string, number>) => {
+    assert.equal(ids.get('root'), 1107);
+    return new Map([['Code/ServiceNodes/StarterGui/_CON.json', Buffer.from('{"NodeId":"1107"}')]]);
+  };
+  const save = (id: string, accept: boolean) => writeMiniExport(workspace, '_CON', id, ['root'], build, undefined, async () => accept);
+  await assert.rejects(save('first', false), /已取消/);
+  assert.equal(await readFile(ledger, 'utf8'), old);
+  await save('first', true);
+  assert.equal(JSON.parse(await readFile(ledger, 'utf8'))[0].documentId, 'first');
+  await assert.rejects(save('second', true), /其他文档/);
+});
+
+test('canceling a component-only reward migration preserves the game and workspace', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'mini-migration-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = join(root, 'UIEditorWorkspace');
+  await mkdir(workspace);
+  await mkdir(join(root, uiDirectory), { recursive: true });
+  const component = 'COnlineRewardUICompClass';
+  const path = uiDirectory + component + '.lua';
+  await writeFile(join(root, path), '-- existing component');
+  await writeFile(join(root, uiDirectory, 'childrenIndex'), '');
+  const presentation = { name: 'OnlineRewardUI', component, view: 'OnlineRewardUIView', source: '', online: true };
+  const prompts: string[][] = [];
+  await assert.rejects(writeMiniExport(workspace, presentation.name, 'doc-rewards', ['root'], async () => new Map(), presentation,
+    async paths => { prompts.push(paths); return false; }), /已取消/);
+  assert.deepEqual(prompts, [[path]]);
+  assert.equal(await readFile(join(root, path), 'utf8'), '-- existing component');
+  assert.equal(await readFile(join(root, uiDirectory, 'childrenIndex'), 'utf8'), '');
+  for (const file of [join(workspace, 'mini-node-batches.json'), join(root, uiDirectory, presentation.view + '.lua')]) {
+    await assert.rejects(readFile(file), { code: 'ENOENT' });
+  }
+});

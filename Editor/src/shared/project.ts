@@ -5,7 +5,7 @@ export const WORKSPACE_DIRECTORY = 'UIEditorWorkspace';
 export interface ProjectManifest {
   version: 1;
   id: string;
-  mode: 'roblox';
+  mode: 'roblox' | 'mini';
   createdAt: string;
 }
 
@@ -22,6 +22,7 @@ export interface RecentProject {
 
 export interface RecentProjectView extends RecentProject {
   name: string;
+  mode?: ProjectManifest['mode'];
   problem?: string;
 }
 
@@ -39,7 +40,7 @@ export interface TemplateStylePreview {
   templates: { path: string; document: UIDocument }[];
 }
 
-export type CreateProjectSource = { kind: 'style'; id: string } | { kind: 'recent'; path: string };
+export type CreateProjectSource = { kind: 'mini' } | { kind: 'style'; id: string } | { kind: 'recent'; path: string };
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -50,6 +51,7 @@ export interface ProjectAPI {
   openStartup(): Promise<Result<Project | null>>;
   onActivated(callback: (project: Project) => void): () => void;
   create(source?: string | CreateProjectSource): Promise<Result<Project | null>>;
+  exportMini(document: UIDocument, fontSizes: Record<string, number>): Promise<Result<{ path: string; warnings: string[] }>>;
   listStyles(): Promise<Result<TemplateStyle[]>>;
   previewStyle(id: string): Promise<Result<TemplateStylePreview>>;
   open(): Promise<Result<Project | null>>;

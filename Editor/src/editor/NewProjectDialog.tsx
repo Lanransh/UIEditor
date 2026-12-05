@@ -20,6 +20,8 @@ export function NewProjectDialog({ recent, onCreate, onCancel }: { recent: Recen
   return <dialog ref={dialog} className="new-interface-dialog new-project-dialog" onCancel={onCancel} aria-labelledby="new-project-title">
     <form onSubmit={event => { event.preventDefault(); onCreate(source); }}>
       <h2 id="new-project-title">创建工程</h2>
+      <label>工程类型 <select value={source?.kind === 'mini' ? 'mini' : 'roblox'} onChange={e => setSource(e.target.value === 'mini' ? { kind: 'mini' } : undefined)}><option value="roblox">Roblox</option><option value="mini">Mini</option></select></label>
+      {source?.kind !== 'mini' && <>
       <fieldset className="template-source-options" aria-describedby="template-style-help">
         <legend>选择模板风格</legend>
         {error && <p role="alert">{error}</p>}
@@ -50,7 +52,8 @@ export function NewProjectDialog({ recent, onCreate, onCancel }: { recent: Recen
       </fieldset>
       <p id="template-clone-help">历史克隆与风格选择互斥，仅从来源工程复制模板参考，不复制来源提示词、项目UI或项目图片。新工程会获得独立的 Roblox AI 工作区。下一步选择新工程的父文件夹。</p>
       </>}
-      <div className="new-interface-actions"><button type="button" onClick={onCancel}>取消</button><button type="submit" disabled={!styles && !error}>下一步</button></div>
+      </>}
+      <div className="new-interface-actions"><button type="button" onClick={onCancel}>取消</button><button type="submit" disabled={source?.kind !== 'mini' && !styles && !error}>下一步</button></div>
     </form>
   </dialog>;
 }

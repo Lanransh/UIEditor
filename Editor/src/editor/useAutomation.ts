@@ -141,6 +141,7 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
             writable(); f.busy(true);
             try {
               const snapshot = structuredClone(resolved());
+              if (e.strategy.mode === 'mini') return { ...stamp(), ...await e.writeMiniExport(snapshot) };
               const missing = findUnconfiguredRobloxImages(snapshot, e.inspectImages());
               if (missing.length) throw new Error(`请先上传所有未配置 Roblox ID 的图片：${missing.flatMap(image => image.nodePaths).join('、')}`);
               const targets = await window.toolkit.discover();

@@ -9,6 +9,7 @@ export interface UINode {
   properties: Record<string, PropertyValue>;
   children: UINode[];
   imageAssetId?: string;
+  miniAction?: string;
 }
 export interface UIDocument {
   format: 'roblox-ui';
@@ -18,8 +19,12 @@ export interface UIDocument {
   canvas: { width: 1280; height: 720 };
   root: UINode;
   scripts: UIScripts;
+  miniPresentation?: 'onlineReward' | 'custom';
 }
 export type JSONValue = null | boolean | number | string | JSONValue[] | { [key: string]: JSONValue };
+export function miniExportPresentation(document: UIDocument): 'onlineReward' | 'custom' {
+  return document.name.trim() === 'OnlineRewardUI' && document.miniPresentation !== 'custom' ? 'onlineReward' : 'custom';
+}
 const reservedNames = new Set('and break do else elseif end false for function if in local nil not or repeat return then true until while continue type export const'.split(' '));
 export function interfaceNameError(name: string): string {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name.trim())) return '名称只能包含英文字母、数字和下划线，且不能以数字开头。';

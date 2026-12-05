@@ -75,7 +75,7 @@ export function auxiliary(node: UINode, className: string) { return node.childre
 
 export class RobloxProjectStrategy implements ProjectStrategy {
   readonly automation = robloxAutomation;
-  readonly mode = 'roblox' as const;
+  constructor(readonly mode: ProjectStrategy['mode'] = 'roblox') {}
   readonly nodes = nodeDefinitions;
   createNode(className: string): UINode {
     const definition = this.nodes[className];
@@ -97,13 +97,16 @@ export class RobloxProjectStrategy implements ProjectStrategy {
   validate(source: unknown): UIDocument {
     if (!isRecord(source)) throw new Error('界面格式或版本不支持。');
     source = structuredClone(source);
-    if (!exact(source, ['format', 'version', 'id', 'name', 'canvas', 'root', 'scripts']) || source.format !== 'roblox-ui' || ![2, 3].includes(source.version as number)) throw new Error('界面格式或版本不支持。');
+    const mini = isRecord(source) && Object.hasOwn(source, 'miniPresentation');
+    if (!exact(source, ['format', 'version', 'id', 'name', 'canvas', 'root', 'scripts', ...(mini ? ['miniPresentation'] : [])]) || source.format !== 'roblox-ui' || ![2, 3].includes(source.version as number)) throw new Error('界面格式或版本不支持。');
+    if (mini && source.miniPresentation !== 'onlineReward' && source.miniPresentation !== 'custom') throw new Error('未知 Mini 展示绑定。');
     if (typeof source.id !== 'string' || !source.id.trim() || typeof source.name !== 'string' || !source.name.trim() || !exact(source.canvas, ['width', 'height']) || source.canvas.width !== 1280 || source.canvas.height !== 720) throw new Error('界面名称、ID 或画布尺寸无效。');
     const ids = new Set<string>();
     let count = 0;
     const check = (value: unknown, depth: number): UINode => {
       if (++count > 5000 || depth > 64) throw new Error('界面最多支持 5000 个节点、64 层。');
-      if (!isRecord(value) || Object.keys(value).some(key => !['id', 'name', 'className', 'properties', 'children', 'imageAssetId'].includes(key)) || typeof value.id !== 'string' || !value.id.trim() || ids.has(value.id) || typeof value.name !== 'string' || !value.name.trim() || typeof value.className !== 'string' || !Object.hasOwn(this.nodes, value.className) || !Array.isArray(value.children)) throw new Error('节点类型、名称、ID 或层级无效（ID 不可重复）。');
+      if (!isRecord(value) || Object.keys(value).some(key => !['id', 'name', 'className', 'properties', 'children', 'imageAssetId', 'miniAction'].includes(key)) || typeof value.id !== 'string' || !value.id.trim() || ids.has(value.id) || typeof value.name !== 'string' || !value.name.trim() || typeof value.className !== 'string' || !Object.hasOwn(this.nodes, value.className) || !Array.isArray(value.children)) throw new Error('节点类型、名称、ID 或层级无效（ID 不可重复）。');
+      if (Object.hasOwn(value, 'miniAction') && (!value.className.endsWith('Button') || typeof value.miniAction !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(value.miniAction))) throw new Error('Mini 按钮动作需要有效的英文标识。');
       if (Object.hasOwn(value, 'imageAssetId') && (!value.className.startsWith('Image') || typeof value.imageAssetId !== 'string' || !value.imageAssetId.trim() || value.imageAssetId.length > 160)) throw new Error('图片资产引用无效。');
       ids.add(value.id);
       const definition = this.nodes[value.className];
@@ -134,4 +137,5 @@ export class RobloxProjectStrategy implements ProjectStrategy {
   layout(parent: UINode, width: number, height: number): Map<string, PreviewRect> { return layoutChildren(parent, width, height); }
 }
 export const robloxStrategy = new RobloxProjectStrategy();
-export function projectStrategy(mode: 'roblox'): ProjectStrategy { if (mode === 'roblox') return robloxStrategy; throw new Error('不支持的工程模式'); }
+const miniStrategy = new RobloxProjectStrategy('mini');
+export function projectStrategy(mode: ProjectStrategy['mode']): ProjectStrategy { return mode === 'mini' ? miniStrategy : robloxStrategy; }

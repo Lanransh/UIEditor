@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
-import type { UINode } from '../shared/uiDocument';
+import type { UIDocument, UINode } from '../shared/uiDocument';
 import { auxiliary } from './roblox';
+import { canvasContentSize, layoutChildren } from './layout';
 
 export function textFont(font: unknown): CSSProperties {
   const family = font === 'Arial' ? 'Roblox Arimo' : String(font).startsWith('Gotham') ? 'Roblox Montserrat' : 'Roblox Source Sans Pro';
@@ -8,6 +9,24 @@ export function textFont(font: unknown): CSSProperties {
 }
 
 let measure: HTMLDivElement | undefined;
+export function snapshotFontSizes(snapshot: UIDocument) {
+  const sizes: Record<string, number> = Object.create(null);
+  function visit(node: UINode, width: number, height: number) {
+    if (node.className.startsWith('Text')) {
+      sizes[node.id] = textFontSize(node, String(node.properties.Text || node.properties.PlaceholderText || ''), width, height);
+    }
+    if (!node.children.length) return;
+    const content = canvasContentSize(node, width, height);
+    const rects = layoutChildren(node, content.width, content.height);
+    for (const child of node.children) {
+      const rect = rects.get(child.id);
+      if (rect) visit(child, rect.width, rect.height);
+    }
+  }
+  visit(snapshot.root, snapshot.canvas.width, snapshot.canvas.height);
+  return sizes;
+}
+
 export function textFontSize(node: UINode, text: string, width: number, height: number): number {
   if (!node.properties.TextScaled) return Math.floor(node.properties.TextSize as number);
   const constraint = auxiliary(node, 'UITextSizeConstraint')?.properties;

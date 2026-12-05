@@ -16,7 +16,7 @@ export interface NodeDefinition {
 export interface PreviewRect { x: number; y: number; width: number; height: number; scale: number }
 export interface ProjectStrategy {
   automation: AutomationCapabilities;
-  mode: 'roblox';
+  mode: 'roblox' | 'mini';
   nodes: Record<string, NodeDefinition>;
   createDocument(name?: string): UIDocument;
   createNode(className: string): UINode;

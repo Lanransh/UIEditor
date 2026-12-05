@@ -11,7 +11,7 @@ export interface ImageAsset {
   folder?: string;
 }
 export interface ImageAssetUpdate { id: string; name: string; tags: string; robloxId: string }
-export interface BakePreviewConfig { nodeId: string; width: number; height: number }
+export interface BakePreviewConfig { mini?: 'layer' | 'merged'; nodeId: string; width: number; height: number }
 export interface ImageAssetAPI {
   list(): Promise<Result<ImageAsset[]>>;
   import(library: ImageLibrary): Promise<Result<ImageAsset | null>>;

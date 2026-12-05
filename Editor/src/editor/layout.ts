@@ -3,6 +3,10 @@ import type { PreviewRect } from './strategy';
 import { auxiliary, isObject, layoutComponent } from './roblox';
 
 export const pixels = (value: UDim, total: number) => value.scale * total + value.offset;
+export function canvasContentSize(node: UINode, width: number, height: number) {
+  const canvas = node.properties.CanvasSize as UDim2 | undefined;
+  return canvas ? { width: Math.max(width, pixels(canvas.x, width)), height: Math.max(height, pixels(canvas.y, height)) } : { width, height };
+}
 const align = (value: unknown) => value === 'Center' ? .5 : value === 'Right' || value === 'Bottom' ? 1 : 0;
 export function constrainedSize(node: UINode, width: number, height: number) {
   const ratio = auxiliary(node, 'UIAspectRatioConstraint')?.properties;

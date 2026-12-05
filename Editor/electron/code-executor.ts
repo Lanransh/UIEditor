@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { robloxStrategy } from '../src/editor/roblox';
+import { projectStrategy, robloxStrategy } from '../src/editor/roblox';
 import { type UIDocument, type UINode } from '../src/shared/uiDocument';
 import type { ProjectStrategy } from '../src/editor/strategy';
 import { resolveImageAssets, type ImageAsset } from '../src/shared/imageAssets';
@@ -51,5 +51,6 @@ export async function executeCode(adapter: CodeAdapter, directory: string, docum
 }
 export function getCodeAdapter(projectType: string): CodeAdapter {
   if (projectType === 'roblox') return robloxCodeAdapter;
+  if (projectType === 'mini') return { ...robloxCodeAdapter, strategy: projectStrategy('mini') };
   throw new Error(`未注册 ${projectType} 的代码执行器。`);
 }

@@ -17,6 +17,7 @@ const api: ProjectAPI = {
     return () => ipcRenderer.removeListener('project:activated', listener);
   },
   create: templateSource => ipcRenderer.invoke('project:create', templateSource),
+  exportMini: (document, fontSizes) => ipcRenderer.invoke('project:export-mini', { document, fontSizes }),
   listStyles: () => ipcRenderer.invoke('project:list-styles'),
   previewStyle: id => ipcRenderer.invoke('project:preview-style', id),
   open: () => ipcRenderer.invoke('project:open'),

@@ -130,14 +130,14 @@ test('已有空目录、非工程目录和同名文件均不被覆盖', async t 
   assert.equal(await readFile(path, 'utf8'), 'keep');
 });
 
-test('损坏文件、错误版本、非 Roblox 模式和无效身份被拒绝', async t => {
+test('损坏文件、错误版本、未知模式和无效身份被拒绝', async t => {
   const root = await fixture(t);
   const { project } = await createProject(root);
   const file = join(project.path, 'project.json');
   await writeFile(file, '{bad');
   await assert.rejects(openProject(project.path), /损坏/);
   for (const [override, message] of [
-    [{ version: 2 }, /版本/], [{ mode: 'mini' }, /模式/], [{ id: '' }, /ID/], [{ createdAt: 'invalid' }, /时间/],
+    [{ version: 2 }, /版本/], [{ mode: 'unknown' }, /模式/], [{ id: '' }, /ID/], [{ createdAt: 'invalid' }, /时间/],
   ] as const) {
     await writeFile(file, JSON.stringify({ ...project.manifest, ...override }));
     await assert.rejects(openProject(project.path), message);

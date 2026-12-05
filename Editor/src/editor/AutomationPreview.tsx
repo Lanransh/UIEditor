@@ -10,13 +10,33 @@ export function AutomationPreview() {
   const [document, setDocument] = useState<UIDocument | null>(null);
   const [assets, setAssets] = useState<ImageAsset[]>([]);
   const [bake, setBake] = useState<BakePreviewConfig | null>(null);
-  useEffect(() => { void Promise.all([window.automation.invoke('preview:document'), window.automation.invoke('preview:config'), window.automation.invoke('preview:assets')]).then(([document, config, assets]) => { setAssets(assets); setBake(config); setDocument(document); }); }, []);
+  useEffect(() => { void Promise.all([window.automation.invoke('preview:document'), window.automation.invoke('preview:config'), window.automation.invoke('preview:assets')]).then(([document, config, assets]) => {
+    // This IPC snapshot belongs to the isolated bake window.
+    if (config?.mini) {
+      function reveal(node: UINode): boolean {
+        if (node.id !== config!.nodeId && !node.children.some(reveal)) return false;
+        if ('Visible' in node.properties) node.properties.Visible = true;
+        return true;
+      }
+      reveal(document.root);
+      document.root.properties.Enabled = true;
+    }
+    setAssets(assets); setBake(config); setDocument(document);
+  }); }, []);
   useEffect(() => {
     if (!document) return;
     let alive = true;
     const images = new Set<string>();
     const previewFor = imagePreviewResolver(assets);
-    function collect(node: UINode) { const preview = previewFor(node); if (preview) images.add(preview.dataUrl); else if (bake && node.className.startsWith('Image') && (node.properties.Image || node.imageAssetId)) throw new Error(`图片 ${node.name} 在图片库中缺少本地图片，无法烘焙。`); node.children.forEach(collect); }
+    function collect(node: UINode) {
+      if (bake?.mini && (node.properties.Visible === false || (node.className === 'CanvasGroup' && node.properties.GroupTransparency === 1))) return;
+      const preview = previewFor(node);
+      if (preview) images.add(preview.dataUrl);
+      else if (bake && node.className.startsWith('Image') && (node.properties.Image || node.imageAssetId)) {
+        throw new Error(`图片 ${node.name} 在图片库中缺少本地图片，无法烘焙。`);
+      }
+      if (bake?.mini !== 'layer') node.children.forEach(collect);
+    }
     void (async () => {
       collect((bake && findNode(document.root, bake.nodeId)) || document.root);
       await Promise.all([...images].map(source => new Promise<void>((resolve, reject) => { const image = new Image(); image.onload = () => resolve(); image.onerror = () => bake ? reject(new Error('预览图片无法加载，无法烘焙。')) : resolve(); image.src = source; })));
@@ -29,6 +49,10 @@ export function AutomationPreview() {
         const width = parseFloat(source.style.width), height = parseFloat(source.style.height);
         if (!(width > 0 && height > 0)) throw new Error('节点尺寸为零，无法烘焙。');
         const clone = source.cloneNode(true) as HTMLElement;
+        if (bake.mini) {
+          if (bake.mini === 'layer') clone.querySelectorAll('[data-node-id]').forEach(child => child.remove());
+          clone.querySelectorAll('.preview-text, .preview-image-missing').forEach(element => element.remove());
+        }
         const computed = window.getComputedStyle(source);
         const padding = computed.outlineStyle === 'none' ? 0 : parseFloat(computed.outlineWidth) || 0;
         const scaleX = bake.width / (width + padding * 2), scaleY = bake.height / (height + padding * 2);

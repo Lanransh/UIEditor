@@ -1,10 +1,14 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } from 'electron';
 import { join, dirname, basename, relative, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { mkdir, stat, writeFile, rename } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import { miniTree, miniFiles, nodeKeys } from './mini/nodes';
+import { writeMiniExport } from './mini/nodeIds';
+import { makePresentation } from './mini/presentation';
+import { miniExportPresentation } from '../src/shared/uiDocument';
 import { createProject, describeError, openProject, RecentProjects } from './projects';
 import type { Project, Result, RecentProjectView } from '../src/shared/project';
 import { readDocument, writeDocument, safeFileName, listDocumentAssets, openDocumentAsset, moveDocumentAsset, deleteDocumentAsset, listTemplateFolders, templateFolderPath, documentAssetDirectory, documentBundlePath, saveDocumentBundle } from './documents';
@@ -112,8 +116,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         return { png: image.toPNG().toString('base64'), metadata: { width: image.getSize().width, height: image.getSize().height, zoom: 1, target, view: 'saved-design' } };
       } finally { if (timer) clearTimeout(timer); previews.delete(preview.webContents); preview.destroy(); }
     }
-    async function bakeScreenshot(document: UIDocument, bake: BakePreviewConfig): Promise<Buffer> {
-      const assets = await imageStore().list();
+    async function bakeScreenshot(document: UIDocument, bake: BakePreviewConfig, snapshotAssets?: ImageAsset[]): Promise<Buffer> {
+      const assets = snapshotAssets ?? await imageStore().list();
       const preview = new BrowserWindow({ width: bake.width, height: bake.height, useContentSize: true, transparent: true, backgroundColor: '#00000000', show: false, skipTaskbar: true, focusable: false,
         webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
       preview.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -405,7 +409,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     async function recentViews(): Promise<RecentProjectView[]> {
       return Promise.all((await recent.list()).map(async item => {
         const view: RecentProjectView = { ...item, name: basename(dirname(item.path)) || dirname(item.path) };
-        try { await openProject(item.path); } catch (error) { view.problem = describeError(error); }
+        try { view.mode = (await openProject(item.path)).manifest.mode; } catch (error) { view.problem = describeError(error); }
         return view;
       }));
     }
@@ -456,17 +460,19 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     handle('project:create', async input => {
       let source: string | undefined;
       let style: string | undefined;
+      let mode: Project['manifest']['mode'] = 'roblox';
       if (typeof input === 'string') source = await recent.resolveRecent(input);
       else if (input !== undefined) {
         if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('模板来源无效。');
         const value = input as Record<string, unknown>;
         if (value.kind === 'recent' && Object.keys(value).every(key => ['kind', 'path'].includes(key))) source = await recent.resolveRecent(value.path);
         else if (value.kind === 'style' && Object.keys(value).every(key => ['kind', 'id'].includes(key))) style = styleDirectory(stylesRoot, value.id);
+        else if (value.kind === 'mini' && Object.keys(value).length === 1) mode = 'mini';
         else throw new Error('模板来源无效；模板风格与历史工程克隆不能同时使用。');
       }
       const parent = await pick('选择父文件夹 — 将自动创建 UIEditorWorkspace');
       if (!parent) return null;
-      const result = await createProject(parent, source, style);
+      const result = await createProject(parent, source, style, mode);
       if (result.kind === 'existing') {
         const answer = await dialog.showMessageBox(window, { type: 'question', title: '工程已存在', message: '此位置已有有效工程，是否打开？', detail: result.project.path, buttons: ['打开工程', '取消'], defaultId: 0, cancelId: 1 });
         if (answer.response !== 0) return null;
@@ -601,6 +607,27 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       return { path, document: await writeDocument(path, document) };
     });
     const imageStore = () => new ImageAssetStore(runtime, requireProject().path, permanentImages);
+    handle('project:export-mini', async input => {
+      const project = requireProject();
+      if (project.manifest.mode !== 'mini') throw new Error('此工程不支持 MiniStudio 导出。');
+      const value = input as { document: unknown; fontSizes: Record<string, number> };
+      const document = robloxStrategy.validate(value.document);
+      if (!value.fontSizes || !Object.values(value.fontSizes).every(size => Number.isFinite(size) && size > 0)) throw new Error('文字字号无效。');
+      const warnings: string[] = [];
+      const tree = miniTree(document, value.fontSizes, warnings);
+      const presentation = makePresentation(tree, miniExportPresentation(document));
+      const assets = await imageStore().list();
+      const path = await writeMiniExport(project.path, tree.name, document.id, nodeKeys(tree), ids => miniFiles(tree, ids, async config => {
+        const png = await bakeScreenshot(document, config, assets);
+        const pixels = nativeImage.createFromBuffer(png).toBitmap();
+        for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) return png;
+        return null;
+      }), presentation, async paths => (await dialog.showMessageBox(window, {
+        type: 'question', title: '接入已有 Mini 界面', message: '允许本次导出更新下列已有文件或目录吗？',
+        detail: [dirname(project.path), ...paths].join('\n'), buttons: ['接入', '取消'], defaultId: 1, cancelId: 1,
+      })).response === 0);
+      return { path, warnings };
+    });
     handle('images:bake', async input => {
       const store = imageStore();
       const value = input as { document: unknown; nodeId: string; name: string; width: number; height: number };

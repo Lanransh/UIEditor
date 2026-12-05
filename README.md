@@ -1,7 +1,7 @@
 # UI 编辑器
 
-面向 Roblox UI 制作的独立 Windows 桌面应用。当前提供浅色 Hub、本地工程管理、Roblox UI 编辑、JSON 保存加载及 Luau 脚本运行模式。
-Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路径卡片与 Roblox 标识。
+面向 Roblox 和 MiniStudio UI 制作的独立 Windows 桌面应用。当前提供浅色 Hub、本地工程管理、Roblox UI 编辑、JSON 保存加载及 Luau 脚本运行模式。
+Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路径卡片与工程类型标识。
 
 ## 启动
 
@@ -16,11 +16,12 @@ Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路�
 
 ## 使用
 
-1. 点击“创建工程”，先选择整套模板风格，再选择父文件夹。程序创建固定的 `UIEditorWorkspace/project.json`，不要求输入名称；所有新工程生成最小 MCP 读取入口，`Editor/ai-docs/` 的公共指南与技能通过 `uie.docs.read/search` 按需读取，不复制到工作区；选定风格再从 `TemplateStyles/Roblox/` 复制模板到 `styles/templates/`，视觉规范、资源和专项 skills 进入 `styles/`。默认也可选择空白工程；有历史时保留仅克隆模板的兼容入口，与风格选择互斥。
+1. 点击“创建工程”，选择 Roblox 或 Mini 工程类型和父文件夹。Roblox 工程还可选择模板风格。程序创建固定的 `UIEditorWorkspace/project.json`，不要求输入名称；所有新工程生成最小 MCP 读取入口，`Editor/ai-docs/` 的公共指南与技能通过 `uie.docs.read/search` 按需读取，不复制到工作区；选定风格再从 `TemplateStyles/Roblox/` 复制模板到 `styles/templates/`，视觉规范、资源和专项 skills 进入 `styles/`。默认也可选择空白工程；有历史时保留仅克隆模板的兼容入口，与风格选择互斥。
 2. 工程创建后进入工作台，通过“文件 → 新建界面”创建 ScreenGui 或在底部“模板参考”中打开独立副本。鼠标移到左侧节点行，点击右侧“+”展开类型列表，选择类型即添加子节点；右侧编辑名称、父节点和属性，中间为 1280×720 画布。
 3. 点击“打开工程”选择已有的 `UIEditorWorkspace` 文件夹，或点击最近工程卡片。
 4. 同一父目录已有有效工程时，会询问是否打开；已有无效目录时不覆盖内容。
-5. 历史卡片的垃圾桶仅移出记录，不删除工程。工程移动后使用“打开工程”重新登记。
+5. 创建 Mini 工程时选择游戏项目根目录作为父文件夹。在设计模式点击“导出”，一次写入当前界面的节点、贴图、Lua 展示模块和客户端接入文件。节点位于游戏项目的 `Code/ServiceNodes/StarterGui/`，贴图位于 `Assets/UI/UIEditor/`。详见 [MiniStudio 工程导出](Docs/design/mini-export.md)。
+6. 历史卡片的垃圾桶仅移出记录，不删除工程。工程移动后使用“打开工程”重新登记。
 
 创建或打开工程会生成工作区 `Run.bat`，双击可直接打开该工程；移动工程或更换编辑器位置后，重新打开工程以更新启动路径。工作区 `.gitignore` 仅追加 `/Run.bat` 和 `/AGENTS.md`，工程 `project.json`、UI 文件和项目图片资产均可提交。已有忽略规则保留，用户自建 Run.bat 不会被覆盖。
 

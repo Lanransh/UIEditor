@@ -20,7 +20,7 @@ declare global { interface Window { projects: ProjectAPI } }
 export function App() {
   const [project, setProject] = useState<Project | null>(null);
   useEffect(() => window.projects.onActivated(setProject), []);
-  useEffect(() => { document.title = project ? `${project.name} · Roblox — UI 编辑器` : 'UI 编辑器'; }, [project]);
+  useEffect(() => { document.title = project ? `${project.name} · ${project.manifest.mode === 'mini' ? 'Mini' : 'Roblox'} — UI 编辑器` : 'UI 编辑器'; }, [project]);
   return project ? <Workspace key={project.path} project={project} onBack={() => setProject(null)} /> : <ProjectHub onOpen={setProject} />;
 }
 
@@ -82,7 +82,7 @@ function ProjectHub({ onOpen }: { onOpen: (project: Project) => void }) {
               <strong>{item.name}</strong><span title={item.path}>{item.path}</span>
               {item.problem ? <em><AlertTriangle size={14} />工程不可用 · {item.problem}</em> : <small>上次打开于 {new Date(item.lastOpenedAt).toLocaleString('zh-CN')}</small>}
             </span>
-            <span className="mode-badge">Roblox</span>
+            {item.mode && <span className="mode-badge">{item.mode === 'mini' ? 'Mini' : 'Roblox'}</span>}
           </button>
           <button className="project-remove" aria-label={`移出历史 ${item.name}`} title="仅移出历史，不会删除磁盘目录" disabled={busy} onClick={() => void remove(item.path)}><Trash2 size={16} /></button>
         </article>)}
@@ -97,7 +97,7 @@ function ProjectHub({ onOpen }: { onOpen: (project: Project) => void }) {
         <button className="secondary" onClick={() => setMcpSettings(true)}><Settings size={18} />设置</button>
       </div>
       <h1 id="hub-title">选择工程</h1>
-      <p>创建或打开一个 Roblox 工程，开始你的 UI 设计。</p>
+      <p>创建或打开一个 Roblox 或 Mini 工程，开始你的 UI 设计。</p>
       <div className="hub-actions">
         <button className="primary" disabled={busy} onClick={() => setCreatingProject(true)}><FolderPlus size={19} />创建工程</button>
         <button className="secondary" disabled={busy} onClick={() => void open(() => window.projects.open())}><FolderOpen size={19} />打开工程</button>
@@ -109,11 +109,11 @@ function ProjectHub({ onOpen }: { onOpen: (project: Project) => void }) {
       {error && <div className="error" role="alert"><AlertTriangle size={18} /><span>{error}</span>{recent === null && <button disabled={busy} onClick={() => void load()}>重试</button>}</div>}
       {recent === null && !error && <p className="hub-empty" role="status">正在加载工程历史…</p>}
       {recent && <>
-        {section('上次打开', <Clock3 size={18} />, recent.slice(0, 1), '还没有打开过工程，创建你的第一个 Roblox 工程吧。')}
+        {section('上次打开', <Clock3 size={18} />, recent.slice(0, 1), '还没有打开过工程，创建你的第一个工程吧。')}
         {section('最近工程', <Folder size={18} />, recent.slice(1), '暂无其他最近工程')}
       </>}
     </div>
-    <footer className="hub-footer"><span>UI 编辑器 · 基础版</span><span>本地工程 / Roblox</span></footer>
+    <footer className="hub-footer"><span>UI 编辑器 · 基础版</span><span>本地工程 / Roblox · Mini</span></footer>
     {mcpSettings && <McpSettings onClose={() => setMcpSettings(false)} />}
     {viewingStyles && <StyleLibraryDialog onClose={() => setViewingStyles(false)} />}
     {creatingProject && <NewProjectDialog recent={recent ?? []} onCancel={() => setCreatingProject(false)} onCreate={source => { setCreatingProject(false); void open(() => window.projects.create(source)); }} />}
@@ -244,13 +244,18 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
           <button disabled={editor.busy || !history.canRedo} title={history.redoLabel ?? undefined} onClick={history.redo}>重做 <span>Ctrl+Y / Ctrl+Shift+Z</span></button>
         </div>
       </details>
-      <BatchExportMenu editor={editor} />
+      {project.manifest.mode === 'roblox' && <BatchExportMenu editor={editor} />}
     </header>
     {creatingInterface && <NewInterfaceDialog onCancel={() => setCreatingInterface(false)} onCreate={name => { setCreatingInterface(false); void editor.newDocument(name); }} />}
     {savingTemplate && <SaveDocumentDialog editor={editor} onClose={() => setSavingTemplate(false)} />}
     {importing && !editor.runtime.active && project.manifest.mode === 'roblox' && <RobloxImportDialog document={editor.document} imageAssets={editor.imageAssets}
       saveAssetId={async (id, robloxId) => { await editor.configureImageRobloxId(id, robloxId); }}
       onClose={() => setImporting(false)} />}
+    {editor.miniExport && !editor.error && <div role="status">已导出 {editor.miniExport.path}
+      {editor.miniExport.warnings.length > 0 && <details><summary>导出提示（{editor.miniExport.warnings.length}）</summary>
+        <ul>{editor.miniExport.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
+      </details>}
+    </div>}
     {editor.error && <div className="editor-error" role="alert">{editor.error}</div>}
     <div className="workspace-content" ref={content}>
     <div className="workspace-body">
@@ -275,7 +280,14 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
               <button title="隐藏当前界面，保留运行状态" disabled={!editor.runtime.ready} onClick={() => void editor.runtime.hide()}><EyeOff size={12} aria-hidden="true" />隐藏</button>
             </div>
           </div>}
-          {!editor.runtime.active && <button className="runtime-import" disabled={!editor.hasDocument || editor.busy} onClick={() => setImporting(true)}>导出</button>}
+          {project.manifest.mode === 'mini' && editor.hasDocument && !editor.runtime.active && (editor.document.name.trim() !== 'OnlineRewardUI' || editor.document.miniPresentation === 'custom') && editor.selected.className.endsWith('Button') && <label>Mini 点击动作 <input key={editor.selected.id + ':' + (editor.selected.miniAction ?? '')} disabled={editor.busy} defaultValue={editor.selected.miniAction} placeholder="动作名称" onBlur={event => {
+              const action = event.target.value.trim();
+              if (action !== (editor.selected.miniAction ?? '')) editor.editNode(editor.selected.id, node => {
+                const { miniAction, ...button } = node;
+                return action ? { ...button, miniAction: action } : button;
+              }, '绑定 Mini 点击动作');
+            }} /></label>}
+          {!editor.runtime.active && <button className="runtime-import" disabled={!editor.hasDocument || editor.busy} onClick={() => project.manifest.mode === 'mini' ? void editor.exportMini() : setImporting(true)}>导出</button>}
         </div>
         {editor.location?.library === 'templates' && <div className="template-editing-banner" role="status" title={editor.path ?? undefined}>编辑模板 · {editor.location.relativePath}{editor.dirty ? ' · 未保存' : ''}</div>}
         <nav className="workspace-tabs" aria-label="工作区页签">{(['design', 'source', 'integration'] as const).map((tab, index) => <button key={tab} aria-pressed={workspaceTab === tab} disabled={!editor.hasDocument} onClick={() => setWorkspaceTab(tab)}>{['界面', '交互脚本', '接入脚本'][index]}</button>)}</nav>
@@ -306,6 +318,6 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
       <div className="bottom-output" hidden={bottomTab !== 'output'}><RuntimeOutput editor={editor} /></div>
     </section>
     </div>
-    <footer className="workspace-status"><span><i />{!editor.hasDocument ? '尚未打开界面' : editor.dirty ? '界面有未保存修改' : editor.path ? '界面已保存' : '新界面尚未保存'}</span><span title={editor.path ?? project.path}>Roblox · {editor.path?.split(/[\\/]/).at(-1) ?? (editor.hasDocument ? '1280 × 720' : project.name)}</span></footer>
+    <footer className="workspace-status"><span><i />{!editor.hasDocument ? '尚未打开界面' : editor.dirty ? '界面有未保存修改' : editor.path ? '界面已保存' : '新界面尚未保存'}</span><span title={editor.path ?? project.path}>{project.manifest.mode === 'mini' ? 'Mini' : 'Roblox'} · {editor.path?.split(/[\\/]/).at(-1) ?? (editor.hasDocument ? '1280 × 720' : project.name)}</span></footer>
   </main>;
 }

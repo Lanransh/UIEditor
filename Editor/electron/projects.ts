@@ -24,10 +24,10 @@ export function validateManifest(value: unknown): ProjectManifest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('工程文件结构无效。');
   const data = value as Record<string, unknown>;
   if (data.version !== 1) throw new Error('不支持此工程版本，当前仅支持版本 1。');
-  if (data.mode !== 'roblox') throw new Error('不支持此工程模式，当前仅支持 Roblox。');
+  if (data.mode !== 'roblox' && data.mode !== 'mini') throw new Error('不支持此工程模式。');
   if (typeof data.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(data.id)) throw new Error('工程 ID 无效。');
   if (typeof data.createdAt !== 'string' || !Number.isFinite(Date.parse(data.createdAt))) throw new Error('工程创建时间无效。');
-  return { version: 1, id: data.id, mode: 'roblox', createdAt: data.createdAt };
+  return { version: 1, id: data.id, mode: data.mode, createdAt: data.createdAt };
 }
 
 export async function openProject(directory: string): Promise<Project> {
@@ -41,7 +41,7 @@ export async function openProject(directory: string): Promise<Project> {
 
 export type CreateResult = { kind: 'created' | 'existing'; project: Project };
 
-export async function createProject(parent: string, templateSource?: string, styleSource?: string): Promise<CreateResult> {
+export async function createProject(parent: string, templateSource?: string, styleSource?: string, mode: ProjectManifest['mode'] = 'roblox'): Promise<CreateResult> {
   if (templateSource !== undefined && styleSource !== undefined) throw new Error('模板风格与历史工程克隆不能同时使用。');
   const directory = join(await realpath(parent), WORKSPACE_DIRECTORY);
   try {
@@ -51,7 +51,7 @@ export async function createProject(parent: string, templateSource?: string, sty
     try { return { kind: 'existing', project: await openProject(directory) }; }
     catch { throw new Error('UIEditorWorkspace 已存在，但不是有效工程。未修改其中的内容，请选择其他父文件夹。'); }
   }
-  const manifest: ProjectManifest = { version: 1, id: randomUUID(), mode: 'roblox', createdAt: new Date().toISOString() };
+  const manifest: ProjectManifest = { version: 1, id: randomUUID(), mode, createdAt: new Date().toISOString() };
   const file = join(directory, 'project.json');
   // Only remove a file after this operation has successfully created it.
   let fileCreated = false;
