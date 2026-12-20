@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { DocumentAsset, DocumentLibrary } from '../shared/documents';
 import type { DocumentEditor } from './useDocumentEditor';
@@ -8,10 +8,14 @@ import { DocumentPreview } from './Canvas';
 
 const libraryNames: Record<DocumentLibrary, string> = { permanent: '永久UI', project: '项目UI', templates: '模板参考' };
 
-function DocumentThumbnail({ asset, editor, library }: { asset: { name: string; path: string | null }; editor: DocumentEditor; library: DocumentLibrary }) {
+const DocumentThumbnail = memo(function DocumentThumbnail({ asset, currentDocument, imageAssets, strategy, library }: {
+  asset: { name: string; path: string | null };
+  currentDocument: UIDocument | null;
+  library: DocumentLibrary;
+} & Pick<DocumentEditor, 'imageAssets' | 'strategy'>) {
   const [saved, setSaved] = useState<UIDocument | null>(null);
   const [error, setError] = useState('');
-  const current = asset.path === editor.path;
+  const current = currentDocument !== null;
   useEffect(() => {
     if (current || !asset.path) return;
     let cancelled = false;
@@ -23,12 +27,12 @@ function DocumentThumbnail({ asset, editor, library }: { asset: { name: string; 
     }).catch(() => { if (!cancelled) setError('无法读取缩略图'); });
     return () => { cancelled = true; };
   }, [asset, current, library]);
-  const document = useMemo(() => current ? editor.document : saved ? resolveImageAssets(saved, editor.imageAssets) : null, [current, editor.document, saved, editor.imageAssets]);
+  const document = useMemo(() => currentDocument ?? (saved ? resolveImageAssets(saved, imageAssets) : null), [currentDocument, saved, imageAssets]);
   return <span className="ui-asset-preview ui-document-thumbnail" role="img" aria-label={`${asset.name} 缩略图`} title={error || undefined}>
-    {document ? <span className="ui-thumbnail-artboard" aria-hidden="true"><DocumentPreview document={document} imageAssets={editor.imageAssets} strategy={editor.strategy} /></span>
+    {document ? <span className="ui-thumbnail-artboard" aria-hidden="true"><DocumentPreview document={document} imageAssets={imageAssets} strategy={strategy} /></span>
       : <span className="ui-thumbnail-message">{error ? '预览不可用' : '加载中…'}</span>}
   </span>;
-}
+});
 
 export function DocumentAssets({ editor, library }: { editor: DocumentEditor; library: string }) {
   const [assets, setAssets] = useState<DocumentAsset[]>([]);
@@ -68,7 +72,9 @@ export function DocumentAssets({ editor, library }: { editor: DocumentEditor; li
     };
   }, [menu]);
 
-  const entries = assetLibrary === 'project' && editor.hasDocument && !editor.path ? [{ name: editor.document.name, path: null }, ...assets] : assets;
+  const entries = useMemo(() => assetLibrary === 'project' && editor.hasDocument && !editor.path
+    ? [{ name: editor.document.name, path: null }, ...assets] : assets,
+  [assetLibrary, editor.hasDocument, editor.path, editor.document.name, assets]);
   return <div className="document-assets" aria-label="UI 界面资产" aria-busy={loading || editor.busy}>
     {error && <div className="asset-error" role="alert">{error}<button disabled={editor.busy} onClick={() => refresh(value => value + 1)}>重试</button></div>}
     <div className="asset-grid">
@@ -80,7 +86,8 @@ export function DocumentAssets({ editor, library }: { editor: DocumentEditor; li
           const bounds = event.currentTarget.getBoundingClientRect();
           setMenu({ path: asset.path, x: Math.max(8, Math.min(event.clientX || bounds.left, window.innerWidth - 150)), y: Math.max(8, Math.min(event.clientY || bounds.bottom, window.innerHeight - 150)) });
         }}>
-        <DocumentThumbnail asset={asset} editor={editor} library={assetLibrary} />
+        <DocumentThumbnail asset={asset} currentDocument={asset.path === editor.path ? editor.document : null}
+          imageAssets={editor.imageAssets} strategy={editor.strategy} library={assetLibrary} />
         <span className="ui-asset-name">{asset.name}</span>
         {!asset.path && <small>未保存</small>}
       </button>)}
