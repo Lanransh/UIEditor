@@ -138,4 +138,7 @@ export class RobloxProjectStrategy implements ProjectStrategy {
 }
 export const robloxStrategy = new RobloxProjectStrategy();
 const miniStrategy = new RobloxProjectStrategy('mini');
-export function projectStrategy(mode: ProjectStrategy['mode']): ProjectStrategy { return mode === 'mini' ? miniStrategy : robloxStrategy; }
+export function projectStrategy(mode: import('../shared/project').ProjectManifest['mode']): ProjectStrategy {
+  if (mode === 'eggy') throw new Error('蛋仔派对工程暂未开放编辑功能。');
+  return mode === 'mini' ? miniStrategy : robloxStrategy;
+}

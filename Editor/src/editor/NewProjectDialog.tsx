@@ -17,11 +17,15 @@ export function NewProjectDialog({ recent, onCreate, onCancel }: { recent: Recen
     }).catch(() => { if (active) setError('无法读取模板风格库，请检查目录权限。'); });
     return () => { active = false; };
   }, []);
+  const mode = source?.kind === 'mini' || source?.kind === 'eggy' ? source.kind : 'roblox';
   return <dialog ref={dialog} className="new-interface-dialog new-project-dialog" onCancel={onCancel} aria-labelledby="new-project-title">
     <form onSubmit={event => { event.preventDefault(); onCreate(source); }}>
       <h2 id="new-project-title">创建工程</h2>
-      <label>工程类型 <select value={source?.kind === 'mini' ? 'mini' : 'roblox'} onChange={e => setSource(e.target.value === 'mini' ? { kind: 'mini' } : undefined)}><option value="roblox">Roblox</option><option value="mini">Mini</option></select></label>
-      {source?.kind !== 'mini' && <>
+      <label>工程类型 <select value={mode} onChange={e => {
+        const kind = e.target.value;
+        setSource(kind === 'mini' || kind === 'eggy' ? { kind } : undefined);
+      }}><option value="roblox">Roblox</option><option value="mini">Mini</option><option value="eggy">蛋仔派对</option></select></label>
+      {mode === 'roblox' && <>
       <fieldset className="template-source-options" aria-describedby="template-style-help">
         <legend>选择模板风格</legend>
         {error && <p role="alert">{error}</p>}
@@ -53,7 +57,7 @@ export function NewProjectDialog({ recent, onCreate, onCancel }: { recent: Recen
       <p id="template-clone-help">历史克隆与风格选择互斥，仅从来源工程复制模板参考，不复制来源提示词、项目UI或项目图片。新工程会获得独立的 Roblox AI 工作区。下一步选择新工程的父文件夹。</p>
       </>}
       </>}
-      <div className="new-interface-actions"><button type="button" onClick={onCancel}>取消</button><button type="submit" disabled={source?.kind !== 'mini' && !styles && !error}>下一步</button></div>
+      <div className="new-interface-actions"><button type="button" onClick={onCancel}>取消</button><button type="submit" disabled={mode === 'roblox' && !styles && !error}>下一步</button></div>
     </form>
   </dialog>;
 }

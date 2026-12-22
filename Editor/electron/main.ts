@@ -200,6 +200,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       if (request.name === 'uie.project.open') {
         if (typeof a.path !== 'string' || !isAbsolute(a.path)) throw new Error('path 必须是 UIEditorWorkspace 的绝对路径。');
         const project = await openProject(a.path);
+        if (project.manifest.mode === 'eggy') throw new Error('蛋仔派对工程暂不支持自动化编辑。');
         await waitForEditor(() => hubReady && (automationReady || !busy));
         const same = automationReady && activeProject?.path.toLowerCase() === project.path.toLowerCase();
         if (!same) {
@@ -467,7 +468,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         const value = input as Record<string, unknown>;
         if (value.kind === 'recent' && Object.keys(value).every(key => ['kind', 'path'].includes(key))) source = await recent.resolveRecent(value.path);
         else if (value.kind === 'style' && Object.keys(value).every(key => ['kind', 'id'].includes(key))) style = styleDirectory(stylesRoot, value.id);
-        else if (value.kind === 'mini' && Object.keys(value).length === 1) mode = 'mini';
+        else if ((value.kind === 'mini' || value.kind === 'eggy') && Object.keys(value).length === 1) mode = value.kind;
         else throw new Error('模板来源无效；模板风格与历史工程克隆不能同时使用。');
       }
       const parent = await pick('选择父文件夹 — 将自动创建 UIEditorWorkspace');

@@ -16,7 +16,7 @@ Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路�
 
 ## 使用
 
-1. 点击“创建工程”，选择 Roblox 或 Mini 工程类型和父文件夹。Roblox 工程还可选择模板风格。程序创建固定的 `UIEditorWorkspace/project.json`，不要求输入名称；所有新工程生成最小 MCP 读取入口，`Editor/ai-docs/` 的公共指南与技能通过 `uie.docs.read/search` 按需读取，不复制到工作区；选定风格再从 `TemplateStyles/Roblox/` 复制模板到 `styles/templates/`，视觉规范、资源和专项 skills 进入 `styles/`。默认也可选择空白工程；有历史时保留仅克隆模板的兼容入口，与风格选择互斥。
+1. 点击“创建工程”，选择 Roblox、Mini 或蛋仔派对工程类型和父文件夹。蛋仔派对目前仅支持工程管理。Roblox 工程还可选择模板风格。程序创建固定的 `UIEditorWorkspace/project.json`，不要求输入名称；所有新工程生成最小 MCP 读取入口，`Editor/ai-docs/` 的公共指南与技能通过 `uie.docs.read/search` 按需读取，不复制到工作区；选定风格再从 `TemplateStyles/Roblox/` 复制模板到 `styles/templates/`，视觉规范、资源和专项 skills 进入 `styles/`。默认也可选择空白工程；有历史时保留仅克隆模板的兼容入口，与风格选择互斥。
 2. 工程创建后进入工作台，通过“文件 → 新建界面”创建 ScreenGui 或在底部“模板参考”中打开独立副本。鼠标移到左侧节点行，点击右侧“+”展开类型列表，选择类型即添加子节点；右侧编辑名称、父节点和属性，中间为 1280×720 画布。
 3. 点击“打开工程”选择已有的 `UIEditorWorkspace` 文件夹，或点击最近工程卡片。
 4. 同一父目录已有有效工程时，会询问是否打开；已有无效目录时不覆盖内容。

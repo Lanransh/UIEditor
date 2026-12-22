@@ -24,7 +24,7 @@ export function validateManifest(value: unknown): ProjectManifest {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('工程文件结构无效。');
   const data = value as Record<string, unknown>;
   if (data.version !== 1) throw new Error('不支持此工程版本，当前仅支持版本 1。');
-  if (data.mode !== 'roblox' && data.mode !== 'mini') throw new Error('不支持此工程模式。');
+  if (data.mode !== 'roblox' && data.mode !== 'mini' && data.mode !== 'eggy') throw new Error('不支持此工程模式。');
   if (typeof data.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(data.id)) throw new Error('工程 ID 无效。');
   if (typeof data.createdAt !== 'string' || !Number.isFinite(Date.parse(data.createdAt))) throw new Error('工程创建时间无效。');
   return { version: 1, id: data.id, mode: data.mode, createdAt: data.createdAt };

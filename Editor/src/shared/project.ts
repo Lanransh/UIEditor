@@ -5,7 +5,7 @@ export const WORKSPACE_DIRECTORY = 'UIEditorWorkspace';
 export interface ProjectManifest {
   version: 1;
   id: string;
-  mode: 'roblox' | 'mini';
+  mode: 'roblox' | 'mini' | 'eggy';
   createdAt: string;
 }
 
@@ -40,7 +40,7 @@ export interface TemplateStylePreview {
   templates: { path: string; document: UIDocument }[];
 }
 
-export type CreateProjectSource = { kind: 'mini' } | { kind: 'style'; id: string } | { kind: 'recent'; path: string };
+export type CreateProjectSource = { kind: 'mini' | 'eggy' } | { kind: 'style'; id: string } | { kind: 'recent'; path: string };
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 

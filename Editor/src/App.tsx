@@ -15,12 +15,22 @@ import { McpSettings } from './editor/McpSettings';
 import { StyleLibraryDialog } from './editor/StyleLibraryDialog';
 import { BatchExportMenu } from './editor/BatchExportMenu';
 
+const projectLabels = { roblox: 'Roblox', mini: 'Mini', eggy: '蛋仔派对' };
+
 declare global { interface Window { projects: ProjectAPI } }
 
 export function App() {
   const [project, setProject] = useState<Project | null>(null);
   useEffect(() => window.projects.onActivated(setProject), []);
-  useEffect(() => { document.title = project ? `${project.name} · ${project.manifest.mode === 'mini' ? 'Mini' : 'Roblox'} — UI 编辑器` : 'UI 编辑器'; }, [project]);
+  useEffect(() => { document.title = project ? `${project.name} · ${projectLabels[project.manifest.mode]} — UI 编辑器` : 'UI 编辑器'; }, [project]);
+  if (project?.manifest.mode === 'eggy') return <main className="hub">
+    <header className="hub-header">
+      <h1>{project.name} · 蛋仔派对</h1>
+      <p>{project.path}</p>
+      <p>蛋仔派对工程暂未开放编辑功能。</p>
+      <button className="secondary" onClick={() => setProject(null)}>返回 Hub</button>
+    </header>
+  </main>;
   return project ? <Workspace key={project.path} project={project} onBack={() => setProject(null)} /> : <ProjectHub onOpen={setProject} />;
 }
 
@@ -82,7 +92,7 @@ function ProjectHub({ onOpen }: { onOpen: (project: Project) => void }) {
               <strong>{item.name}</strong><span title={item.path}>{item.path}</span>
               {item.problem ? <em><AlertTriangle size={14} />工程不可用 · {item.problem}</em> : <small>上次打开于 {new Date(item.lastOpenedAt).toLocaleString('zh-CN')}</small>}
             </span>
-            {item.mode && <span className="mode-badge">{item.mode === 'mini' ? 'Mini' : 'Roblox'}</span>}
+            {item.mode && <span className="mode-badge">{projectLabels[item.mode]}</span>}
           </button>
           <button className="project-remove" aria-label={`移出历史 ${item.name}`} title="仅移出历史，不会删除磁盘目录" disabled={busy} onClick={() => void remove(item.path)}><Trash2 size={16} /></button>
         </article>)}
@@ -97,7 +107,7 @@ function ProjectHub({ onOpen }: { onOpen: (project: Project) => void }) {
         <button className="secondary" onClick={() => setMcpSettings(true)}><Settings size={18} />设置</button>
       </div>
       <h1 id="hub-title">选择工程</h1>
-      <p>创建或打开一个 Roblox 或 Mini 工程，开始你的 UI 设计。</p>
+      <p>创建或打开 Roblox、Mini 或蛋仔派对工程。</p>
       <div className="hub-actions">
         <button className="primary" disabled={busy} onClick={() => setCreatingProject(true)}><FolderPlus size={19} />创建工程</button>
         <button className="secondary" disabled={busy} onClick={() => void open(() => window.projects.open())}><FolderOpen size={19} />打开工程</button>
@@ -113,7 +123,7 @@ function ProjectHub({ onOpen }: { onOpen: (project: Project) => void }) {
         {section('最近工程', <Folder size={18} />, recent.slice(1), '暂无其他最近工程')}
       </>}
     </div>
-    <footer className="hub-footer"><span>UI 编辑器 · 基础版</span><span>本地工程 / Roblox · Mini</span></footer>
+    <footer className="hub-footer"><span>UI 编辑器 · 基础版</span><span>本地工程 / Roblox · Mini · 蛋仔派对</span></footer>
     {mcpSettings && <McpSettings onClose={() => setMcpSettings(false)} />}
     {viewingStyles && <StyleLibraryDialog onClose={() => setViewingStyles(false)} />}
     {creatingProject && <NewProjectDialog recent={recent ?? []} onCancel={() => setCreatingProject(false)} onCreate={source => { setCreatingProject(false); void open(() => window.projects.create(source)); }} />}
@@ -318,6 +328,6 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
       <div className="bottom-output" hidden={bottomTab !== 'output'}><RuntimeOutput editor={editor} /></div>
     </section>
     </div>
-    <footer className="workspace-status"><span><i />{!editor.hasDocument ? '尚未打开界面' : editor.dirty ? '界面有未保存修改' : editor.path ? '界面已保存' : '新界面尚未保存'}</span><span title={editor.path ?? project.path}>{project.manifest.mode === 'mini' ? 'Mini' : 'Roblox'} · {editor.path?.split(/[\\/]/).at(-1) ?? (editor.hasDocument ? '1280 × 720' : project.name)}</span></footer>
+    <footer className="workspace-status"><span><i />{!editor.hasDocument ? '尚未打开界面' : editor.dirty ? '界面有未保存修改' : editor.path ? '界面已保存' : '新界面尚未保存'}</span><span title={editor.path ?? project.path}>{projectLabels[project.manifest.mode]} · {editor.path?.split(/[\\/]/).at(-1) ?? (editor.hasDocument ? '1280 × 720' : project.name)}</span></footer>
   </main>;
 }
