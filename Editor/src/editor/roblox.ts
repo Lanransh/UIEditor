@@ -2,7 +2,7 @@ import { dim, dim2, emptyScripts, type UIDocument, type UINode, type Vector2 } f
 import { validateScripts } from '../shared/runtime';
 import type { NodeDefinition, PreviewRect, ProjectStrategy, PropertyDefinition } from './strategy';
 import { layoutChildren } from './layout';
-import { robloxAutomation } from './automationCapabilities';
+import { miniAutomation, robloxAutomation } from './automationCapabilities';
 
 const number = (value: number, min?: number, max?: number, integer = false): PropertyDefinition => ({ kind: 'number', value, min, max, integer });
 const string = (value: string): PropertyDefinition => ({ kind: 'string', value });
@@ -74,7 +74,7 @@ export function layoutComponent(node: UINode) { return node.children.find(child 
 export function auxiliary(node: UINode, className: string) { return node.children.find(child => child.className === className); }
 
 export class RobloxProjectStrategy implements ProjectStrategy {
-  readonly automation = robloxAutomation;
+  get automation() { return this.mode === 'mini' ? miniAutomation : robloxAutomation; }
   constructor(readonly mode: ProjectStrategy['mode'] = 'roblox') {}
   readonly nodes = nodeDefinitions;
   createNode(className: string): UINode {
@@ -83,7 +83,10 @@ export class RobloxProjectStrategy implements ProjectStrategy {
     return { id: crypto.randomUUID(), className, name: className, properties: Object.fromEntries(Object.entries(definition.properties).map(([key, property]) => [key, structuredClone(property.value)])), children: [] };
   }
   createDocument(name = 'Untitled'): UIDocument {
-    return { format: 'roblox-ui', version: 3, id: crypto.randomUUID(), name: name.trim(), canvas: { width: 1280, height: 720 }, root: this.createNode('ScreenGui'), scripts: emptyScripts(name) };
+    return { format: 'roblox-ui', version: 3, id: crypto.randomUUID(), name: name.trim(), canvas: { width: 1280, height: 720 }, root: this.createNode('ScreenGui'), scripts: this.mode === 'mini' ? {
+      source: '-- Mini Lua 5.4：用 root:WaitForChild("节点名") 查找子节点。\nlocal root = ...',
+      integration: '-- 第二个参数是交互脚本的返回值。\nlocal root, view = ...',
+    } : emptyScripts(name) };
   }
   canParent(parent: UINode, child: UINode, excludingId?: string) {
     if (!Object.hasOwn(this.nodes, parent.className) || !Object.hasOwn(this.nodes, child.className) || child.className === 'ScreenGui' || this.nodes[parent.className].category === 'component') return false;

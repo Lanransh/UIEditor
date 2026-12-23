@@ -5,6 +5,9 @@ import 'monaco-editor/editor/contrib/bracketMatching/browser/bracketMatching.js'
 import 'monaco-editor/editor/contrib/linesOperations/browser/linesOperations.js';
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
+monaco.languages.register({ id: 'lua' });
+monaco.languages.setLanguageConfiguration('lua', conf);
+monaco.languages.setMonarchTokensProvider('lua', language);
 monaco.languages.register({ id: 'luau' });
 monaco.languages.setLanguageConfiguration('luau', {
   ...conf,

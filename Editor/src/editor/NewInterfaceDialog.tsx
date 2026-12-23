@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { interfaceNameError, scriptClassNames } from '../shared/uiDocument';
 
-export function NewInterfaceDialog({ onCreate, onCancel }: { onCreate: (name: string) => void; onCancel: () => void }) {
+export function NewInterfaceDialog({ mini, onCreate, onCancel }: { mini: boolean; onCreate: (name: string) => void; onCancel: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState('');
   const error = interfaceNameError(name);
-  const classes = error ? null : scriptClassNames(name);
+  const classes = mini || error ? null : scriptClassNames(name);
   useEffect(() => { dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} className="new-interface-dialog" onCancel={onCancel} aria-labelledby="new-interface-title">
     <form onSubmit={event => { event.preventDefault(); if (!error) onCreate(name.trim()); }}>

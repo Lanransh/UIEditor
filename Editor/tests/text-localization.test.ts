@@ -5,7 +5,7 @@ import { robloxStrategy as strategy } from '../src/editor/roblox';
 import { createRobloxImportPackage } from '../src/shared/robloxImport';
 import { getCapabilities } from '../src/editor/automationCapabilities';
 import { executeCode, robloxCodeAdapter } from '../electron/code-executor';
-import { LuauSession } from '../electron/runtime';
+import { LuauSession } from '../electron/runtime/roblox';
 
 const textClasses = ['TextLabel', 'TextButton', 'TextBox'];
 

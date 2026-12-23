@@ -5,7 +5,7 @@ import { robloxStrategy as strategy } from '../src/editor/roblox';
 import { scrollGeometry } from '../src/editor/appearance';
 import { createRobloxImportPackage } from '../src/shared/robloxImport';
 import { executeCode, robloxCodeAdapter } from '../electron/code-executor';
-import { LuauSession } from '../electron/runtime';
+import { LuauSession } from '../electron/runtime/roblox';
 import { RuntimeMouse } from '../src/editor/runtimeMouse';
 import { dim2, findNode } from '../src/shared/uiDocument';
 import { mouseFixture } from './runtime-mouse-fixture';

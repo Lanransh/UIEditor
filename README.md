@@ -1,6 +1,6 @@
 # UI 编辑器
 
-面向 Roblox 和 MiniStudio UI 制作的独立 Windows 桌面应用。当前提供浅色 Hub、本地工程管理、Roblox UI 编辑、JSON 保存加载及 Luau 脚本运行模式。
+面向 Roblox 和 MiniStudio UI 制作的独立 Windows 桌面应用。当前提供浅色 Hub、本地工程管理、Roblox UI 编辑、JSON 保存加载、Roblox Luau 和 Mini Lua 5.4 脚本预览。
 Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路径卡片与工程类型标识。
 
 ## 启动
@@ -61,9 +61,11 @@ Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路�
 
 使用“文件 → 新建界面”创建 UI，底部“项目资产”显示当前未保存界面和工程 `interfaces` 目录内的 UI 文件卡片。右键卡片选择“打开”即可编辑对应界面，左侧显示其节点树；切换前会提示保存未保存修改。工程外文件仍通过“文件 → 打开界面”选择。
 
-当前 Roblox 是固定工程模式，提供外部 AI 使用的 MCP，支持通过 Toolkit 导入 Roblox，尚未提供内置 AI 或状态外观编辑器。MCP 服务需要可用的 Node.js；普通 App 使用不需要。支持类型和预览差异见 [静态 UI 设计](Docs/design/roblox-ui.md)。UI JSON 采用 version=4，仅保存节点与样式，交互和模拟接入分别保存到同名 `.view.luau` 与 `.example.luau`；可读取旧嵌入文件，不提供工作区自动迁移。
+Roblox 工程提供外部 AI 使用的 MCP，支持通过 Toolkit 导入 Roblox，尚未提供内置 AI 或状态外观编辑器。MCP 服务需要可用的 Node.js；普通 App 使用不需要。支持类型和预览差异见 [静态 UI 设计](Docs/design/roblox-ui.md)。UI JSON 采用 version=4，仅保存节点与样式，交互和模拟接入分别保存到同名 `.view.luau` 与 `.example.luau`；可读取旧嵌入文件，不提供工作区自动迁移。
 
-中央工作区只有“界面 / 交互脚本 / 接入脚本”三个一级页签。交互脚本返回继承 CUIEditorUICompClass 的 FX 类，负责通用展示和事件；接入脚本返回继承交互类的测试类，在 Ctor 中定义临时 Config、State，在动作处理中维护状态并 RefreshUI。通过 FX.Loader:Here 获取节点，直接读写属性和连接 Activated 事件，不再使用二级配置、引用或模拟状态面板。“载入奖励示例”会替换当前界面，可撤销；示例运行后点击领取，由接入类模拟修改为 Claimed。需要测试其他状态时，停止后修改接入类中的初始状态，再重新运行。底部“输出”显示 print、warn、动作和源码错误，与“UI 资产 / 图片资产”共用底部面板。脚本支持 UDim、UDim2、Vector2、Color3 和当前 UI 属性使用的 Enum，具体子集见运行规范。
+中央工作区只有“界面 / 交互脚本 / 接入脚本”三个一级页签。Mini 工程使用 [Lua 5.4 预览](Docs/design/ui-runtime.md#mini-lua-预览)，沿用现有文件名，支持查找节点、按钮点击、文字与显隐更新。预览脚本不参与 Mini 导出。
+
+Roblox 交互脚本返回继承 CUIEditorUICompClass 的 FX 类，负责通用展示和事件；接入脚本返回继承交互类的测试类，在 Ctor 中定义临时 Config、State，在动作处理中维护状态并 RefreshUI。通过 FX.Loader:Here 获取节点，直接读写属性和连接 Activated 事件，不再使用二级配置、引用或模拟状态面板。“载入奖励示例”会替换当前界面，可撤销；示例运行后点击领取，由接入类模拟修改为 Claimed。需要测试其他状态时，停止后修改接入类中的初始状态，再重新运行。底部“输出”显示 print、warn、动作和源码错误，与“UI 资产 / 图片资产”共用底部面板。脚本支持 UDim、UDim2、Vector2、Color3 和当前 UI 属性使用的 Enum，具体子集见运行规范。
 
 “停止”恢复原设计，“重置”恢复运行开始时的快照。运行修改不保存为节点属性，也不影响撤销历史。接口、生命周期和限制见 [交互脚本与接入运行时](Docs/design/ui-runtime.md)。
 

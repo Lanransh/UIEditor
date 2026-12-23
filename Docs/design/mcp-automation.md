@@ -4,7 +4,7 @@
 
 `ui-editor` stdio MCP 服务通过 Electron 本机桥接操作当前编辑会话。工具目录静态声明，App 未启动时也可以发现；docs.read/search 由 stdio 服务直接提供，其他调用读取 Runtime/ui-editor-automation.json，连接随机回环端口并使用随机令牌。除显式 project.open 可启动 App 并打开工程外，其他工具不启动 App；Hub 不隐式激活工程。桥接和渲染 IPC 都校验来源或令牌，非 docs 请求串行执行，文档切换和会话卸载使旧请求失效。
 
-工程策略声明制作语言、版本、API、节点属性、父子规则和运行能力。当前 Roblox 使用 Luau 0.694，制作与运行能力分别声明。主进程的 CodeAdapter 提供执行器，通用 executeCode 检查语言后路由；其他语言需要自己的适配器，不自动翻译或降级。MCP 工具和通用查询不包含 Roblox 节点规则。当前文档格式仍为 version 3。
+工程策略声明制作语言、版本、API、节点属性、父子规则和运行能力。Roblox 使用 Luau 0.694。Mini 的制作命令沿用 Luau，运行预览使用 Lua 5.4 和 Click 事件，详见[平台运行时](ui-runtime.md)。主进程的 CodeAdapter 提供执行器，通用 executeCode 检查语言后路由；其他语言需要自己的适配器，不自动翻译或降级。MCP 工具和通用查询不包含 Roblox 节点规则。当前文档格式仍为 version 3。
 
 ## 随包指南与文档定位
 

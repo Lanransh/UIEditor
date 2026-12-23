@@ -1,13 +1,13 @@
 import { WheelInputBuffer } from './wheelInput';
 import { RuntimeMouse } from './runtimeMouse';
-import { robloxStrategy } from './roblox';
+import type { ProjectStrategy } from './strategy';
 import type { MouseAction, Point } from '../shared/runtime-mouse';
 import { useEffect, useRef, useState } from 'react';
 import type { UIDocument, PropertyValue } from '../shared/uiDocument';
 import { applyRuntimePatch, type RuntimeAPI, type RuntimeCommand, type RuntimeFrame, type RuntimeLog, type RuntimeInputMode } from '../shared/runtime';
 
 declare global { interface Window { runtime: RuntimeAPI } }
-export function useRuntime(document: UIDocument) {
+export function useRuntime(document: UIDocument, strategy: ProjectStrategy) {
   const [active, setActive] = useState(false);
   const [inputMode, setInputMode] = useState<RuntimeInputMode>('pc');
   const [frame, setFrame] = useState<RuntimeFrame | null>(null);
@@ -24,7 +24,7 @@ export function useRuntime(document: UIDocument) {
     if (inputGeneration.current !== generation.current) throw new Error('运行会话已变化。');
     const result = await command(input);
     if (!result?.ok) throw new Error(result?.error ?? '运行会话已变化。');
-  }, robloxStrategy);
+  }, strategy);
   function enqueue<T>(operation: () => Promise<T>) {
     wheelBuffer.current.seal();
     const token = generation.current;

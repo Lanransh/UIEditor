@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { LuauSession } from '../electron/runtime';
+import { LuauSession } from '../electron/runtime/roblox';
 import { robloxStrategy } from '../src/editor/roblox';
 import type { UIDocument, UINode } from '../src/shared/uiDocument';
 import { createRobloxImportPackage } from '../src/shared/robloxImport';

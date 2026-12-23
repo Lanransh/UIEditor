@@ -13,7 +13,8 @@ import { createProject, describeError, openProject, RecentProjects } from './pro
 import type { Project, Result, RecentProjectView } from '../src/shared/project';
 import { readDocument, writeDocument, safeFileName, listDocumentAssets, openDocumentAsset, moveDocumentAsset, deleteDocumentAsset, listTemplateFolders, templateFolderPath, documentAssetDirectory, documentBundlePath, saveDocumentBundle } from './documents';
 import { robloxStrategy } from '../src/editor/roblox';
-import { LuauSession, RuntimeError } from './runtime';
+import { RuntimeManager } from './runtime/manager';
+import { RuntimeError } from './runtime/platform';
 import { ToolkitClient } from './toolkit';
 import { AutomationReader } from './automation-reader';
 import { getNode, nodeTree, findNodes, integer } from '../src/shared/automation';
@@ -204,7 +205,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         await waitForEditor(() => hubReady && (automationReady || !busy));
         const same = automationReady && activeProject?.path.toLowerCase() === project.path.toLowerCase();
         if (!same) {
-          if (busy || dirty || runtimeSession || (activeProject && !automationReady && window.webContents.isCrashed())) throw intervention();
+          if (busy || dirty || runtimeManager.active || (activeProject && !automationReady && window.webContents.isCrashed())) throw intervention();
           let opened: Project;
           if (automationReady) opened = await sendAutomation({ name: 'uie.project.open', arguments: { path: project.path } }) as Project;
           else {
@@ -291,7 +292,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       const argument = input?.argument;
       switch (input?.operation) {
         case 'project:open': {
-          if (!automationReady || busy || dirty || runtimeSession || typeof argument?.requestId !== 'string' || !pending.has(argument.requestId)) throw intervention();
+          if (!automationReady || busy || dirty || runtimeManager.active || typeof argument?.requestId !== 'string' || !pending.has(argument.requestId)) throw intervention();
           busy = true;
           try { return await remember(await openProject(argument.path), false, argument.requestId); }
           finally { busy = false; }
@@ -326,7 +327,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           bindFile(result); return result;
         }
         case 'file:delete': {
-          if (!activeProject || !automationReady || runtimeSession) throw new Error('请打开工程并停止运行后删除界面。');
+          if (!activeProject || !automationReady || runtimeManager.active) throw new Error('请打开工程并停止运行后删除界面。');
           const target = argument.target;
           if (target?.projectId !== undefined && target.projectId.toLowerCase() !== activeProject.manifest.id.toLowerCase()) throw new Error('只允许删除当前工程或永久库的界面。');
           const saved = await reader.read(target);
@@ -359,48 +360,29 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         default: throw new Error('不支持的自动化操作。');
       }
     });
-    let runtimeSession: LuauSession | null = null;
-    let runtimeRevision = 0;
-    const stopRuntime = () => { ++runtimeRevision; runtimeSession?.abort(); runtimeSession = null; };
+    const runtimeManager = new RuntimeManager(join(__dirname, app.isPackaged ? '../../native-bin' : '../native-bin'), (session, error, logs) => {
+      if (!window.isDestroyed()) window.webContents.send('runtime:ended', { session, error, logs });
+    });
+    const stopRuntime = () => runtimeManager.abort();
     window.on('closed', stopRuntime);
     window.webContents.on('render-process-gone', stopRuntime);
     ipcMain.handle('runtime:start', async (event, document) => {
       if (!trusted(event) || !activeProject) return { ok: false, error: '无效的运行来源。' };
-      stopRuntime();
-      const revision = runtimeRevision;
+      const project = activeProject;
       try {
-        const assets = await new ImageAssetStore(runtime, activeProject.path, permanentImages).list();
-        const started = await LuauSession.start(join(__dirname, app.isPackaged ? '../../native-bin' : '../native-bin'), resolveImageAssets(robloxStrategy.validate(document), assets));
-        if (revision !== runtimeRevision || window.isDestroyed()) { started.session.abort(); return { ok: false, error: '运行启动已取消。' }; }
-        runtimeSession = started.session;
-        const session = runtimeSession;
-        session.onEnded = (error, logs) => {
-          if (runtimeSession === session) {
-            runtimeSession = null;
-            if (!window.isDestroyed()) window.webContents.send('runtime:ended', { session: session.id, error, logs });
-          }
-        };
-        return { ok: true, value: { session: runtimeSession.id, frame: started.frame } };
+        const value = await runtimeManager.start(project.manifest.mode, document, () => new ImageAssetStore(runtime, project.path, permanentImages).list());
+        return { ok: true, value };
       } catch (error) { return { ok: false, error: describeError(error), logs: error instanceof RuntimeError ? error.logs : [] }; }
     });
     ipcMain.handle('runtime:command', async (event, argument) => {
-      if (!trusted(event) || !runtimeSession || argument?.session !== runtimeSession.id || !['event', 'mouse', 'drag', 'show', 'hide', 'set'].includes(argument?.command?.type)) return { ok: false, error: '运行会话已结束。' };
-      const session = runtimeSession;
-      try {
-        const frame = await session.command(argument.command);
-        const { document, ...delta } = frame;
-        return { ok: true, value: frame.patch ? delta : frame };
-      }
-      catch (error) { if (runtimeSession === session) stopRuntime(); return { ok: false, error: describeError(error), logs: error instanceof RuntimeError ? error.logs : [] }; }
+      if (!trusted(event)) return { ok: false, error: '无效的运行来源。' };
+      try { return { ok: true, value: await runtimeManager.command(argument?.session, argument?.command) }; }
+      catch (error) { return { ok: false, error: describeError(error), logs: error instanceof RuntimeError ? error.logs : [] }; }
     });
     ipcMain.handle('runtime:stop', async (event, id) => {
       if (!trusted(event)) return { ok: false, error: '无效的运行来源。' };
-      if (runtimeSession && runtimeSession.id === id) {
-        const session = runtimeSession;
-        runtimeSession = null;
-        try { await session.stop(); } catch (error) { return { ok: false, error: describeError(error) }; }
-      }
-      return { ok: true, value: null };
+      try { await runtimeManager.stop(id); return { ok: true, value: null }; }
+      catch (error) { return { ok: false, error: describeError(error) }; }
     });
     ipcMain.on('document:dirty', (event, value) => { if (trusted(event) && typeof value === 'boolean') dirty = value; });
     ipcMain.on('document:close', event => { if (trusted(event)) { allowClose = true; window.close(); } });

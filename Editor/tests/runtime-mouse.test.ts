@@ -3,7 +3,7 @@ import { WheelInputBuffer } from '../src/editor/wheelInput';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { LuauSession } from '../electron/runtime';
+import { LuauSession } from '../electron/runtime/roblox';
 import { RuntimeMouse, runtimeGeometry, localMousePoint } from '../src/editor/runtimeMouse';
 import { robloxStrategy } from '../src/editor/roblox';
 import { findNode } from '../src/shared/uiDocument';

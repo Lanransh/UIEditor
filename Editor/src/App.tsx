@@ -256,7 +256,7 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
       </details>
       {project.manifest.mode === 'roblox' && <BatchExportMenu editor={editor} />}
     </header>
-    {creatingInterface && <NewInterfaceDialog onCancel={() => setCreatingInterface(false)} onCreate={name => { setCreatingInterface(false); void editor.newDocument(name); }} />}
+    {creatingInterface && <NewInterfaceDialog mini={project.manifest.mode === 'mini'} onCancel={() => setCreatingInterface(false)} onCreate={name => { setCreatingInterface(false); void editor.newDocument(name); }} />}
     {savingTemplate && <SaveDocumentDialog editor={editor} onClose={() => setSavingTemplate(false)} />}
     {importing && !editor.runtime.active && project.manifest.mode === 'roblox' && <RobloxImportDialog document={editor.document} imageAssets={editor.imageAssets}
       saveAssetId={async (id, robloxId) => { await editor.configureImageRobloxId(id, robloxId); }}

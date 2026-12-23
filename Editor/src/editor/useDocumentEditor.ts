@@ -58,7 +58,7 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
     }).catch(cause => { if (!cancelled) setError(String(cause)); }).finally(() => { if (!cancelled) setAssetsLoading(false); });
     return () => { cancelled = true; };
   }, [project.path, imageAssetRevision]);
-  const runtime = useRuntime(document);
+  const runtime = useRuntime(document, strategy);
   useHistoryShortcuts({ ...history, canUndo: !busy && !runtime.active && history.canUndo, canRedo: !busy && !runtime.active && history.canRedo });
   const dirty = hasDocument && JSON.stringify(document) !== saved;
   const inspectionDocument = runtime.frame?.document ?? document;

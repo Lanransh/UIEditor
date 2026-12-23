@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { _electron as electron } from 'playwright';
-import { robloxStrategy as strategy } from '../src/editor/roblox';
+import { projectStrategy } from '../src/editor/roblox';
 import { dim2 } from '../src/shared/uiDocument';
 import { openProject } from '../electron/projects';
 import { writeDocument, readDocument } from '../electron/documents';
 
+const strategy = projectStrategy('mini');
 const base = resolve('test-results');
 await mkdir(base, { recursive: true });
 const parent = await mkdtemp(join(base, 'mini-'));
@@ -35,6 +36,7 @@ try {
   text.name = 'Title'; text.properties.Text = '奖励'; text.properties.BackgroundTransparency = 1;
   decoration.children.push(text); title.children.push(decoration);
   const button = strategy.createNode('TextButton');
+  button.properties.Position = dim2(350, 180);
   button.name = 'ClaimBtn'; button.properties.Text = '领取奖励'; button.properties.BackgroundColor3 = '#ff0000';
   const icon = strategy.createNode('ImageLabel'); icon.name = 'Drop'; icon.properties.BackgroundColor3 = '#00ff00';
   icon.imageAssetId = 'builtin:roblox:stud'; icon.properties.Image = 'rbxassetid://82793028306773';
@@ -45,12 +47,24 @@ try {
   hidden.children.push(constraint);
   const copy = structuredClone(icon); copy.id = crypto.randomUUID(); copy.properties.ZIndex = 3;
   doc.root.children.push(title, icon, copy, button, hidden);
+  doc.scripts.source = `local root = ...
+local claim = root:WaitForChild("ClaimBtn")
+claim.Click:Connect(function()
+    claim.Title = _VERSION
+    claim.Enabled = false
+end)`;
   const file = join(workspace, 'interfaces', 'Rewards', 'Rewards.json');
   await writeDocument(file, doc);
   assert.deepEqual((await readDocument(file)).root, doc.root);
   await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, file);
   await page.getByRole('button', { name: '文件', exact: true }).click();
   await page.getByRole('button', { name: '打开界面', exact: true }).click();
+  await page.getByRole('button', { name: '运行', exact: true }).click();
+  const claim = page.getByRole('button', { name: 'ClaimBtn', exact: true });
+  await claim.click({ timeout: 10000 });
+  await claim.getByText('Lua 5.4', { exact: true }).first().waitFor({ timeout: 5000 });
+  assert.equal(await claim.getAttribute('aria-disabled'), 'true');
+  await page.getByRole('button', { name: '停止', exact: true }).click();
   await page.getByRole('button', { name: '导出', exact: true }).click();
   await page.getByText(/已导出 .*Rewards\.json/).waitFor({ timeout: 60000 });
   const files = new Map<string, Buffer>();

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { robloxStrategy as strategy } from '../src/editor/roblox';
 import { createRobloxImportPackage } from '../src/shared/robloxImport';
-import { LuauSession } from '../electron/runtime';
+import { LuauSession } from '../electron/runtime/roblox';
 
 test('Roblox symbols survive JSON round trips and native import as Unicode text', () => {
   const document = strategy.createDocument('Symbols');

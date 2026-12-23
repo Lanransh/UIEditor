@@ -1,8 +1,52 @@
 # 交互脚本与接入运行时
 
+## 平台运行时
+
+```text
+                  RuntimeManager
+                         │
+        ┌────────────────┼────────────────┐
+        ▼                ▼                ▼
+  RobloxRuntime     MiniRuntime      EggyRuntime
+        │                │                │
+    Luau 0.694        Lua 5.4         Lua（目标）
+        │                │                │
+    Roblox API        Mini API        EggyUI API
+        │                │                │
+     已迁移           基础实现          预留接口
+```
+
+主进程的 `RuntimeManager` 根据已打开工程的 `manifest.mode` 选择平台，渲染进程和 MCP 不能通过运行请求切换平台。每个工作台只保留一个运行会话。管理器负责启动、命令分发、停止、异常结束通知和切换时的清理，过期的启动结果和旧会话命令不能影响新会话。
+
+| 工程 | 运行入口 | 当前能力 |
+| --- | --- | --- |
+| Roblox | `RobloxRuntime` | 使用现有 Luau 宿主，负责 Roblox 节点校验、API 模拟、事件和运行结果校验。 |
+| Mini | `MiniRuntime` | 使用独立 Worker 中的 Lua 5.4（Wasmoon / WebAssembly）预览基础交互。Mini 导出流程独立。 |
+| 蛋仔 | `EggyRuntime` | 预留 EggyUI API、EUI 节点和事件的实现入口。启动时明确返回未支持，工程仍只开放管理功能。 |
+
+Roblox 使用 Luau，Mini 和蛋仔的目标语言均为 Lua。宿主选择、节点语义与事件映射由各平台实现负责，公共管理器不指定脚本语言。
+
+平台通过 `PlatformRuntime.start` 接收宿主目录、界面数据和图片资产，返回首帧及 `RuntimeSession`。会话处理命令、正常停止和强制中止。下文除 Mini 专节和共用文件组织外，脚本、节点、事件及宿主限制描述 Roblox 的 Luau 预览。
+
+## Mini Lua 预览
+
+Mini 沿用现有设计树和脚本文件名，内容按 Lua 5.4 文本执行。每次运行新建隔离的 VM，先运行交互脚本（参数为根节点），再运行模拟接入脚本（参数为根节点和交互脚本返回值）。两个脚本共享本次运行的环境。可用 `_G.FX.Loader:PlayerGui("界面名")` 取得根节点，按设计树名称逐级查找子节点。
+
+```lua
+local root = ...
+local label = root:WaitForChild("Count")
+local count = 0
+root:WaitForChild("Add").Click:Connect(function()
+    count = count + 1
+    label.Title = tostring(count)
+end)
+```
+
+支持查找、按钮点击与断开连接、可见性、文字、按钮启用状态和输出日志。预览改动仅更新运行副本。没有开放文件、网络、系统命令、模块加载和 JS 桥接。Lua 分配限制 64 MiB，单次请求的 Worker 超时为 2 秒。旧 Mini 界面中与当前名称完全匹配的未修改 Roblox 空模板按空脚本预览，保留原文件。自定义 Roblox FX 类脚本需要改写为 Lua 接口。预览脚本不会替换 [Mini 导出](mini-export.md) 自动生成的展示模块。
+
 ## 文件组织
 
-每份 UI 拥有以文件名命名的独立目录；保存会在该目录内生成三份文件：`XXUI.json` 保存节点与样式，`XXUI.view.luau` 保存脚本交互代码，`XXUI.example.luau` 保存模拟接入代码。AI 可通过文件工具直接读写 Luau。运行、保存或重开时读取磁盘内容；App 中未保存修改与磁盘更新分别合并 UI、View 和 Example，双方修改同一部分且内容不同时提示冲突，不覆盖。文件工具修改不进入 App 撤销历史。
+每份 UI 拥有以文件名命名的独立目录；保存会在该目录内生成三份文件：`XXUI.json` 保存节点与样式，`XXUI.view.luau` 保存脚本交互代码，`XXUI.example.luau` 保存模拟接入代码。AI 可通过文件工具直接读写脚本。运行、保存或重开时读取磁盘内容；App 中未保存修改与磁盘更新分别合并 UI、View 和 Example，双方修改同一部分且内容不同时提示冲突，不覆盖。文件工具修改不进入 App 撤销历史。
 
 内存及 MCP 的 source/integration 字段、类继承关系与 Roblox 导出合同保持不变；example 仅用于 App 模拟，导出不包含模拟接入代码。
 

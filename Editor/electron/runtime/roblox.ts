@@ -3,14 +3,19 @@ import { readFile, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
-import { robloxStrategy } from '../src/editor/roblox';
-import { allNodes, findNode, updateNode, type PropertyValue, type UIDocument, type UINode } from '../src/shared/uiDocument';
-import { localMousePoint, runtimeHitRegions } from '../src/editor/runtimeMouse';
-import { applyRuntimePatch, dragEvents, mouseEvents, validateJSON, type RuntimePatch, type RuntimeFrame, type RuntimeLog } from '../src/shared/runtime';
+import { robloxStrategy } from '../../src/editor/roblox';
+import { allNodes, findNode, updateNode, type PropertyValue, type UIDocument, type UINode } from '../../src/shared/uiDocument';
+import { localMousePoint, runtimeHitRegions } from '../../src/editor/runtimeMouse';
+import { applyRuntimePatch, dragEvents, mouseEvents, validateJSON, type RuntimePatch, type RuntimeFrame, type RuntimeLog } from '../../src/shared/runtime';
+import { resolveImageAssets } from '../../src/shared/imageAssets';
+import { RuntimeError, type PlatformRuntime, type RuntimeSession } from './platform';
 
-export class RuntimeError extends Error {
-  constructor(message: string, readonly logs: RuntimeLog[]) { super(message); }
-}
+export const RobloxRuntime: PlatformRuntime = {
+  start(directory, source, assets) {
+    return LuauSession.start(directory, resolveImageAssets(robloxStrategy.validate(source), assets));
+  },
+};
+
 function readLogs(source: unknown): RuntimeLog[] {
   validateJSON(source);
   if (!Array.isArray(source)) throw new Error('无效的运行日志。');
@@ -28,7 +33,7 @@ function normalizeChildren(node: UINode) {
 
 type LayoutNode = Omit<UINode, 'children'> & { children: string[] };
 
-export class LuauSession {
+export class LuauSession implements RuntimeSession {
   readonly id = randomUUID();
   onEnded?: (error: string, logs: RuntimeLog[]) => void;
   private process: ChildProcessWithoutNullStreams;

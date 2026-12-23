@@ -7,7 +7,16 @@ const packaged = process.argv.includes('--packaged');
 await mkdir(resolve('test-results'), { recursive: true });
 const root = await mkdtemp(resolve('test-results/runtime-smoke-'));
 const parent = join(root, 'project'); await mkdir(parent);
-const file = join(parent, 'UIEditorWorkspace/interfaces/reward.rbxui.json');
+const interfaces = join(parent, 'UIEditorWorkspace/interfaces');
+const file = join(interfaces, 'reward.rbxui.json');
+async function readBundle(stem, extension = '.json') {
+  const path = join(interfaces, stem, stem);
+  const ui = JSON.parse(await readFile(path + extension, 'utf8'));
+  assert.equal(ui.version, 4);
+  const source = await readFile(path + '.view.luau', 'utf8');
+  const integration = await readFile(path + '.example.luau', 'utf8');
+  return { ...ui, scripts: { source, integration } };
+}
 const env = { ...process.env, UI_EDITOR_BACKGROUND: '1', UI_EDITOR_USER_DATA: join(root, 'runtime') }; delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch(packaged
   ? { executablePath: resolve('../ToolRuntime/UIEditor-win32-x64/UIEditor.exe'), env }
@@ -53,7 +62,7 @@ try {
   await page.getByRole('button', { name: '文件', exact: true }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await page.getByText('界面已保存', { exact: true }).waitFor();
-  const template = JSON.parse(await readFile(file, 'utf8'));
+  const template = await readBundle('reward', '.rbxui.json');
   assert.match(template.scripts.source, /COnlineRewardView/);
   assert.match(template.scripts.integration, /COnlineRewardPreview/);
   assert.doesNotMatch(template.scripts.integration, /print\(/);
@@ -64,7 +73,7 @@ try {
   await page.getByRole('button', { name: '文件', exact: true }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await page.getByText('界面已保存', { exact: true }).waitFor();
-  assert.match(JSON.parse(await readFile(file, 'utf8')).scripts.source, /local count = 123/);
+  assert.match((await readBundle('reward', '.rbxui.json')).scripts.source, /local count = 123/);
   await page.getByRole('textbox', { name: '交互脚本', exact: true }).focus();
   await page.keyboard.press('Control+z');
   await page.getByText('界面有未保存修改', { exact: true }).waitFor();
@@ -93,9 +102,8 @@ try {
   await page.getByRole('button', { name: '文件', exact: true }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await page.getByText('界面已保存', { exact: true }).waitFor();
-  const saved = JSON.parse(await readFile(file, 'utf8'));
-  const original = await readFile(file, 'utf8');
-  assert.equal(saved.version, 3);
+  const saved = await readBundle('在线奖励脚本示例');
+  const original = JSON.stringify(saved);
   assert.match(saved.scripts.source, /function UI:Render/);
   assert.match(saved.scripts.integration, /function Preview:OnUIAction/);
   assert.deepEqual(Object.keys(saved.scripts).sort(), ['integration', 'source']);
@@ -131,7 +139,7 @@ try {
     const controls = await page.locator('.workspace-editor .runtime-toolbar').boundingBox();
     const tabs = await page.locator('.workspace-tabs').boundingBox();
     assert.ok(controls && tabs && controls.y + controls.height <= tabs.y && controls.x === tabs.x, '运行控制应位于工作区页签上方');
-    assert.equal(await page.locator('.runtime-toolbar button').count(), 4);
+    assert.equal(await page.locator('.runtime-toolbar button').count(), 6, '停止、重置、打开、隐藏和两种输入模式');
     assert.equal(await page.getByRole('button', { name: '运行', exact: true }).count(), 0);
     await page.getByRole('button', { name: '选择节点 ClaimButton', exact: true }).click();
     const textProperty = page.getByRole('textbox', { name: 'Text', exact: true });
@@ -144,7 +152,7 @@ try {
     await textProperty.press('Enter');
     await page.waitForFunction(() => document.querySelector('[role="button"][aria-label="ClaimButton"]')?.textContent === 'Temporary claim');
     await page.getByText('界面已保存', { exact: true }).waitFor();
-    assert.equal(await readFile(file, 'utf8'), original);
+    assert.equal(JSON.stringify(await readBundle('在线奖励脚本示例')), original);
     const textSize = page.getByRole('spinbutton', { name: 'TextSize', exact: true });
     await textSize.fill('-1');
     await textSize.press('Enter');
@@ -200,7 +208,7 @@ try {
     await page.getByRole('button', { name: '运行', exact: true }).waitFor({ state: 'visible' });
     assert.equal(await page.locator('.runtime-toolbar button').count(), 2);
     assert.equal(await page.getByRole('button', { name: 'ClaimButton', exact: true }).count(), 0);
-    assert.equal(await readFile(file, 'utf8'), original);
+    assert.equal(JSON.stringify(await readBundle('在线奖励脚本示例')), original);
     assert.equal(await textProperty.inputValue(), saved.root.children.find(node => node.name === 'ClaimButton').properties.Text, '停止恢复设计属性');
     await page.getByRole('button', { name: '编辑', exact: true }).click();
     assert.equal(await page.getByRole('button', { name: /^撤销/ }).isEnabled(), undoBeforeRun.enabled, '临时属性不改变撤销可用状态');
@@ -257,7 +265,7 @@ try {
   await clone.waitFor();
   await page.getByRole('button', { name: '停止', exact: true }).click();
   assert.equal(await page.getByTestId('ui-artboard').locator('[aria-label="ClonedReward"]').count(), 0);
-  assert.equal(await readFile(file, 'utf8'), original);
+  assert.equal(JSON.stringify(await readBundle('在线奖励脚本示例')), original);
   assert.deepEqual(errors, []);
   console.log(`PASS: ${packaged ? 'packaged offline' : 'development'} Luau, class inheritance, button action, integration state, temporary runtime properties, cloned node inspection, reset, errors, clean stop.`);
   }
