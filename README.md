@@ -16,7 +16,7 @@ Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路�
 
 ## 使用
 
-1. 点击“创建工程”，选择 Roblox、Mini 或蛋仔派对工程类型和父文件夹。蛋仔派对支持 [SE 节点编辑与 Lua 预览](Docs/design/eggy-ui.md)，新建界面默认 1920 × 1080，在属性栏设置自适应布局后可从画布顶部切换预览分辨率。Roblox 工程还可选择模板风格。程序创建固定的 `UIEditorWorkspace/project.json`，不要求输入名称；所有新工程生成最小 MCP 读取入口，`Editor/ai-docs/` 的公共指南与技能通过 `uie.docs.read/search` 按需读取，不复制到工作区；选定风格再从 `TemplateStyles/Roblox/` 复制模板到 `styles/templates/`，视觉规范、资源和专项 skills 进入 `styles/`。默认也可选择空白工程；有历史时保留仅克隆模板的兼容入口，与风格选择互斥。
+1. 点击“创建工程”，选择 Roblox、Mini 或蛋仔派对工程类型和父文件夹。蛋仔派对支持 [SE 节点编辑与 Lua 预览](Docs/design/eggy-ui.md)，新建界面默认 1920 × 1080，在属性栏设置自适应布局后可从画布顶部切换预览分辨率。Roblox 和蛋仔派对工程可选择各自的模板风格。程序创建固定的 `UIEditorWorkspace/project.json`，不要求输入名称；Roblox 复制完整指南、技能和参考资料，蛋仔复制 SE 提示词和项目文档并调用本机已安装的蛋仔 Skills；选定风格再从 `TemplateStyles/Roblox/` 或 `TemplateStyles/Eggy/` 复制模板到 `styles/templates/`，视觉规范、资源和专项 skills 进入 `styles/`。默认也可选择空白工程；Roblox 有历史时保留仅克隆模板的兼容入口，与风格选择互斥。
 2. 工程创建后进入工作台，通过“文件 → 新建界面”创建 ScreenGui 或在底部“模板参考”中打开独立副本。鼠标移到左侧节点行，点击右侧“+”展开类型列表，选择类型即添加子节点；右侧编辑名称、父节点和属性，中间为 1280×720 画布。
 3. 点击“打开工程”选择已有的 `UIEditorWorkspace` 文件夹，或点击最近工程卡片。
 4. 同一父目录已有有效工程时，会询问是否打开；已有无效目录时不覆盖内容。
@@ -29,9 +29,9 @@ Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路�
 
 ### 模板风格与项目 AI
 
-工程公共入口和技能维护于 `Editor/ai-docs/`；视觉风格维护于
-`TemplateStyles/Roblox/<风格名>/`。公共文档随 MCP 发布于 resources/mcp-dist/ai-docs，风格读取 resources 下同名目录。
-风格必需 `Game-DESIGN.md` 及 `template-references/**/*.rbxui.json`，
+Roblox 指南和技能维护于 `Editor/ai-docs/`，蛋仔项目文档维护于 `Editor/workspace-docs/`。视觉风格维护于
+`TemplateStyles/Roblox/<风格名>/` 和 `TemplateStyles/Eggy/<风格名>/`。公共文档随 MCP 发布于 resources/mcp-dist/ai-docs，风格读取 resources 下同名目录。
+风格必需 `Game-DESIGN.md` 及 `template-references/**/*.json`，
 可提供资源和专项 skills，不提供工程入口或重复公共代码规范。
 规则见 [MCP 随包文档](Docs/design/mcp-automation.md#随包指南与文档定位) 和 [风格库说明](TemplateStyles/README.md)。
 当前 **多彩棋格风格** 包含 7 个鲜明配色独立模板，标题可按主题选色，
@@ -40,8 +40,8 @@ Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路�
 修改维护源后重新构建打包并运行新版 App，新建工程即使用新版，无需手动同步。
 旧 `ToolRuntime/TemplateStyles/` 不再读取且不自动清理；其中的定制画风需纳入维护源。
 项目 styles 是独立副本：库修改不更新已有项目风格，项目修改不回写库；
-打开工程仅刷新带编辑器标记的最小 MCP 路由，缺失时创建 AGENTS.LOCAL.md。
-不再复制、覆盖或清理工作区 Docs/skills；旧副本不再更新，以 MCP 随包说明为准。
+打开工程时恢复缺失或带旧管理标记的入口，补齐缺失的 AGENTS.LOCAL.md。
+重开不会更新或清理项目内的 Docs、.agents/skills 和 styles。
 自定义入口、LOCAL 和 styles 保留；LOCAL 和 styles 应提交，已有忽略规则不移除。
 移动时带上整个 UIEditorWorkspace 即可。
 缺文档、坏模板、资源链接不闭合、链接目录或权限错误会给出具体反馈；
@@ -119,7 +119,7 @@ npm run dev
 ## 目录
 
 - `Editor/`：开发工程，包含 package.json、锁定依赖和构建配置。
-- `Editor/ai-docs/`：MCP 随包指南、自动发现的技能和只读参考文档，不复制到项目。
+- `Editor/ai-docs/`：MCP 随包指南、自动发现的技能和只读参考文档，新建 Roblox 工程会安装一份。
 - `Editor/src/`：React Hub、静态 UI 工作台、策略与共享接口类型。
 - `Editor/electron/`：文件管理、原生目录选择、受限 IPC 和应用生命周期。
 - `Editor/scripts/`、`Editor/tests/`：开发、打包脚本及自动化验证。

@@ -2,6 +2,7 @@ import type { PreviewRect } from './strategy';
 import type { PointerEvent } from 'react';
 import type { UINode, Vector2 } from '../shared/uiDocument';
 import { eggyLayout, managed } from './eggy';
+import studTile from '../assets/images/StudTile.png';
 
 interface Props {
   root: UINode;
@@ -21,7 +22,8 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize 
       const rect = rects.get(node.id)!;
       const a = p.Anchor as Vector2, scale = p.Scale as Vector2, shadow = p.ShadowOffset as Vector2;
       const button = type === 'EUIButton', ring = type === 'EUIProgressTimer', bar = type === 'EUILoadingBar';
-      const hint = type === 'EUIEffect' ? '特效 · ' + (p.Effect || '未配置') : (p.Image && p.Image !== 'official://image/11017') || p.NormalImage || p.ClippingImage ? '资源占位' : '';
+      const studs = type === 'EUIImage' && p.Image === 'builtin:eggy:stud';
+      const hint = type === 'EUIEffect' ? '特效 · ' + (p.Effect || '未配置') : (!studs && p.Image && p.Image !== 'official://image/11017') || p.NormalImage || p.ClippingImage ? '资源占位' : '';
       const text = String(p.ButtonText || p.Text || p.PlaceHolderText || hint);
       const scroll = running && type === 'EUIListView' && p.ScrollEnabled;
       return <div key={node.id} className="preview-node" data-node-id={node.id} data-class-name={type}
@@ -33,9 +35,10 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize 
           cursor: running ? p.TouchDragEnabled ? 'grab' : p.TouchEnabled ? 'pointer' : 'default' : undefined,
           outline: !running && !text && !bar && !ring && type !== 'EUIImage' ? '1px dashed #54778b88' : undefined,
         }}>
-        <div data-eui-hit={node.id} data-eui-drag={p.TouchEnabled && p.TouchDragEnabled ? 'true' : undefined} style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', overflow: 'hidden',
+        <div data-eui-hit={node.id} data-eui-drag={p.TouchEnabled && p.TouchDragEnabled ? 'true' : undefined} style={{ position: 'absolute', inset: 0, display: 'grid', overflow: 'hidden',
           transform: `scale(${p.FlippedX ? -1 : 1}, ${p.FlippedY ? -1 : 1})`,
           background: button ? String(p.Disabled ? p.ButtonDisableColor : p.ButtonNormalColor)
+            : studs ? `url("${studTile}") repeat 0 0 / 40px 40px`
             : type === 'EUIImage' ? String(p.Color) : type === 'EUIInputField' ? '#fff'
             : bar ? `linear-gradient(to ${p.Direction ? 'left' : 'right'}, ${p.Color} ${p.Percent}%, #0002 0%)`
             : ring ? p.Direction ? `conic-gradient(transparent ${100 - Number(p.Percent)}%, ${p.Color} 0%)`
@@ -45,8 +48,8 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize 
           fontSize: Number(p.ButtonTextFontSize ?? p.FontSize ?? 16), fontStyle: p.ItalicEnabled ? 'italic' : undefined,
           textShadow: p.ShadowEnabled ? `${shadow.x}px ${-shadow.y}px ${p.ShadowColor}` : undefined,
           WebkitTextStroke: p.OutlineEnabled ? `${p.OutlineWidth}px ${p.OutlineColor}` : undefined, whiteSpace: 'pre-wrap',
-          justifyItems: ['start', 'center', 'end'][Number(p.TextHorizontalAlignment)],
-          alignItems: ['start', 'center', 'end'][Number(p.TextVerticalAlignment)],
+          justifyItems: ['start', 'center', 'end'][Number(p.TextHorizontalAlignment ?? 1)],
+          alignItems: ['start', 'center', 'end'][Number(p.TextVerticalAlignment ?? 1)],
           fontWeight: p.FontSize ? 700 : undefined,
         }}>{p.GradientEnabled ? <span style={{
           backgroundImage: `linear-gradient(${180 - Number(p.GradientAngle)}deg, ${(p.GradientColors as string[]).join(',')})`,

@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
-import type { TemplateStyle, TemplateStylePreview } from '../shared/project';
+import type { StyleMode, TemplateStyle, TemplateStylePreview } from '../shared/project';
 import type { UIDocument } from '../shared/uiDocument';
 import { DocumentPreview } from './Canvas';
-import { robloxStrategy } from './roblox';
+import { projectStrategy } from './roblox';
 import { stylePreviewBounds } from './stylePreview';
+
+export function StyleThumbnail({ document }: { document?: UIDocument }) {
+  if (!document) return <span className="ui-thumbnail-message">预览不可用</span>;
+  const { width, height } = document.canvas;
+  return <span className="ui-thumbnail-artboard" aria-hidden="true" style={{ width, height, transform: `scale(${Math.min(122 / width, 69 / height)}) translate(-50%, -50%)`, overflow: 'hidden' }}>
+    <DocumentPreview document={document} strategy={projectStrategy(document.format === 'eggy-ui' ? 'eggy' : 'roblox')} />
+  </span>;
+}
 
 function StylePreview({ document, path }: { document: UIDocument; path: string }) {
   const viewport = useRef<HTMLDivElement>(null);
@@ -29,17 +37,18 @@ function StylePreview({ document, path }: { document: UIDocument; path: string }
     </div></div>
     <div className="style-preview-viewport" ref={viewport}>
       <div className="style-preview-frame" style={{ width: bounds.width * zoom, height: bounds.height * zoom }}>
-        <div className="style-preview-artboard" data-testid="style-preview-artboard" data-document-id={document.id} style={{ left: -bounds.x * zoom, top: -bounds.y * zoom, transform: `scale(${zoom})` }}>
-          <DocumentPreview document={document} strategy={robloxStrategy} />
+        <div className="style-preview-artboard" data-testid="style-preview-artboard" data-document-id={document.id} style={{ ...document.canvas, left: -bounds.x * zoom, top: -bounds.y * zoom, transform: `scale(${zoom})` }}>
+          <DocumentPreview document={document} strategy={projectStrategy(document.format === 'eggy-ui' ? 'eggy' : 'roblox')} />
         </div>
       </div>
     </div>
-    <p>只读静态预览 · 聚焦组件范围 · 不执行交互脚本</p>
+    <p>只读静态预览 · {document.format === 'eggy-ui' ? '完整设计画布' : '聚焦组件范围'} · 不执行交互脚本</p>
   </section>;
 }
 
 export function StyleLibraryDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [mode, setMode] = useState<StyleMode>('roblox');
   const [refresh, setRefresh] = useState(0);
   const [styles, setStyles] = useState<TemplateStyle[] | null>(null);
   const [styleId, setStyleId] = useState('');
@@ -51,31 +60,35 @@ export function StyleLibraryDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     let active = true;
     setStyles(null); setPreview(null); setListError('');
-    void window.projects.listStyles().then(result => {
+    void window.projects.listStyles(mode).then(result => {
       if (!active) return;
       if (!result.ok) { setListError(result.error); return; }
       setStyles(result.value);
       setStyleId(current => result.value.some(style => style.id === current) ? current : result.value[0]?.id ?? '');
     }).catch(() => { if (active) setListError('无法读取画风库，请重试。'); });
     return () => { active = false; };
-  }, [refresh]);
+  }, [refresh, mode]);
   const selected = styles?.find(style => style.id === styleId);
   useEffect(() => {
     let active = true;
     setPreview(null); setPreviewError('');
     if (!selected || selected.problem) return;
-    void window.projects.previewStyle(selected.id).then(result => {
+    void window.projects.previewStyle(selected.id, mode).then(result => {
       if (!active) return;
       if (!result.ok) { setPreviewError(result.error); return; }
       setPreview(result.value);
       setTemplatePath(current => result.value.templates.some(template => template.path === current) ? current : result.value.templates[0]?.path ?? '');
     }).catch(() => { if (active) setPreviewError('无法读取画风模板，请刷新重试。'); });
     return () => { active = false; };
-  }, [selected]);
+  }, [selected, mode]);
   const template = preview?.templates.find(template => template.path === templatePath);
   const loading = (!styles && !listError) || !!(selected && !selected.problem && !preview && !previewError);
   return <dialog ref={dialog} className="style-library-dialog" onCancel={onClose} aria-labelledby="style-library-title">
     <header className="style-library-header"><div><h2 id="style-library-title">画风库</h2><p>查看应用画风库的最新模板，无需创建工程。</p></div><div>
+      <select aria-label="画风库工程类型" value={mode} onChange={event => {
+        setStyles(null); setPreview(null); setStyleId(''); setTemplatePath('');
+        setMode(event.target.value === 'eggy' ? 'eggy' : 'roblox');
+      }}><option value="roblox">Roblox</option><option value="eggy">蛋仔派对</option></select>
       <button disabled={loading} onClick={() => setRefresh(value => value + 1)}><RefreshCw size={15} />刷新</button>
       <button autoFocus onClick={onClose} aria-label="关闭画风库"><X size={18} /></button>
     </div></header>
@@ -86,7 +99,7 @@ export function StyleLibraryDialog({ onClose }: { onClose: () => void }) {
         {styles?.length === 0 && <p>暂无画风。请在 TemplateStyles 中添加完整画风文件夹后刷新。</p>}
         {styles?.map(style => <button key={style.id} disabled={loading} aria-pressed={style.id === styleId} onClick={() => setStyleId(style.id)}>
           <span className="template-style-thumbnail ui-asset-preview ui-document-thumbnail" aria-hidden="true">
-            {style.preview ? <span className="ui-thumbnail-artboard"><DocumentPreview document={style.preview} strategy={robloxStrategy} /></span> : <span className="ui-thumbnail-message">预览不可用</span>}
+            <StyleThumbnail document={style.preview} />
           </span>
           <strong>{style.name}</strong><small>{style.templateCount} 个模板</small><small>{style.problem ?? style.description}</small>
         </button>)}

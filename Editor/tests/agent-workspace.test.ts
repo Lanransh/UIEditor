@@ -19,16 +19,15 @@ async function snapshot(root: string): Promise<Record<string, string>> {
   return result;
 }
 
-test('新工程只生成 MCP 路由，不复制公共 Docs/skills；重开不覆盖或删除旧副本和项目文件', async t => {
+test('Roblox 工程复制完整技能与指南，重开保留项目文件', async t => {
   await mkdir(resolve('test-results'), { recursive: true });
   const root = await mkdtemp(resolve('test-results/agent-route-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const project = (await createProject(root, undefined, resolve('../TemplateStyles/Roblox/多彩棋格风格'))).project;
   const agent = project.path;
   assert.equal(await readFile(join(agent, 'AGENTS.md'), 'utf8'), WORKSPACE_INSTRUCTIONS);
-  assert.ok(WORKSPACE_INSTRUCTIONS.includes('uie.docs.read({files:["AGENTS.md"]})'));
-  for (const name of ['Docs', '.agents']) await assert.rejects(stat(join(agent, name)), /ENOENT/);
-  await mkdir(join(agent, 'Docs'));
+  assert.equal(await readFile(join(agent, 'Docs/Roblox.md'), 'utf8'), await readFile('ai-docs/AGENTS.md', 'utf8'));
+  assert.deepEqual(await snapshot(join(agent, '.agents/skills')), await snapshot('ai-docs/skills'));
   await mkdir(join(agent, '.agents', 'skills', 'custom'), { recursive: true });
   await writeFile(join(agent, 'Docs', 'runtime-api.md'), '# 旧副本或项目资料');
   await writeFile(join(agent, '.agents', 'skills', 'custom', 'SKILL.md'), '# 项目技能');
@@ -52,6 +51,27 @@ test('新工程只生成 MCP 路由，不复制公共 Docs/skills；重开不覆
   assert.equal(execFileSync('git', ['check-ignore', 'AGENTS.md'], { cwd: agent }).toString().trim(), 'AGENTS.md');
   for (const path of ['AGENTS.LOCAL.md', 'Docs/runtime-api.md', '.agents/skills/custom/SKILL.md', 'styles/Game-DESIGN.md']) {
     assert.throws(() => execFileSync('git', ['check-ignore', path], { cwd: agent }), error => (error as { status: number }).status === 1);
+  }
+});
+
+test('蛋仔空白和棋格工程只安装 SE 提示与项目文档，重开不覆盖定制内容', async t => {
+  await mkdir(resolve('test-results'), { recursive: true });
+  for (const style of [undefined, resolve('../TemplateStyles/Eggy/多彩棋格风格')]) {
+    const root = await mkdtemp(resolve('test-results/eggy-guide-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const { project } = await createProject(root, undefined, style, 'eggy');
+    const entry = join(project.path, 'AGENTS.md');
+    const instructions = await readFile(entry, 'utf8');
+    for (const skill of ['eggy-se-editor-cli', 'eggy-editor-eui-ops-se', 'eggy-se-eui-dev', 'eggy-se-eui-playtest']) assert.ok(instructions.includes(skill));
+    assert.doesNotMatch(instructions, /roblox-ui-authoring|uie\.docs\.read/);
+    assert.match(instructions, /直接写简体中文.*不翻译/);
+    await assert.rejects(stat(join(project.path, '.agents')), /ENOENT/);
+    assert.deepEqual(await readdir(join(project.path, 'Docs')), ['Eggy.md']);
+    assert.equal(await readFile(join(project.path, 'Docs/Eggy.md'), 'utf8'), await readFile('workspace-docs/Eggy.md', 'utf8'));
+    assert.equal((await listDocumentAssets(project.path, 'templates')).length, style ? 7 : 0);
+    await writeFile(entry, '# 自定义蛋仔指令');
+    await syncAgentWorkspace(project.path, 'eggy');
+    assert.equal(await readFile(entry, 'utf8'), '# 自定义蛋仔指令');
   }
 });
 

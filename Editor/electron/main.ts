@@ -87,9 +87,11 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', (event) => event.preventDefault());
     const recent = new RecentProjects(runtime);
-    const stylesRoot = templateStylesDirectory(app.isPackaged, app.getAppPath(), process.execPath);
-    async function styles() {
-      return listTemplateStyles(stylesRoot);
+    const stylesRoot = (mode: 'eggy' | 'roblox') => templateStylesDirectory(app.isPackaged, app.getAppPath(), process.execPath, mode);
+    function styleMode(value: unknown) {
+      if (value === undefined || value === 'roblox') return 'roblox';
+      if (value === 'eggy') return 'eggy';
+      throw new Error('不支持此风格库类型。');
     }
     let activeProject: Project | null = null;
     let hubReady = false;
@@ -402,7 +404,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     }
     let busy = false;
     function handle<T>(channel: string, action: (argument: unknown) => Promise<T>) {
-      const assetRead = ['images:list', 'images:folders', 'document:list-assets', 'document:preview-asset'].includes(channel);
+      const assetRead = ['images:list', 'images:folders', 'document:list-assets', 'document:preview-asset', 'project:list-styles', 'project:preview-style'].includes(channel);
       ipcMain.handle(channel, async (event, argument): Promise<Result<T>> => {
         if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== source) return { ok: false, error: '无效的操作来源。' };
         if (!assetRead && busy) return { ok: false, error: '正在处理工程，请稍后重试。' };
@@ -413,7 +415,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       });
     }
     async function remember(project: Project, interactive = true, requestId?: string): Promise<Project> {
-      await syncAgentWorkspace(project.path);
+      await syncAgentWorkspace(project.path, project.manifest.mode);
       await ensureWorkspaceLauncher(project.path, process.execPath, app.isPackaged ? undefined : app.getAppPath());
       if (!interactive) await recent.record(project.path);
       if (requestId && !pending.has(requestId)) throw intervention('工程切换请求已超时或失效');
@@ -440,9 +442,14 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       const result = await dialog.showOpenDialog(window, { title, properties: ['openDirectory'] });
       return result.canceled ? undefined : result.filePaths[0];
     }
-    handle('project:list-styles', styles);
-    handle('project:preview-style', async id => {
-      return previewTemplateStyle(stylesRoot, id);
+    handle('project:list-styles', async input => {
+      const mode = styleMode(input);
+      return listTemplateStyles(stylesRoot(mode), mode);
+    });
+    handle('project:preview-style', async input => {
+      const { id, mode: requested } = input as { id: unknown; mode?: unknown };
+      const mode = styleMode(requested);
+      return previewTemplateStyle(stylesRoot(mode), id, mode);
     });
     handle('project:create', async input => {
       let source: string | undefined;
@@ -453,13 +460,16 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('模板来源无效。');
         const value = input as Record<string, unknown>;
         if (value.kind === 'recent' && Object.keys(value).every(key => ['kind', 'path'].includes(key))) source = await recent.resolveRecent(value.path);
-        else if (value.kind === 'style' && Object.keys(value).every(key => ['kind', 'id'].includes(key))) style = styleDirectory(stylesRoot, value.id);
-        else if ((value.kind === 'mini' || value.kind === 'eggy') && Object.keys(value).length === 1) mode = value.kind;
+        else if ((value.kind === 'style' || value.kind === 'eggy') && Object.keys(value).every(key => ['kind', 'id'].includes(key))) {
+          mode = value.kind === 'eggy' ? 'eggy' : 'roblox';
+          if (mode === 'roblox' || value.id !== undefined) style = styleDirectory(stylesRoot(mode), value.id);
+        }
+        else if (value.kind === 'mini' && Object.keys(value).length === 1) mode = value.kind;
         else throw new Error('模板来源无效；模板风格与历史工程克隆不能同时使用。');
       }
       const parent = await pick('选择父文件夹 — 将自动创建 UIEditorWorkspace');
       if (!parent) return null;
-      const result = await createProject(parent, source, style, mode);
+      const result = await createProject(parent, source, style, mode, app.isPackaged ? join(process.resourcesPath, 'mcp-dist') : app.getAppPath());
       if (result.kind === 'existing') {
         const answer = await dialog.showMessageBox(window, { type: 'question', title: '工程已存在', message: '此位置已有有效工程，是否打开？', detail: result.project.path, buttons: ['打开工程', '取消'], defaultId: 0, cancelId: 1 });
         if (answer.response !== 0) return null;

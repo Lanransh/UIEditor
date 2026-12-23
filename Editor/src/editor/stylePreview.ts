@@ -3,6 +3,7 @@ import { robloxStrategy, isObject } from './roblox';
 
 // Focus the visible top-level component surfaces, not the empty 1280×720 canvas.
 export function stylePreviewBounds(document: UIDocument) {
+  if (document.format === 'eggy-ui') return { x: 0, y: 0, ...document.canvas };
   const rectangles = robloxStrategy.layout(document.root, 1280, 720);
   const bounds = document.root.children.filter(node => isObject(node) && node.properties.Visible).map(node => {
     const rect = rectangles.get(node.id)!;

@@ -10,6 +10,47 @@ import { robloxStrategy } from '../src/editor/roblox';
 import { writeDocument, readDocument, documentFiles } from '../electron/documents';
 import { imagePreviewResolver } from '../src/shared/imageAssets';
 
+test('蛋仔内置模板使用中文名称和文案，棋格风格独立提供七个组件', async () => {
+  for (const style of ['多彩棋格风格', '晴空派对']) {
+    const pack = await readTemplateStyle(resolve('../TemplateStyles/Eggy', style), 'eggy');
+    if (style === '多彩棋格风格') {
+      assert.equal(pack.templateCount, 7);
+      assert.equal(pack.preview.name, '小型窗口');
+    }
+    for (const { document, path } of pack.templates) {
+      assert.equal(path, document.name + '.json');
+      assert.match(document.name, /^[\p{Script=Han}]+$/u);
+      const visit = (node: typeof document.root) => {
+        for (const key of ['Text', 'ButtonText', 'PlaceHolderText']) {
+          assert.doesNotMatch(String(node.properties[key] ?? ''), /[a-z]/i);
+        }
+        node.children.forEach(visit);
+      };
+      visit(document.root);
+    }
+  }
+});
+
+test('蛋仔风格独立安装，重开保留可编辑节点和脚本', async t => {
+  const root = templateStylesDirectory(false, resolve('.'), process.execPath, 'eggy');
+  assert.equal(root, resolve('../TemplateStyles/Eggy'));
+  assert.equal(templateStylesDirectory(true, '', resolve('app/editor.exe'), 'eggy'), resolve('app/resources/TemplateStyles/Eggy'));
+  const style = join(root, '晴空派对');
+  const pack = await readTemplateStyle(style, 'eggy');
+  assert.equal(pack.preview.name, '在线奖励');
+  await assert.rejects(readTemplateStyle(style), /工程类型不匹配/);
+  await assert.rejects(readTemplateStyle(resolve('../TemplateStyles/Roblox/多彩棋格风格'), 'eggy'), /工程类型不匹配/);
+  await mkdir(resolve('test-results'), { recursive: true });
+  const parent = await mkdtemp(resolve('test-results/eggy-style-'));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const { project } = await createProject(parent, undefined, style, 'eggy');
+  assert.equal((await openProject(project.path)).manifest.mode, 'eggy');
+  for (const { path, document } of pack.templates) {
+    const installed = join(project.path, projectStylePath(join('template-references', path)));
+    assert.deepEqual(await readDocument(installed), document);
+  }
+});
+
 async function assertInstalledFile(workspace: string, style: string, file: { path: string; content: Buffer }) {
   if (file.path.startsWith(`template-references${sep}`) && file.path.endsWith('.json')) {
     for (const output of documentFiles(join(workspace, projectStylePath(file.path)), await readDocument(join(style, file.path)))) {
@@ -109,7 +150,7 @@ test('整套独立复制：模板子目录、提示词原始字节、文字规�
   const { root, style, parent, agents, design } = await fixture(t);
   const { files } = await readTemplateStyle(style);
   const { project } = await createProject(parent, undefined, style);
-  assert.deepEqual((await readdir(project.path)).sort(), ['.gitignore', 'AGENTS.LOCAL.md', 'AGENTS.md', 'interfaces', 'project.json', 'styles']);
+  assert.deepEqual((await readdir(project.path)).sort(), ['.agents', '.gitignore', 'AGENTS.LOCAL.md', 'AGENTS.md', 'Docs', 'interfaces', 'project.json', 'styles']);
   for (const file of files) await assertInstalledFile(project.path, style, file);
   assert.equal(await readFile(join(project.path, 'AGENTS.md'), 'utf8'), WORKSPACE_INSTRUCTIONS);
   assert.equal(await readFile(join(project.path, 'styles', 'Game-DESIGN.md'), 'utf8'), design.replace('../template-references/', 'templates/').replace('.agents/skills/', 'skills/').replaceAll('.rbxui.json', '.json').replace('Small.json', 'Small/Small.json'));
@@ -352,7 +393,7 @@ test('随应用提供的 多彩棋格风格：7 个鲜明配色模板和完整�
 test('风格技能独立安装；同一风格内声明同名仍拒绝，不留下半成品', async t => {
   const { root, style, parent } = await fixture(t);
   const created = (await createProject(parent, undefined, style)).project;
-  await assert.rejects(readFile(join(created.path, '.agents', 'skills', 'roblox-ui-authoring', 'SKILL.md')), /ENOENT/);
+  assert.match(await readFile(join(created.path, '.agents', 'skills', 'roblox-ui-authoring', 'SKILL.md'), 'utf8'), /name: roblox-ui-authoring/);
   assert.ok((await readFile(join(created.path, 'styles', 'skills', 'check', 'SKILL.md'), 'utf8')).includes('name: check'));
   assert.ok(!(await readTemplateStyle(style)).files.some(file => file.path === 'AGENTS.md'));
   const target = join(root, 'conflict');
@@ -363,7 +404,7 @@ test('风格技能独立安装；同一风格内声明同名仍拒绝，不留�
   assert.deepEqual(await readdir(target), []);
 });
 
-test('空白、风格与历史克隆不依赖工作目录或公共文档包，只生成公共读取路由', async t => {
+test('空白、风格与历史克隆均不依赖工作目录，安装平台技能与完整参考', async t => {
   const { root, parent, style } = await fixture(t);
   const cwd = process.cwd();
   try {
@@ -375,7 +416,7 @@ test('空白、风格与历史克隆不依赖工作目录或公共文档包，�
     const styled = (await createProject(styledParent, undefined, style)).project;
     for (const project of [first, next, styled]) {
       assert.equal(await readFile(join(project.path, 'AGENTS.md'), 'utf8'), WORKSPACE_INSTRUCTIONS);
-      await assert.rejects(readFile(join(project.path, 'Docs', 'editor-api.md')), /ENOENT/);
+      assert.ok((await readFile(join(project.path, '.agents/skills/roblox-ui-authoring/references/editor-api.md'))).length);
       assert.equal((await openProject(project.path)).manifest.id, project.manifest.id);
     }
   } finally { process.chdir(cwd); }

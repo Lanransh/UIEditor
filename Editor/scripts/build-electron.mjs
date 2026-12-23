@@ -8,6 +8,7 @@ await build({
   entryPoints: ['electron/main.ts', 'electron/preload.ts'],
   bundle: true,
   platform: 'node',
+  define: { 'import.meta.dirname': '__dirname' },
   target: 'node22',
   format: 'cjs',
   external: ['electron'],

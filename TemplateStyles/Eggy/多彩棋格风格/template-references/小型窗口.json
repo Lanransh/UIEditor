@@ -1,0 +1,732 @@
+{
+  "format": "eggy-ui",
+  "version": 3,
+  "id": "86c59b65-1d8e-427f-9685-7270a72679de",
+  "name": "小型窗口",
+  "canvas": {
+    "width": 1920,
+    "height": 1080
+  },
+  "root": {
+    "id": "39a3cbd7-531f-415b-a913-1e412e3822ff",
+    "className": "EUIRootNode",
+    "name": "EUIRootNode",
+    "properties": {
+      "Visible": true
+    },
+    "children": [
+      {
+        "id": "bf772d9c-e1f5-4ab2-b935-6c5afb4f5507",
+        "className": "EUILayout",
+        "name": "SmallWindowGroup",
+        "properties": {
+          "Visible": true,
+          "Position": {
+            "x": 960,
+            "y": 540
+          },
+          "Size": {
+            "x": 975,
+            "y": 570
+          },
+          "Anchor": {
+            "x": 0.5,
+            "y": 0.5
+          },
+          "Scale": {
+            "x": 1,
+            "y": 1
+          },
+          "Rotation": 0,
+          "Opacity": 1,
+          "LocalZOrder": 0,
+          "LayoutOrder": 0,
+          "LeftAdaptMode": 0,
+          "LeftAdaption": 0,
+          "RightAdaptMode": 0,
+          "RightAdaption": 0,
+          "AnchorXAdaptMode": 1,
+          "AnchorXAdaption": 50,
+          "BottomAdaptMode": 0,
+          "BottomAdaption": 0,
+          "TopAdaptMode": 0,
+          "TopAdaption": 0,
+          "AnchorYAdaptMode": 1,
+          "AnchorYAdaption": 50,
+          "TouchEnabled": false,
+          "TouchDragEnabled": false,
+          "SwallowTouchEnabled": true,
+          "FlippedX": false,
+          "FlippedY": false,
+          "ClippingEnabled": false
+        },
+        "children": [
+          {
+            "id": "b1c75812-14ff-426c-8eec-00f3934e7a2f",
+            "className": "EUIImage",
+            "name": "PopupPanel",
+            "properties": {
+              "Visible": true,
+              "Position": {
+                "x": 487.5,
+                "y": 232.5
+              },
+              "Size": {
+                "x": 967,
+                "y": 465
+              },
+              "Anchor": {
+                "x": 0.5,
+                "y": 0.5
+              },
+              "Scale": {
+                "x": 1,
+                "y": 1
+              },
+              "Rotation": 0,
+              "Opacity": 0.7,
+              "LocalZOrder": 0,
+              "LayoutOrder": 0,
+              "LeftAdaptMode": 0,
+              "LeftAdaption": 0,
+              "RightAdaptMode": 0,
+              "RightAdaption": 0,
+              "AnchorXAdaptMode": 0,
+              "AnchorXAdaption": 0,
+              "BottomAdaptMode": 0,
+              "BottomAdaption": 0,
+              "TopAdaptMode": 0,
+              "TopAdaption": 0,
+              "AnchorYAdaptMode": 0,
+              "AnchorYAdaption": 0,
+              "TouchEnabled": false,
+              "TouchDragEnabled": false,
+              "SwallowTouchEnabled": true,
+              "FlippedX": false,
+              "FlippedY": false,
+              "Color": "#000000",
+              "Image": "official://image/11017"
+            },
+            "children": []
+          },
+          {
+            "id": "29d1b0e9-5815-4f49-ac3a-4a742e1a6cbd",
+            "className": "EUIImage",
+            "name": "LeftBorder",
+            "properties": {
+              "Visible": true,
+              "Position": {
+                "x": 2,
+                "y": 232.5
+              },
+              "Size": {
+                "x": 4,
+                "y": 465
+              },
+              "Anchor": {
+                "x": 0.5,
+                "y": 0.5
+              },
+              "Scale": {
+                "x": 1,
+                "y": 1
+              },
+              "Rotation": 0,
+              "Opacity": 1,
+              "LocalZOrder": 0,
+              "LayoutOrder": 0,
+              "LeftAdaptMode": 0,
+              "LeftAdaption": 0,
+              "RightAdaptMode": 0,
+              "RightAdaption": 0,
+              "AnchorXAdaptMode": 0,
+              "AnchorXAdaption": 0,
+              "BottomAdaptMode": 0,
+              "BottomAdaption": 0,
+              "TopAdaptMode": 0,
+              "TopAdaption": 0,
+              "AnchorYAdaptMode": 0,
+              "AnchorYAdaption": 0,
+              "TouchEnabled": false,
+              "TouchDragEnabled": false,
+              "SwallowTouchEnabled": true,
+              "FlippedX": false,
+              "FlippedY": false,
+              "Color": "#101010",
+              "Image": "official://image/11017"
+            },
+            "children": []
+          },
+          {
+            "id": "08c3635a-3d86-4dbe-9906-3261a48603dd",
+            "className": "EUIImage",
+            "name": "RightBorder",
+            "properties": {
+              "Visible": true,
+              "Position": {
+                "x": 973,
+                "y": 232.5
+              },
+              "Size": {
+                "x": 4,
+                "y": 465
+              },
+              "Anchor": {
+                "x": 0.5,
+                "y": 0.5
+              },
+              "Scale": {
+                "x": 1,
+                "y": 1
+              },
+              "Rotation": 0,
+              "Opacity": 1,
+              "LocalZOrder": 0,
+              "LayoutOrder": 0,
+              "LeftAdaptMode": 0,
+              "LeftAdaption": 0,
+              "RightAdaptMode": 0,
+              "RightAdaption": 0,
+              "AnchorXAdaptMode": 0,
+              "AnchorXAdaption": 0,
+              "BottomAdaptMode": 0,
+              "BottomAdaption": 0,
+              "TopAdaptMode": 0,
+              "TopAdaption": 0,
+              "AnchorYAdaptMode": 0,
+              "AnchorYAdaption": 0,
+              "TouchEnabled": false,
+              "TouchDragEnabled": false,
+              "SwallowTouchEnabled": true,
+              "FlippedX": false,
+              "FlippedY": false,
+              "Color": "#101010",
+              "Image": "official://image/11017"
+            },
+            "children": []
+          },
+          {
+            "id": "72afaa01-4bea-41bc-a70c-733793a820a3",
+            "className": "EUIImage",
+            "name": "BottomBorder",
+            "properties": {
+              "Visible": true,
+              "Position": {
+                "x": 487.5,
+                "y": 2
+              },
+              "Size": {
+                "x": 975,
+                "y": 4
+              },
+              "Anchor": {
+                "x": 0.5,
+                "y": 0.5
+              },
+              "Scale": {
+                "x": 1,
+                "y": 1
+              },
+              "Rotation": 0,
+              "Opacity": 1,
+              "LocalZOrder": 0,
+              "LayoutOrder": 0,
+              "LeftAdaptMode": 0,
+              "LeftAdaption": 0,
+              "RightAdaptMode": 0,
+              "RightAdaption": 0,
+              "AnchorXAdaptMode": 0,
+              "AnchorXAdaption": 0,
+              "BottomAdaptMode": 0,
+              "BottomAdaption": 0,
+              "TopAdaptMode": 0,
+              "TopAdaption": 0,
+              "AnchorYAdaptMode": 0,
+              "AnchorYAdaption": 0,
+              "TouchEnabled": false,
+              "TouchDragEnabled": false,
+              "SwallowTouchEnabled": true,
+              "FlippedX": false,
+              "FlippedY": false,
+              "Color": "#101010",
+              "Image": "official://image/11017"
+            },
+            "children": []
+          },
+          {
+            "id": "b1783e74-3b87-4f64-9202-5e4d916ac75e",
+            "className": "EUIImage",
+            "name": "TitleBorder",
+            "properties": {
+              "Visible": true,
+              "Position": {
+                "x": 487.5,
+                "y": 517.5
+              },
+              "Size": {
+                "x": 975,
+                "y": 105
+              },
+              "Anchor": {
+                "x": 0.5,
+                "y": 0.5
+              },
+              "Scale": {
+                "x": 1,
+                "y": 1
+              },
+              "Rotation": 0,
+              "Opacity": 1,
+              "LocalZOrder": 0,
+              "LayoutOrder": 0,
+              "LeftAdaptMode": 0,
+              "LeftAdaption": 0,
+              "RightAdaptMode": 0,
+              "RightAdaption": 0,
+              "AnchorXAdaptMode": 0,
+              "AnchorXAdaption": 0,
+              "BottomAdaptMode": 0,
+              "BottomAdaption": 0,
+              "TopAdaptMode": 0,
+              "TopAdaption": 0,
+              "AnchorYAdaptMode": 0,
+              "AnchorYAdaption": 0,
+              "TouchEnabled": false,
+              "TouchDragEnabled": false,
+              "SwallowTouchEnabled": true,
+              "FlippedX": false,
+              "FlippedY": false,
+              "Color": "#101010",
+              "Image": "official://image/11017"
+            },
+            "children": []
+          },
+          {
+            "id": "7ab75083-c5d2-4f6a-9702-e2d61690b221",
+            "className": "EUIImage",
+            "name": "TitleSurface",
+            "properties": {
+              "Visible": true,
+              "Position": {
+                "x": 487.5,
+                "y": 517.5
+              },
+              "Size": {
+                "x": 967,
+                "y": 97
+              },
+              "Anchor": {
+                "x": 0.5,
+                "y": 0.5
+              },
+              "Scale": {
+                "x": 1,
+                "y": 1
+              },
+              "Rotation": 0,
+              "Opacity": 1,
+              "LocalZOrder": 0,
+              "LayoutOrder": 0,
+              "LeftAdaptMode": 0,
+              "LeftAdaption": 0,
+              "RightAdaptMode": 0,
+              "RightAdaption": 0,
+              "AnchorXAdaptMode": 0,
+              "AnchorXAdaption": 0,
+              "BottomAdaptMode": 0,
+              "BottomAdaption": 0,
+              "TopAdaptMode": 0,
+              "TopAdaption": 0,
+              "AnchorYAdaptMode": 0,
+              "AnchorYAdaption": 0,
+              "TouchEnabled": false,
+              "TouchDragEnabled": false,
+              "SwallowTouchEnabled": true,
+              "FlippedX": false,
+              "FlippedY": false,
+              "Color": "#df1a23",
+              "Image": "official://image/11017"
+            },
+            "children": [
+              {
+                "id": "71835d9b-600d-492d-bd6a-ff5601bbec18",
+                "className": "EUIImage",
+                "name": "TitleStud",
+                "properties": {
+                  "Visible": true,
+                  "Position": {
+                    "x": 483.5,
+                    "y": 48.5
+                  },
+                  "Size": {
+                    "x": 967,
+                    "y": 97
+                  },
+                  "Anchor": {
+                    "x": 0.5,
+                    "y": 0.5
+                  },
+                  "Scale": {
+                    "x": 1,
+                    "y": 1
+                  },
+                  "Rotation": 0,
+                  "Opacity": 0.76,
+                  "LocalZOrder": 0,
+                  "LayoutOrder": 0,
+                  "LeftAdaptMode": 0,
+                  "LeftAdaption": 0,
+                  "RightAdaptMode": 0,
+                  "RightAdaption": 0,
+                  "AnchorXAdaptMode": 0,
+                  "AnchorXAdaption": 0,
+                  "BottomAdaptMode": 0,
+                  "BottomAdaption": 0,
+                  "TopAdaptMode": 0,
+                  "TopAdaption": 0,
+                  "AnchorYAdaptMode": 0,
+                  "AnchorYAdaption": 0,
+                  "TouchEnabled": false,
+                  "TouchDragEnabled": false,
+                  "SwallowTouchEnabled": true,
+                  "FlippedX": false,
+                  "FlippedY": false,
+                  "Color": "#ffffff",
+                  "Image": "builtin:eggy:stud"
+                },
+                "children": []
+              },
+              {
+                "id": "61917436-1c15-4b69-ab87-035e4bebb163",
+                "className": "EUIImage",
+                "name": "TitleHighlight",
+                "properties": {
+                  "Visible": true,
+                  "Position": {
+                    "x": 483.5,
+                    "y": 95.5
+                  },
+                  "Size": {
+                    "x": 967,
+                    "y": 3
+                  },
+                  "Anchor": {
+                    "x": 0.5,
+                    "y": 0.5
+                  },
+                  "Scale": {
+                    "x": 1,
+                    "y": 1
+                  },
+                  "Rotation": 0,
+                  "Opacity": 0.42,
+                  "LocalZOrder": 0,
+                  "LayoutOrder": 0,
+                  "LeftAdaptMode": 0,
+                  "LeftAdaption": 0,
+                  "RightAdaptMode": 0,
+                  "RightAdaption": 0,
+                  "AnchorXAdaptMode": 0,
+                  "AnchorXAdaption": 0,
+                  "BottomAdaptMode": 0,
+                  "BottomAdaption": 0,
+                  "TopAdaptMode": 0,
+                  "TopAdaption": 0,
+                  "AnchorYAdaptMode": 0,
+                  "AnchorYAdaption": 0,
+                  "TouchEnabled": false,
+                  "TouchDragEnabled": false,
+                  "SwallowTouchEnabled": true,
+                  "FlippedX": false,
+                  "FlippedY": false,
+                  "Color": "#ffffff",
+                  "Image": "official://image/11017"
+                },
+                "children": []
+              },
+              {
+                "id": "7e39bdb4-b6cc-4b1f-bde4-8d37971ac696",
+                "className": "EUIImage",
+                "name": "TitleEdge",
+                "properties": {
+                  "Visible": true,
+                  "Position": {
+                    "x": 483.5,
+                    "y": 3
+                  },
+                  "Size": {
+                    "x": 967,
+                    "y": 6
+                  },
+                  "Anchor": {
+                    "x": 0.5,
+                    "y": 0.5
+                  },
+                  "Scale": {
+                    "x": 1,
+                    "y": 1
+                  },
+                  "Rotation": 0,
+                  "Opacity": 0.8,
+                  "LocalZOrder": 0,
+                  "LayoutOrder": 0,
+                  "LeftAdaptMode": 0,
+                  "LeftAdaption": 0,
+                  "RightAdaptMode": 0,
+                  "RightAdaption": 0,
+                  "AnchorXAdaptMode": 0,
+                  "AnchorXAdaption": 0,
+                  "BottomAdaptMode": 0,
+                  "BottomAdaption": 0,
+                  "TopAdaptMode": 0,
+                  "TopAdaption": 0,
+                  "AnchorYAdaptMode": 0,
+                  "AnchorYAdaption": 0,
+                  "TouchEnabled": false,
+                  "TouchDragEnabled": false,
+                  "SwallowTouchEnabled": true,
+                  "FlippedX": false,
+                  "FlippedY": false,
+                  "Color": "#1f0004",
+                  "Image": "official://image/11017"
+                },
+                "children": []
+              },
+              {
+                "id": "098d6e26-b971-4625-9d5e-bd10de19ac4a",
+                "className": "EUITextLabel",
+                "name": "TitleText",
+                "properties": {
+                  "Visible": true,
+                  "Position": {
+                    "x": 483.5,
+                    "y": 51
+                  },
+                  "Size": {
+                    "x": 779,
+                    "y": 90
+                  },
+                  "Anchor": {
+                    "x": 0.5,
+                    "y": 0.5
+                  },
+                  "Scale": {
+                    "x": 1,
+                    "y": 1
+                  },
+                  "Rotation": 0,
+                  "Opacity": 1,
+                  "LocalZOrder": 0,
+                  "LayoutOrder": 0,
+                  "LeftAdaptMode": 0,
+                  "LeftAdaption": 0,
+                  "RightAdaptMode": 0,
+                  "RightAdaption": 0,
+                  "AnchorXAdaptMode": 0,
+                  "AnchorXAdaption": 0,
+                  "BottomAdaptMode": 0,
+                  "BottomAdaption": 0,
+                  "TopAdaptMode": 0,
+                  "TopAdaption": 0,
+                  "AnchorYAdaptMode": 0,
+                  "AnchorYAdaption": 0,
+                  "TouchEnabled": false,
+                  "TouchDragEnabled": false,
+                  "SwallowTouchEnabled": true,
+                  "FlippedX": false,
+                  "FlippedY": false,
+                  "TextHorizontalAlignment": 1,
+                  "TextVerticalAlignment": 1,
+                  "Text": "小型窗口",
+                  "FontSize": 54,
+                  "TextColor": "#ffffff",
+                  "ItalicEnabled": false,
+                  "OutlineEnabled": true,
+                  "OutlineColor": "#101010",
+                  "OutlineWidth": 2,
+                  "ShadowEnabled": false,
+                  "ShadowOffset": {
+                    "x": 2,
+                    "y": -2
+                  },
+                  "ShadowColor": "#566070"
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "id": "64549ef7-d258-4864-b351-bc89f1c88b1b",
+            "className": "EUIImage",
+            "name": "CloseBorder",
+            "properties": {
+              "Visible": true,
+              "Position": {
+                "x": 921,
+                "y": 517.5
+              },
+              "Size": {
+                "x": 78,
+                "y": 78
+              },
+              "Anchor": {
+                "x": 0.5,
+                "y": 0.5
+              },
+              "Scale": {
+                "x": 1,
+                "y": 1
+              },
+              "Rotation": 0,
+              "Opacity": 1,
+              "LocalZOrder": 0,
+              "LayoutOrder": 0,
+              "LeftAdaptMode": 0,
+              "LeftAdaption": 0,
+              "RightAdaptMode": 0,
+              "RightAdaption": 0,
+              "AnchorXAdaptMode": 0,
+              "AnchorXAdaption": 0,
+              "BottomAdaptMode": 0,
+              "BottomAdaption": 0,
+              "TopAdaptMode": 0,
+              "TopAdaption": 0,
+              "AnchorYAdaptMode": 0,
+              "AnchorYAdaption": 0,
+              "TouchEnabled": false,
+              "TouchDragEnabled": false,
+              "SwallowTouchEnabled": true,
+              "FlippedX": false,
+              "FlippedY": false,
+              "Color": "#101010",
+              "Image": "official://image/11017"
+            },
+            "children": []
+          },
+          {
+            "id": "07cea527-8546-480a-8e48-5b1be3a4f6f5",
+            "className": "EUIButton",
+            "name": "Close",
+            "properties": {
+              "Visible": true,
+              "Position": {
+                "x": 921,
+                "y": 517.5
+              },
+              "Size": {
+                "x": 70,
+                "y": 70
+              },
+              "Anchor": {
+                "x": 0.5,
+                "y": 0.5
+              },
+              "Scale": {
+                "x": 1,
+                "y": 1
+              },
+              "Rotation": 0,
+              "Opacity": 1,
+              "LocalZOrder": 0,
+              "LayoutOrder": 0,
+              "LeftAdaptMode": 0,
+              "LeftAdaption": 0,
+              "RightAdaptMode": 0,
+              "RightAdaption": 0,
+              "AnchorXAdaptMode": 0,
+              "AnchorXAdaption": 0,
+              "BottomAdaptMode": 0,
+              "BottomAdaption": 0,
+              "TopAdaptMode": 0,
+              "TopAdaption": 0,
+              "AnchorYAdaptMode": 0,
+              "AnchorYAdaption": 0,
+              "TouchEnabled": true,
+              "TouchDragEnabled": false,
+              "SwallowTouchEnabled": true,
+              "FlippedX": false,
+              "FlippedY": false,
+              "Disabled": false,
+              "ButtonText": "",
+              "ButtonTextFontSize": 34,
+              "ButtonTextColor": "#ffffff",
+              "ButtonNormalColor": "#67ed14",
+              "ButtonDisableColor": "#b9c9df",
+              "ButtonPressColor": "#429506",
+              "NormalImage": "",
+              "PressImage": "",
+              "DisableImage": ""
+            },
+            "children": [
+              {
+                "id": "3a009787-60f8-4314-9359-12d9b1a1ef57",
+                "className": "EUITextLabel",
+                "name": "CloseMark",
+                "properties": {
+                  "Visible": true,
+                  "Position": {
+                    "x": 35,
+                    "y": 38
+                  },
+                  "Size": {
+                    "x": 70,
+                    "y": 70
+                  },
+                  "Anchor": {
+                    "x": 0.5,
+                    "y": 0.5
+                  },
+                  "Scale": {
+                    "x": 1,
+                    "y": 1
+                  },
+                  "Rotation": 0,
+                  "Opacity": 1,
+                  "LocalZOrder": 0,
+                  "LayoutOrder": 0,
+                  "LeftAdaptMode": 0,
+                  "LeftAdaption": 0,
+                  "RightAdaptMode": 0,
+                  "RightAdaption": 0,
+                  "AnchorXAdaptMode": 0,
+                  "AnchorXAdaption": 0,
+                  "BottomAdaptMode": 0,
+                  "BottomAdaption": 0,
+                  "TopAdaptMode": 0,
+                  "TopAdaption": 0,
+                  "AnchorYAdaptMode": 0,
+                  "AnchorYAdaption": 0,
+                  "TouchEnabled": false,
+                  "TouchDragEnabled": false,
+                  "SwallowTouchEnabled": true,
+                  "FlippedX": false,
+                  "FlippedY": false,
+                  "TextHorizontalAlignment": 1,
+                  "TextVerticalAlignment": 1,
+                  "Text": "×",
+                  "FontSize": 60,
+                  "TextColor": "#ffffff",
+                  "ItalicEnabled": false,
+                  "OutlineEnabled": true,
+                  "OutlineColor": "#101010",
+                  "OutlineWidth": 2,
+                  "ShadowEnabled": false,
+                  "ShadowOffset": {
+                    "x": 2,
+                    "y": -2
+                  },
+                  "ShadowColor": "#566070"
+                },
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "source": "local root = game:GetService(\"Players\").LocalPlayer.PlayerGui.EuiManager:GetRootNode()\nlocal panel = root:FindFirstChild(\"SmallWindowGroup\")\npanel:FindFirstChild(\"Close\").OnClicked:Connect(function()\n    panel.Visible = false\nend)\nreturn root",
+    "integration": "local root, view = ..."
+  }
+}

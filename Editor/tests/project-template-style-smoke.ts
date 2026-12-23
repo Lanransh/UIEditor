@@ -94,8 +94,8 @@ try {
   }
   assert.ok((await readdir(workspace)).includes('interfaces'));
   assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), WORKSPACE_INSTRUCTIONS);
-  await assert.rejects(readdir(join(workspace, 'Docs')), /ENOENT/);
-  await assert.rejects(readdir(join(workspace, '.agents')), /ENOENT/);
+  assert.ok((await readdir(join(workspace, 'Docs'))).includes('Roblox.md'));
+  assert.ok((await readdir(join(workspace, '.agents', 'skills'))).includes('roblox-ui-authoring'));
   await page.getByRole('button', { name: '模板参考', exact: true }).click();
   await page.getByRole('button', { name: 'UI 资产 SmallWindow', exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'UI 资产 TemplatePage', exact: true }).count(), 0);
@@ -106,7 +106,11 @@ try {
   await title.waitFor();
   await page.getByRole('button', { name: '选择节点 TitleBox', exact: true }).waitFor();
   assert.equal(await title.evaluate(element => getComputedStyle(element).color), 'rgb(255, 255, 255)');
-  assert.equal(await artboard.locator('.preview-text-stroke').count(), 2, '标题与关闭按钮保留白字描边');
+  await artboard.locator('.preview-text-stroke').getByText('SMALL', { exact: true }).waitFor();
+  const small = snapshot.templates.find(item => item.path === 'SmallWindow.rbxui.json')!.document;
+  const close = small.root.children.find(node => node.name === 'TitleBox')!.children.find(node => node.name === 'CloseSurfaceImg')!;
+  assert.equal(close.className, 'ImageButton');
+  await artboard.locator(`[data-node-id="${close.id}"] .preview-image`).waitFor();
   assert.equal(await page.getByRole('button', { name: '选择节点 BackgroundImg', exact: true }).count(), 0);
   await screenshot('style-window.png');
   await application.evaluate(({ dialog }) => {
@@ -134,7 +138,6 @@ try {
   const agents = join(workspace, 'AGENTS.LOCAL.md');
   await writeFile(agents, '# 用户的项目定制入口\n绝不覆盖。');
   await writeFile(join(workspace, 'AGENTS.md'), '<!-- UIEditor managed workspace: 旧入口 -->');
-  await mkdir(join(workspace, 'Docs'));
   await writeFile(join(workspace, 'Docs', 'runtime-api.md'), '# 过期接口');
   // Choosing a style for an already-existing project must only open it.
   await pick(source);

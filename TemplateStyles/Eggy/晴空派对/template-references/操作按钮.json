@@ -1,0 +1,240 @@
+{
+  "format": "eggy-ui",
+  "version": 3,
+  "id": "72feb36c-b66c-49b4-8b9c-36e4fa65d042",
+  "name": "操作按钮",
+  "canvas": {
+    "width": 1920,
+    "height": 1080
+  },
+  "root": {
+    "id": "19b7f2c5-4cce-4496-ab3c-61bef5216566",
+    "className": "EUIRootNode",
+    "name": "EUIRootNode",
+    "properties": {
+      "Visible": true
+    },
+    "children": [
+      {
+        "id": "ba4efa51-afb9-4cab-935e-a199942edee6",
+        "className": "EUILayout",
+        "name": "ActionButtonsGroup",
+        "properties": {
+          "Visible": true,
+          "Position": {
+            "x": 960,
+            "y": 540
+          },
+          "Size": {
+            "x": 960,
+            "y": 108
+          },
+          "Anchor": {
+            "x": 0.5,
+            "y": 0.5
+          },
+          "Scale": {
+            "x": 1,
+            "y": 1
+          },
+          "Rotation": 0,
+          "Opacity": 1,
+          "LocalZOrder": 0,
+          "LayoutOrder": 0,
+          "LeftAdaptMode": 0,
+          "LeftAdaption": 0,
+          "RightAdaptMode": 0,
+          "RightAdaption": 0,
+          "AnchorXAdaptMode": 1,
+          "AnchorXAdaption": 50,
+          "BottomAdaptMode": 0,
+          "BottomAdaption": 0,
+          "TopAdaptMode": 0,
+          "TopAdaption": 0,
+          "AnchorYAdaptMode": 1,
+          "AnchorYAdaption": 50,
+          "TouchEnabled": false,
+          "TouchDragEnabled": false,
+          "SwallowTouchEnabled": true,
+          "FlippedX": false,
+          "FlippedY": false,
+          "ClippingEnabled": false
+        },
+        "children": [
+          {
+            "id": "e143cf8b-c674-48bb-b878-a0c27b189637",
+            "className": "EUIButton",
+            "name": "Confirm",
+            "properties": {
+              "Visible": true,
+              "Position": {
+                "x": 150,
+                "y": 54
+              },
+              "Size": {
+                "x": 280,
+                "y": 96
+              },
+              "Anchor": {
+                "x": 0.5,
+                "y": 0.5
+              },
+              "Scale": {
+                "x": 1,
+                "y": 1
+              },
+              "Rotation": 0,
+              "Opacity": 1,
+              "LocalZOrder": 0,
+              "LayoutOrder": 0,
+              "LeftAdaptMode": 0,
+              "LeftAdaption": 0,
+              "RightAdaptMode": 0,
+              "RightAdaption": 0,
+              "AnchorXAdaptMode": 0,
+              "AnchorXAdaption": 0,
+              "BottomAdaptMode": 0,
+              "BottomAdaption": 0,
+              "TopAdaptMode": 0,
+              "TopAdaption": 0,
+              "AnchorYAdaptMode": 0,
+              "AnchorYAdaption": 0,
+              "TouchEnabled": true,
+              "TouchDragEnabled": false,
+              "SwallowTouchEnabled": true,
+              "FlippedX": false,
+              "FlippedY": false,
+              "Disabled": false,
+              "ButtonText": "确认",
+              "ButtonTextFontSize": 34,
+              "ButtonTextColor": "#20345f",
+              "ButtonNormalColor": "#ffcf45",
+              "ButtonDisableColor": "#b9c9df",
+              "ButtonPressColor": "#ffae26",
+              "NormalImage": "",
+              "PressImage": "",
+              "DisableImage": ""
+            },
+            "children": []
+          },
+          {
+            "id": "7cb9aa7e-8f80-4775-a6f9-221ff4a996e8",
+            "className": "EUIButton",
+            "name": "Back",
+            "properties": {
+              "Visible": true,
+              "Position": {
+                "x": 480,
+                "y": 54
+              },
+              "Size": {
+                "x": 280,
+                "y": 96
+              },
+              "Anchor": {
+                "x": 0.5,
+                "y": 0.5
+              },
+              "Scale": {
+                "x": 1,
+                "y": 1
+              },
+              "Rotation": 0,
+              "Opacity": 1,
+              "LocalZOrder": 0,
+              "LayoutOrder": 0,
+              "LeftAdaptMode": 0,
+              "LeftAdaption": 0,
+              "RightAdaptMode": 0,
+              "RightAdaption": 0,
+              "AnchorXAdaptMode": 0,
+              "AnchorXAdaption": 0,
+              "BottomAdaptMode": 0,
+              "BottomAdaption": 0,
+              "TopAdaptMode": 0,
+              "TopAdaption": 0,
+              "AnchorYAdaptMode": 0,
+              "AnchorYAdaption": 0,
+              "TouchEnabled": true,
+              "TouchDragEnabled": false,
+              "SwallowTouchEnabled": true,
+              "FlippedX": false,
+              "FlippedY": false,
+              "Disabled": false,
+              "ButtonText": "返回",
+              "ButtonTextFontSize": 34,
+              "ButtonTextColor": "#ffffff",
+              "ButtonNormalColor": "#2366da",
+              "ButtonDisableColor": "#b9c9df",
+              "ButtonPressColor": "#18419a",
+              "NormalImage": "",
+              "PressImage": "",
+              "DisableImage": ""
+            },
+            "children": []
+          },
+          {
+            "id": "a90c31e0-0a11-44ef-8692-4753cf7fdf68",
+            "className": "EUIButton",
+            "name": "Unavailable",
+            "properties": {
+              "Visible": true,
+              "Position": {
+                "x": 810,
+                "y": 54
+              },
+              "Size": {
+                "x": 280,
+                "y": 96
+              },
+              "Anchor": {
+                "x": 0.5,
+                "y": 0.5
+              },
+              "Scale": {
+                "x": 1,
+                "y": 1
+              },
+              "Rotation": 0,
+              "Opacity": 1,
+              "LocalZOrder": 0,
+              "LayoutOrder": 0,
+              "LeftAdaptMode": 0,
+              "LeftAdaption": 0,
+              "RightAdaptMode": 0,
+              "RightAdaption": 0,
+              "AnchorXAdaptMode": 0,
+              "AnchorXAdaption": 0,
+              "BottomAdaptMode": 0,
+              "BottomAdaption": 0,
+              "TopAdaptMode": 0,
+              "TopAdaption": 0,
+              "AnchorYAdaptMode": 0,
+              "AnchorYAdaption": 0,
+              "TouchEnabled": false,
+              "TouchDragEnabled": false,
+              "SwallowTouchEnabled": true,
+              "FlippedX": false,
+              "FlippedY": false,
+              "Disabled": true,
+              "ButtonText": "未解锁",
+              "ButtonTextFontSize": 34,
+              "ButtonTextColor": "#20345f",
+              "ButtonNormalColor": "#ffcf45",
+              "ButtonDisableColor": "#b9c9df",
+              "ButtonPressColor": "#ffae26",
+              "NormalImage": "",
+              "PressImage": "",
+              "DisableImage": ""
+            },
+            "children": []
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "source": "local root = game:GetService(\"Players\").LocalPlayer.PlayerGui.EuiManager:GetRootNode()\nreturn root",
+    "integration": "local root, view = ..."
+  }
+}

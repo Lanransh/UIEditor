@@ -40,7 +40,8 @@ export interface TemplateStylePreview {
   templates: { path: string; document: UIDocument }[];
 }
 
-export type CreateProjectSource = { kind: 'mini' | 'eggy' } | { kind: 'style'; id: string } | { kind: 'recent'; path: string };
+export type StyleMode = 'roblox' | 'eggy';
+export type CreateProjectSource = { kind: 'mini' } | { kind: 'eggy'; id?: string } | { kind: 'style'; id: string } | { kind: 'recent'; path: string };
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -52,8 +53,8 @@ export interface ProjectAPI {
   onActivated(callback: (project: Project) => void): () => void;
   create(source?: string | CreateProjectSource): Promise<Result<Project | null>>;
   exportMini(document: UIDocument, fontSizes: Record<string, number>): Promise<Result<{ path: string; warnings: string[] }>>;
-  listStyles(): Promise<Result<TemplateStyle[]>>;
-  previewStyle(id: string): Promise<Result<TemplateStylePreview>>;
+  listStyles(mode?: StyleMode): Promise<Result<TemplateStyle[]>>;
+  previewStyle(id: string, mode?: StyleMode): Promise<Result<TemplateStylePreview>>;
   open(): Promise<Result<Project | null>>;
   openRecent(path: string): Promise<Result<Project>>;
   listRecent(): Promise<Result<RecentProjectView[]>>;

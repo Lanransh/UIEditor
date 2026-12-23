@@ -1,14 +1,15 @@
 import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { readDocument, documentStem, documentBundlePath } from './documents';
-import type { TemplateStyle, TemplateStylePreview } from '../src/shared/project';
+import type { StyleMode, TemplateStyle, TemplateStylePreview } from '../src/shared/project';
 import type { UIDocument } from '../src/shared/uiDocument';
 
 export interface StyleFile { path: string; content: Buffer }
 const ignored = new Set(['node_modules', '.git', '.cache', 'Runtime', 'test-results', 'dist', 'dist-electron']);
 
-export function templateStylesDirectory(packaged: boolean, applicationPath: string, executablePath: string): string {
-  return packaged ? join(dirname(executablePath), 'resources', 'TemplateStyles', 'Roblox') : join(dirname(applicationPath), 'TemplateStyles', 'Roblox');
+export function templateStylesDirectory(packaged: boolean, applicationPath: string, executablePath: string, mode: StyleMode = 'roblox'): string {
+  const root = packaged ? join(dirname(executablePath), 'resources') : dirname(applicationPath);
+  return join(root, 'TemplateStyles', mode === 'eggy' ? 'Eggy' : 'Roblox');
 }
 
 async function regular(path: string, directory: boolean) {
@@ -134,7 +135,7 @@ async function readStylePackage(directory: string): Promise<StyleFile[]> {
 
 // Snapshot the allowlisted package before creating any project files. Documents
 // and resources are copied byte-for-byte; user-authored prompts are never rewritten.
-export async function readTemplateStyle(directory: string): Promise<{ files: StyleFile[]; description: string; templateCount: number; preview: UIDocument; templates: TemplateStylePreview['templates'] }> {
+export async function readTemplateStyle(directory: string, mode: StyleMode = 'roblox'): Promise<{ files: StyleFile[]; description: string; templateCount: number; preview: UIDocument; templates: TemplateStylePreview['templates'] }> {
   const files = await readStylePackage(directory);
   const templates = files.filter(file => file.path.startsWith(`template-references${sep}`) && file.path.toLowerCase().endsWith('.json'));
   if (!templates.length) throw new Error('风格没有可读取的 .json 模板。');
@@ -143,6 +144,7 @@ export async function readTemplateStyle(directory: string): Promise<{ files: Sty
     try {
       if (file.content.length > 32 * 1024 * 1024) throw new Error('界面文件超过 32 MiB。');
       const document = await readDocument(join(directory, file.path));
+      if ((document.format === 'eggy-ui') !== (mode === 'eggy')) throw new Error('模板与工程类型不匹配。');
       const visit = (node: typeof document.root) => {
         // Templates keep platform image IDs, independent of the source catalog.
         if (node.imageAssetId) throw new Error(`图片节点 ${node.name} 仍关联来源图片库 imageAssetId；请仅保存独立的 Image 资源 ID。`);
@@ -168,13 +170,13 @@ export async function readTemplateStyle(directory: string): Promise<{ files: Sty
     templates: [...documents].sort(([a], [b]) => a.localeCompare(b, 'zh-CN')).map(([path, document]) => ({ path: relative('template-references', path), document })) };
 }
 
-export async function previewTemplateStyle(root: string, id: unknown): Promise<TemplateStylePreview> {
+export async function previewTemplateStyle(root: string, id: unknown, mode: StyleMode = 'roblox'): Promise<TemplateStylePreview> {
   const directory = styleDirectory(root, id);
-  const { templates } = await readTemplateStyle(directory);
+  const { templates } = await readTemplateStyle(directory, mode);
   return { directory, templates };
 }
 
-export async function listTemplateStyles(root: string): Promise<TemplateStyle[]> {
+export async function listTemplateStyles(root: string, mode: StyleMode = 'roblox'): Promise<TemplateStyle[]> {
   const info = await lstat(root).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
   if (!info) return [];
   await regular(root, true);
@@ -183,7 +185,7 @@ export async function listTemplateStyles(root: string): Promise<TemplateStyle[]>
     if ((!entry.isDirectory() && !entry.isSymbolicLink()) || entry.name.startsWith('.')) continue;
     const style: TemplateStyle = { id: entry.name, name: entry.name, description: '', templateCount: 0 };
     try {
-      const result = await readTemplateStyle(styleDirectory(root, entry.name));
+      const result = await readTemplateStyle(styleDirectory(root, entry.name), mode);
       style.description = result.description;
       style.templateCount = result.templateCount;
       style.preview = result.preview;

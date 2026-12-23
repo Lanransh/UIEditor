@@ -32,7 +32,7 @@ async function hub() {
 }
 const dialog = page.getByRole('dialog', { name: '创建工程', exact: true });
 try {
-  await page.getByText('还没有打开过工程，创建你的第一个 Roblox 工程吧。').waitFor();
+  await page.getByText('还没有打开过工程，创建你的第一个工程吧。').waitFor();
   const sourceParent = join(root, '来源 工程');
   await mkdir(sourceParent);
   await pick(sourceParent);
@@ -50,7 +50,7 @@ try {
   await create();
   await dialog.waitFor();
   assert.ok(await dialog.getByRole('radio', { name: '空白工程（不使用风格）', exact: true }).isChecked());
-  assert.equal(await dialog.getByRole('combobox').count(), 0);
+  assert.equal(await dialog.getByRole('combobox', { name: '工程类型' }).inputValue(), 'roblox');
   assert.ok(!(await dialog.innerText()).includes(source));
   await dialog.getByRole('button', { name: '取消' }).click();
   assert.equal(await dialog.count(), 0);
@@ -86,7 +86,7 @@ try {
   assert.deepEqual(await readdir(join(clone, 'interfaces')), []);
   for (const workspace of [source, clone, join(emptyParent, 'UIEditorWorkspace')]) {
     assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), WORKSPACE_INSTRUCTIONS);
-    await assert.rejects(readdir(join(workspace, '.agents', 'skills')), /ENOENT/);
+    assert.ok((await readdir(join(workspace, '.agents', 'skills'))).includes('roblox-ui-authoring'));
     await assert.rejects(readFile(join(workspace, 'Game-DESIGN.md')), /ENOENT/);
   }
   await page.getByRole('button', { name: '模板参考', exact: true }).click();

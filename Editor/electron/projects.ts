@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile, unlink, rmdir, rename, realpath, lstat } from 'node:fs/promises';
 import { basename, dirname, join, resolve, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { AGENT_IGNORE_RULES, LOCAL_INSTRUCTIONS, WORKSPACE_INSTRUCTIONS } from './agent-workspace';
+import { AGENT_IGNORE_RULES, LOCAL_INSTRUCTIONS, workspaceFiles } from './agent-workspace';
 import { WORKSPACE_DIRECTORY, type Project, type ProjectManifest, type RecentProject } from '../src/shared/project';
 import { listDocumentAssets, readDocument, documentAssetDirectory, documentFiles, documentStem, documentScriptPaths, documentBundlePath } from './documents';
 import { relocateStyleFile, projectStylePath, readTemplateStyle } from './template-styles';
@@ -41,7 +41,7 @@ export async function openProject(directory: string): Promise<Project> {
 
 export type CreateResult = { kind: 'created' | 'existing'; project: Project };
 
-export async function createProject(parent: string, templateSource?: string, styleSource?: string, mode: ProjectManifest['mode'] = 'roblox'): Promise<CreateResult> {
+export async function createProject(parent: string, templateSource?: string, styleSource?: string, mode: ProjectManifest['mode'] = 'roblox', docsRoot?: string): Promise<CreateResult> {
   if (templateSource !== undefined && styleSource !== undefined) throw new Error('模板风格与历史工程克隆不能同时使用。');
   const directory = join(await realpath(parent), WORKSPACE_DIRECTORY);
   try {
@@ -58,17 +58,19 @@ export async function createProject(parent: string, templateSource?: string, sty
   const templateFiles: string[] = [];
   const templateDirectories = new Set<string>();
   try {
-    const templates: { path: string; content: string | Buffer }[] = [{ path: 'AGENTS.md', content: WORKSPACE_INSTRUCTIONS }];
+    const templates = await workspaceFiles(mode, docsRoot);
     templates.push({ path: 'AGENTS.LOCAL.md', content: LOCAL_INSTRUCTIONS });
     templates.push({ path: '.gitignore', content: AGENT_IGNORE_RULES.join('\n') + '\n' });
     await mkdir(join(directory, 'interfaces'));
     templateDirectories.add(join(directory, 'interfaces'));
     if (styleSource !== undefined) {
-      const style = await readTemplateStyle(styleSource);
+      if (mode === 'mini') throw new Error('Mini 工程不支持模板风格。');
+      const style = await readTemplateStyle(styleSource, mode);
       const scriptFiles = new Set(style.files.filter(item => item.path.startsWith(`template-references${sep}`) && item.path.toLowerCase().endsWith('.json')).flatMap(item => Object.values(documentScriptPaths(item.path))));
       for (const item of style.files) {
         if (item.path.startsWith(`template-references${sep}`) && item.path.toLowerCase().endsWith('.json')) {
-          templates.push(...documentFiles(projectStylePath(item.path), await readDocument(join(styleSource, item.path))));
+          const document = style.templates.find(template => template.path === relative('template-references', item.path))!.document;
+          templates.push(...documentFiles(projectStylePath(item.path), document));
         } else if (!scriptFiles.has(item.path)) {
           templates.push(relocateStyleFile(item));
         }
@@ -76,6 +78,7 @@ export async function createProject(parent: string, templateSource?: string, sty
     }
     if (templateSource !== undefined) {
       const source = await openProject(templateSource);
+      if ((source.manifest.mode === 'eggy') !== (mode === 'eggy')) throw new Error('模板与工程类型不匹配。');
       const root = documentAssetDirectory(source.path, 'templates');
       const info = await lstat(root).catch(error => { if (code(error) === 'ENOENT') return null; throw error; });
       if (info && (!info.isDirectory() || info.isSymbolicLink())) throw new Error('来源工程的模板参考目录无效。');
