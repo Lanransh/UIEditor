@@ -108,12 +108,18 @@ export function useRuntime(document: UIDocument, strategy: ProjectStrategy) {
     setActive(false); frameChanged(null);
     append([...(event.logs ?? []), { kind: 'error', message: event.error }]);
   }), []);
-  return { active, inputMode, setInputMode: (mode: RuntimeInputMode) => enqueue(async () => { await mouse.current!.setMode(mode); setInputMode(mode); }), ready: !!frame, frame, logs, start: (source = document) => start(source), stop, reset: () => start(snapshot.current ?? document), show: () => command({ type: 'show' }), hide: () => enqueue(async () => { await mouse.current!.cancel(); return await command({ type: 'hide' }); }), activate: (node: string) => enqueue(async () => { const result = await command({ type: 'event', node }); if (!result?.ok) throw new Error(result?.error ?? '运行会话已变化。'); append([{ kind: 'input', message: `click ${node}` }]); return result; }), setProperty: (node: string, property: string, value: PropertyValue) => command({ type: 'set', node, property, value }), mouse: (input: MouseAction) => enqueue(async () => {
+  function eggyTouch(action: 'down' | 'move' | 'up' | 'cancel', point: Point, hits: string[] = []) {
+    return enqueue(async () => {
+      await command({ type: 'mouse', event: action === 'down' ? 'InputBegan' : action === 'move' ? 'InputChanged' : 'InputEnded',
+        x: point.x, y: point.y, dx: 0, dy: 0, button: 0, cancelled: action === 'cancel', node: hits[0] ?? '', hits });
+    });
+  }
+  return { active, eggyTouch, inputMode, setInputMode: (mode: RuntimeInputMode) => enqueue(async () => { await mouse.current!.setMode(mode); setInputMode(mode); }), ready: !!frame, frame, logs, start: (source = document) => start(source), stop, reset: () => start(snapshot.current ?? document), show: () => command({ type: 'show' }), hide: () => enqueue(async () => { await mouse.current!.cancel(); return await command({ type: 'hide' }); }), activate: (node: string) => enqueue(async () => { const result = await command({ type: 'event', node }); if (!result?.ok) throw new Error(result?.error ?? '运行会话已变化。'); append([{ kind: 'input', message: `click ${node}` }]); return result; }), setProperty: (node: string, property: string, value: PropertyValue) => command({ type: 'set', node, property, value }), mouse: (input: MouseAction) => enqueue(async () => {
     const result = await mouse.current!.perform(input);
     append([{ kind: 'input', message: JSON.stringify({ ...input, ...result }) }]);
     return result;
   }), pointer: (action: 'down' | 'move' | 'up' | 'cancel', id: string | null, point: Point, button = 0, time = performance.now(), scrollbarCaptured = false) => enqueue(async () => { await mouse.current!.pointer(action, id, point, button, time, scrollbarCaptured); }),
   wheel: (id: string, delta: Point) => wheelBuffer.current.push(id, delta, mouse.current!.canMergeWheel(id), enqueue, async total => { await mouse.current!.wheel(id, total); }),
-  cancelMouse: () => enqueue(async () => { await mouse.current!.cancel(); }),
+  cancelMouse: () => strategy.mode === 'eggy' ? eggyTouch('cancel', { x: 0, y: 0 }) : enqueue(async () => { await mouse.current!.cancel(); }),
   inspect: () => ({ ...current.current, sessionId: session.current, interaction: mouse.current!.inspect() }) };
 }

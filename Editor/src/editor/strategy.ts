@@ -2,7 +2,7 @@ import type { UIDocument, UINode, PropertyValue } from '../shared/uiDocument';
 import type { AutomationCapabilities } from './automationCapabilities';
 
 export interface PropertyDefinition {
-  kind: 'number' | 'string' | 'boolean' | 'color' | 'enum' | 'udim' | 'udim2' | 'vector';
+  kind: 'number' | 'string' | 'boolean' | 'color' | 'colors' | 'enum' | 'udim' | 'udim2' | 'vector';
   value: PropertyValue;
   min?: number;
   max?: number;
@@ -16,7 +16,7 @@ export interface NodeDefinition {
 export interface PreviewRect { x: number; y: number; width: number; height: number; scale: number }
 export interface ProjectStrategy {
   automation: AutomationCapabilities;
-  mode: 'roblox' | 'mini';
+  mode: 'roblox' | 'mini' | 'eggy';
   nodes: Record<string, NodeDefinition>;
   createDocument(name?: string): UIDocument;
   createNode(className: string): UINode;

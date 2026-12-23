@@ -12,7 +12,7 @@ import { miniExportPresentation } from '../src/shared/uiDocument';
 import { createProject, describeError, openProject, RecentProjects } from './projects';
 import type { Project, Result, RecentProjectView } from '../src/shared/project';
 import { readDocument, writeDocument, safeFileName, listDocumentAssets, openDocumentAsset, moveDocumentAsset, deleteDocumentAsset, listTemplateFolders, templateFolderPath, documentAssetDirectory, documentBundlePath, saveDocumentBundle } from './documents';
-import { robloxStrategy } from '../src/editor/roblox';
+import { projectStrategy, robloxStrategy } from '../src/editor/roblox';
 import { RuntimeManager } from './runtime/manager';
 import { RuntimeError } from './runtime/platform';
 import { ToolkitClient } from './toolkit';
@@ -138,7 +138,11 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     }
     let documentPath: string | null = null;
     let templateVersion: { path: string; version: string } | null = null;
-    function bindFile(file: { path: string; version?: string }) {
+    function checkProjectFormat(document: UIDocument) {
+      if ((requireProject().manifest.mode === 'eggy') !== (document.format === 'eggy-ui')) throw new Error('界面与当前工程类型不匹配。');
+    }
+    function bindFile(file: { path: string; version?: string; document?: UIDocument }) {
+      if (file.document) checkProjectFormat(file.document);
       documentPath = file.path;
       templateVersion = file.version ? { path: file.path, version: file.version } : null;
     }
@@ -523,7 +527,9 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       try {
         if (!argument || typeof argument !== 'object') throw new Error('预览参数无效。');
         const storage = documentStorage(argument.library);
-        return { ok: true, value: await openDocumentAsset(storage.root, argument.path, storage.library) };
+        const value = await openDocumentAsset(storage.root, argument.path, storage.library);
+        checkProjectFormat(value.document);
+        return { ok: true, value };
       }
       catch (error) { return { ok: false, error: describeError(error) }; }
     });
@@ -531,6 +537,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       if (!argument || typeof argument !== 'object' || !('library' in argument) || !('path' in argument) || !['templates', 'permanent'].includes(String(argument.library))) throw new Error('UI 资产库无效。');
       const storage = documentStorage(argument.library);
       const file = await openDocumentAsset(storage.root, argument.path, storage.library);
+      checkProjectFormat(file.document);
       if (storage.library === 'templates') {
         const opened = await openInterface(storage.root, relative(documentAssetDirectory(storage.root, 'templates'), file.path), 'templates');
         stopRuntime(); bindFile(opened); return opened;
@@ -577,7 +584,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     handle('document:save-template', async argument => {
       const project = requireProject();
       const { document: source, folder } = argument as { document: unknown; folder?: string };
-      const document = robloxStrategy.validate(source);
+      const document = projectStrategy(project.manifest.mode).validate(source);
       const directory = folder === undefined || folder === '' ? documentAssetDirectory(project.path, 'templates') : templateFolderPath(project.path, folder);
       if (folder && !(await listTemplateFolders(project.path)).includes(folder)) throw new Error('模板文件夹不存在，请刷新后重试。');
       const path = documentBundlePath(join(directory, `${safeFileName(document.name)}.json`));
@@ -678,7 +685,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         bindFile(file);
         return file;
       }
-      const result = await dialog.showOpenDialog(window, { title: '打开界面', defaultPath: join(project.path, 'interfaces'), properties: ['openFile'], filters: [{ name: 'Roblox UI', extensions: ['json'] }] });
+      const result = await dialog.showOpenDialog(window, { title: '打开界面', defaultPath: join(project.path, 'interfaces'), properties: ['openFile'], filters: [{ name: project.manifest.mode === 'eggy' ? 'Eggy UI' : 'Roblox UI', extensions: ['json'] }] });
       if (result.canceled || !result.filePaths[0]) return null;
       const path = result.filePaths[0], location = documentLocation(project.path, path);
       const file = location?.library === 'templates'
@@ -691,7 +698,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       if ('projectUI' in argument && typeof argument.projectUI !== 'boolean') throw new Error('保存参数无效。');
       // The destination is issued by the main process, never by a renderer path.
       let path = documentPath;
-      let document = robloxStrategy.validate(argument.document);
+      let document = projectStrategy(project.manifest.mode).validate(argument.document);
       if ('projectUI' in argument && argument.projectUI) {
         if (path && !argument.saveAs && documentLocation(project.path, path)?.library === 'project') return saveBoundFile(path, document);
         path = documentBundlePath(join(project.path, 'interfaces', `${safeFileName(document.name)}.json`));
@@ -703,7 +710,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       } else if (!path || argument.saveAs) {
         const directory = join(project.path, 'interfaces');
         await mkdir(directory, { recursive: true });
-        const result = await dialog.showSaveDialog(window, { title: '保存界面', defaultPath: join(directory, `${safeFileName(document.name)}.json`), filters: [{ name: 'Roblox UI', extensions: ['json'] }] });
+        const result = await dialog.showSaveDialog(window, { title: '保存界面', defaultPath: join(directory, `${safeFileName(document.name)}.json`), filters: [{ name: project.manifest.mode === 'eggy' ? 'Eggy UI' : 'Roblox UI', extensions: ['json'] }] });
         if (result.canceled || !result.filePath) return null;
         path = documentBundlePath(result.filePath.toLowerCase().endsWith('.json') ? result.filePath : `${result.filePath}.json`);
         // Appending the extension can change the file checked by the native overwrite dialog.

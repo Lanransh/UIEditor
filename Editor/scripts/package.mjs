@@ -7,7 +7,7 @@ import { ignoredPackageContent } from './package-content.mjs';
 await access(resolve('native-bin/ui-luau.exe'));
 await access(resolve('native-bin/bootstrap.luau'));
 await access(resolve('native-bin/editor.luau'));
-for (const file of ['mini-worker.cjs', 'mini.lua', 'glue.wasm']) await access(resolve('native-bin', file));
+for (const file of ['mini-worker.cjs', 'mini.lua', 'eggy.lua', 'glue.wasm']) await access(resolve('native-bin', file));
 await access(resolve('mcp-dist/server.mjs'));
 
 process.env.ELECTRON_MIRROR ??= 'https://npmmirror.com/mirrors/electron/';

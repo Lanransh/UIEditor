@@ -4,6 +4,7 @@ import { documentLocation, type DocumentAPI, type DocumentLibrary } from '../sha
 import { findNode, updateNode, type PropertyValue, type UIDocument, type UINode } from '../shared/uiDocument';
 import { useEditorHistory } from '../history/useEditorHistory';
 import { useHistoryShortcuts } from '../history/useHistoryShortcuts';
+import { adaptedDocument, updateMargins } from './eggyAdapt';
 import { projectStrategy } from './roblox';
 import { snapshotFontSizes } from './text';
 import { deleteNode, documentCommand, duplicateNode, insertNode, pasteNode, reparentNode } from './commands';
@@ -61,14 +62,20 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
   const runtime = useRuntime(document, strategy);
   useHistoryShortcuts({ ...history, canUndo: !busy && !runtime.active && history.canUndo, canRedo: !busy && !runtime.active && history.canRedo });
   const dirty = hasDocument && JSON.stringify(document) !== saved;
-  const inspectionDocument = runtime.frame?.document ?? document;
+  const [resolution, setResolution] = useState<UIDocument['canvas']>();
+  const preview = useMemo(() => adaptedDocument(document, resolution), [document, resolution]);
+  const inspectionDocument = runtime.frame?.document ?? preview;
+  function changeResolution(next: UIDocument['canvas']) {
+    setResolution(next);
+    if (runtime.active) void runtime.start(adaptedDocument(document, next));
+  }
   const selected = findNode(inspectionDocument.root, selectedId) ?? inspectionDocument.root;
   useEffect(() => { window.documents.setDirty(dirty || assetConfigurationDirty); }, [dirty, assetConfigurationDirty]);
   useEffect(() => () => window.documents.setDirty(false), []);
 
   function execute(label: string, edit: (value: UIDocument) => UIDocument) {
     if (!hasDocument || operating.current || runtime.active) return;
-    try { history.execute(documentCommand(label, value => edit(resolveImageAssets(value, imageAssets)), strategy)); setError(''); }
+    try { history.execute(documentCommand(label, value => adaptedDocument(edit(resolveImageAssets(value, imageAssets))), strategy)); setError(''); }
     catch (cause) { setError(cause instanceof Error ? cause.message : '编辑失败'); }
   }
   function editNode(id: string, edit: (node: UINode) => UINode, label = '修改属性') {
@@ -84,6 +91,9 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
         setError('');
         void runtime.setProperty(id, property, value);
       } catch (cause) { setError(cause instanceof Error ? cause.message : '编辑失败'); }
+    } else if (strategy.mode === 'eggy' && (property === 'Position' || property === 'Size')) {
+      const current = findNode(preview.root, id)!;
+      editNode(id, node => ({ ...node, properties: updateMargins(preview, { ...current, properties: { ...current.properties, [property]: value } }).properties }));
     } else editNode(id, node => property === 'Name' ? { ...node, name: value as string } : { ...node, properties: { ...node.properties, [property]: value } }, property === 'Name' ? '节点改名' : '修改属性');
   }
   async function save(saveAs = false, projectUI = false): Promise<boolean> {
@@ -115,7 +125,7 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
   async function startRuntime() {
     if (operating.current) return { ok: false, error: '当前正在处理操作。' };
     operating.current = true; setBusy(true);
-    try { return await runtime.start(await refreshSavedDocument()); }
+    try { return await runtime.start(adaptedDocument(await refreshSavedDocument(), resolution)); }
     catch (cause) { const error = cause instanceof Error ? cause.message : '读取界面文件失败'; setError(error); return { ok: false, error }; }
     finally { operating.current = false; setBusy(false); }
   }
@@ -134,7 +144,7 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
   }
   function reset(value: UIDocument, file: string | null) {
     fileState.current = { path: file, saved: JSON.stringify(resolveImageAssets(value, imageAssets)) };
-    setHasDocument(true);
+    setResolution(undefined); setHasDocument(true);
     history.reset(value); setSaved(JSON.stringify(resolveImageAssets(value, imageAssets))); setPath(file); setInspectedAssetId(null); setAssetConfigurationDirty(false); setSelectedId(value.root.id); setError('');
   }
   const newDocument = (name: string) => run(async () => {
@@ -233,6 +243,10 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
   function add(className: string, parentId: string) {
     const node = strategy.createNode(className);
     const parent = findNode(document.root, parentId);
+    if (strategy.mode === 'eggy' && parent) {
+      const size = parent === document.root ? { x: document.canvas.width, y: document.canvas.height } : parent.properties.Size as import('../shared/uiDocument').Vector2;
+      node.properties.Position = { x: size.x / 2, y: size.y / 2 };
+    }
     execute(`新增 ${className}`, value => insertNode(value, parentId, node, strategy));
     // Select only if insertion is valid.
     if (parent && strategy.canParent(parent, node)) select(node.id);
@@ -307,7 +321,7 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
     setMiniExport(result.value);
     return result.value;
   }
-  const editor = { projectId: project.manifest.id, projectName: project.name, projectPath: project.path, strategy, document, inspectionDocument, inspectionBusy: busy || assetsLoading || (runtime.active && !runtime.ready), hasDocument, history, selected, select, editNode, editProperty, execute, add, reparent,
+  const editor = { projectId: project.manifest.id, projectName: project.name, projectPath: project.path, strategy, document, preview, changeResolution, inspectionDocument, inspectionBusy: busy || assetsLoading || (runtime.active && !runtime.ready), hasDocument, history, selected, select, editNode, editProperty, execute, add, reparent,
     inspectedAssetId, inspectAsset, clearAssetInspection, setAssetConfigurationDirty, assetConfigurationDirty,
     imageAssetRevision, documentAssetRevision, imageAssets, inspectImages: () => liveImageAssets.current, assetsLoading, refreshImages, configureImage, configureImageRobloxId, importImage, useImage, bakeImage,
     miniExport, writeMiniExport, exportMini: () => run(async () => { await writeMiniExport(document); }),

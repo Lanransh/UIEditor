@@ -1,3 +1,6 @@
+import { adaptedDocument, eggyCanvases, updateMargins } from './eggyAdapt';
+import { EggyPreview } from './EggyPreview';
+import { localDelta, layoutOwner, parentDelta } from './eggy';
 import { runtimeGeometry, localMousePoint, movedPointer } from './runtimeMouse';
 import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { findParent, updateNode, type UIDocument, type UDim, type UDim2, type UINode, type Vector2 } from '../shared/uiDocument';
@@ -30,7 +33,7 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
   const [capturing, setCapturing] = useState(false);
   const runtimeRef = useRef(editor.runtime); runtimeRef.current = editor.runtime;
   const editView = useRef<{ zoom: number; pan: { x: number; y: number } } | null>(null);
-  const mouseGesture = useRef<{ pointerId: number; buttonId: string | null; button: number; start: { x: number; y: number }; moved: boolean; scroll?: { id: string; axis: 'x' | 'y'; position: number; ratio: number; start: number; matrix: NonNullable<ReturnType<typeof runtimeGeometry>>['matrix'] } } | null>(null);
+  const mouseGesture = useRef<{ pointerId: number; buttonId: string | null; button: number; start: { x: number; y: number }; moved: boolean; list?: { element: HTMLElement; start: number; vertical: boolean; ratio: number }; scroll?: { id: string; axis: 'x' | 'y'; position: number; ratio: number; start: number; matrix: NonNullable<ReturnType<typeof runtimeGeometry>>['matrix'] } } | null>(null);
   const suppressClick = useRef(false);
   useEffect(() => {
     const active = mouseGesture.current;
@@ -42,7 +45,8 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
     window.addEventListener('uie:screenshot-start', start); window.addEventListener('uie:screenshot-end', end);
     return () => { window.removeEventListener('uie:screenshot-start', start); window.removeEventListener('uie:screenshot-end', end); };
   }, []);
-  const shown = editor.runtime.frame?.document ?? draft ?? editor.document;
+  const shown = editor.runtime.frame?.document ?? draft ?? editor.preview;
+  const { width: cw, height: ch } = shown.canvas;
   useEffect(() => {
     const down = (event: KeyboardEvent) => { if (!runtimeRef.current.active && event.code === 'Space' && event.target instanceof HTMLElement && !event.target.closest('input,textarea,select,button')) { event.preventDefault(); setSpace(true); } };
     const up = (event: KeyboardEvent) => { if (event.code === 'Space') setSpace(false); };
@@ -53,10 +57,10 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
   function fit() {
     const area = viewport.current!;
     const padding = editor.runtime.active ? 48 : 0;
-    const scale = Math.max(.001, Math.min((area.clientWidth - padding) / 1280, (area.clientHeight - padding) / 720));
-    setFitScale(scale); setZoomLevel(1); setPan({ x: (area.clientWidth - 1280 * scale) / 2, y: (area.clientHeight - 720 * scale) / 2 });
+    const scale = Math.max(.001, Math.min((area.clientWidth - padding) / cw, (area.clientHeight - padding) / ch));
+    setFitScale(scale); setZoomLevel(1); setPan({ x: (area.clientWidth - cw * scale) / 2, y: (area.clientHeight - ch * scale) / 2 });
   }
-  useEffect(() => { if (visible) fit(); }, [editor.document.id, visible]);
+  useEffect(() => { if (visible) fit(); }, [editor.document.id, visible, cw, ch]);
   useEffect(() => {
     if (!visible) return;
     const area = viewport.current!;
@@ -64,19 +68,23 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
     let previous = { width: area.clientWidth, height: area.clientHeight };
     const observer = new ResizeObserver(() => {
       const width = area.clientWidth, height = area.clientHeight;
-      const scale = Math.max(.001, Math.min((width - padding) / 1280, (height - padding) / 720));
-      const oldScale = Math.max(.001, Math.min((previous.width - padding) / 1280, (previous.height - padding) / 720));
+      const scale = Math.max(.001, Math.min((width - padding) / cw, (height - padding) / ch));
+      const oldScale = Math.max(.001, Math.min((previous.width - padding) / cw, (previous.height - padding) / ch));
       const old = previous; previous = { width, height };
       setFitScale(scale);
       setPan(current => ({ x: width / 2 + (current.x - old.width / 2) * scale / oldScale, y: height / 2 + (current.y - old.height / 2) * scale / oldScale }));
     });
-    const preventWheelDefault = (event: WheelEvent) => event.preventDefault();
+    const preventWheelDefault = (event: WheelEvent) => {
+      if (editor.strategy.mode === 'eggy' && editor.runtime.active && (event.target as HTMLElement).closest('[data-class-name="EUIListView"]')) return;
+      event.preventDefault();
+    };
     area.addEventListener('wheel', preventWheelDefault, { passive: false });
     observer.observe(area);
     return () => { observer.disconnect(); area.removeEventListener('wheel', preventWheelDefault); };
-  }, [editor.runtime.active, visible]);
+  }, [editor.runtime.active, visible, cw, ch]);
   useEffect(() => {
     if (!editor.runtime.active) {
+      if (editView.current && editor.strategy.mode === 'eggy') { editView.current = null; if (visible) fit(); }
       if (editView.current) { setZoomLevel(editView.current.zoom); setPan(editView.current.pan); editView.current = null; }
       mouseGesture.current = null; return;
     }
@@ -89,7 +97,15 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
     const rect = viewport.current!.getBoundingClientRect();
     return { x: (event.clientX - rect.left - pan.x) / zoom, y: (event.clientY - rect.top - pan.y) / zoom };
   }
+  const eggy = editor.strategy.mode === 'eggy';
+  function hitStack(event: PointerEvent) {
+    const nodes = document.elementsFromPoint(event.clientX, event.clientY)
+      .filter(element => viewport.current?.contains(element))
+      .map(element => element.getAttribute('data-eui-hit')).filter((id): id is string => !!id);
+    return nodes;
+  }
   function runtimeDown(event: PointerEvent) {
+    if (eggy && event.button !== 0) return;
     if (!editor.runtime.ready || mouseGesture.current || ![0, 1, 2].includes(event.button) || (editor.runtime.inputMode === 'mobile' && event.button !== 0)) return;
     event.preventDefault();
     const id = nodeId(event.target), bar = (event.target as HTMLElement).closest<HTMLElement>('[data-scroll-axis]');
@@ -100,8 +116,17 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
       const { matrix } = runtimeGeometry(editor.runtime.frame!, editor.strategy, id)!;
       active.scroll = { id, axis, matrix, start: localMousePoint(matrix, point(event))[axis], position: Number(bar.dataset.position), ratio: Number(bar.dataset.max) / Math.max(.001, Number(bar.dataset.travel)) };
     }
+    if (eggy) {
+      const element = (event.target as HTMLElement).closest<HTMLElement>('[data-eui-scroll]');
+      if (element && !(event.target as HTMLElement).closest('[data-eui-drag]')) {
+        const vertical = element.dataset.euiScroll === 'y', rect = element.getBoundingClientRect();
+        active.list = { element, vertical, start: vertical ? element.scrollTop : element.scrollLeft,
+          ratio: vertical ? element.clientHeight / rect.height : element.clientWidth / rect.width };
+      }
+    }
     mouseGesture.current = active;
     viewport.current!.setPointerCapture(event.pointerId);
+    if (eggy) { void editor.runtime.eggyTouch('down', point(event), hitStack(event)); return; }
     void editor.runtime.pointer('down', id, point(event), event.button, event.timeStamp, !!active.scroll);
   }
   function runtimeMove(event: PointerEvent) {
@@ -110,18 +135,24 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
     if (active) {
       active.moved ||= movedPointer(active.start, point(event));
       suppressClick.current = active.moved;
+      if (active.list && active.moved) {
+        const { element, vertical, start, ratio } = active.list;
+        element[vertical ? 'scrollTop' : 'scrollLeft'] = start - ratio * (vertical ? point(event).y - active.start.y : point(event).x - active.start.x) * zoom;
+      }
       if (active.scroll) {
         const { id, axis, position, ratio, matrix, start } = active.scroll;
         void editor.runtime.mouse({ action: 'scroll', id, to: { [axis]: position + ((localMousePoint(matrix, point(event))[axis] - start) * ratio) } });
       }
     }
+    if (eggy) { if (active) void editor.runtime.eggyTouch('move', point(event)); return; }
     void editor.runtime.pointer('move', nodeId(event.target), point(event), event.button, event.timeStamp);
   }
   function runtimeUp(event: PointerEvent, cancel = false) {
     const active = mouseGesture.current;
     if (!active || active.pointerId !== event.pointerId) return;
     mouseGesture.current = null;
-    void editor.runtime.pointer(cancel ? 'cancel' : 'up', nodeId(event.target), point(event), event.button, event.timeStamp);
+    if (eggy) void editor.runtime.eggyTouch(cancel ? 'cancel' : 'up', point(event), hitStack(event));
+    else void editor.runtime.pointer(cancel ? 'cancel' : 'up', nodeId(event.target), point(event), event.button, event.timeStamp);
     if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId);
     const releasedButton = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-class-name="TextButton"], [data-class-name="ImageButton"]')?.dataset.nodeId;
     if (!cancel && !active.moved && !active.scroll && active.button === 0 && active.buttonId && active.buttonId === releasedButton) void editor.runtime.activate(active.buttonId);
@@ -130,8 +161,9 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
     if ((editor.busy && !editor.runtime.active) || editor.runtime.active || gesture.current || ![0, 1].includes(event.button)) return;
     event.preventDefault(); event.stopPropagation();
     if (node && editor.select(node.id) === false) return;
-    const layout = node && layoutComponent(findParent(shown.root, node.id)!);
-    if (layout && (kind === 'move' || (kind === 'resize' && layout.className === 'UIGridLayout'))) return;
+    const parent = node && findParent(shown.root, node.id);
+    const layout = parent && (eggy ? layoutOwner(shown.root, parent) : layoutComponent(parent));
+    if (layout && (kind === 'move' || (kind === 'resize' && ['UIGridLayout', 'EUIGridLayout'].includes(layout.className)))) return;
     let scale = zoom, rotation = 0;
     if (node) {
       let ancestor = kind === 'resize' ? node : findParent(shown.root, node.id);
@@ -154,6 +186,22 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
     const localY = (-dx * Math.sin(angle) + dy * Math.cos(angle)) / active.scale;
     const node = active.node!;
     const document = { ...active.document, root: updateNode(active.document.root, node.id, value => {
+      if (editor.strategy.mode === 'eggy') {
+        let delta = parentDelta(active.document.root, node, { x: localX, y: localY });
+        const properties = { ...node.properties };
+        const pos = properties.Position as Vector2;
+        if (active.kind === 'resize') {
+          const size = properties.Size as Vector2, a = properties.Anchor as Vector2, scale = properties.Scale as Vector2;
+          const d = localDelta(value, delta);
+          const x = Math.max(1, Math.round(size.x + d.x)), y = Math.max(1, Math.round(size.y + d.y));
+          properties.Size = { x, y };
+          const angle = Number(properties.Rotation) * Math.PI / 180;
+          const ax = (x - size.x) * a.x * scale.x, ay = (y - size.y) * (1 - a.y) * scale.y;
+          delta = { x: ax * Math.cos(angle) - ay * Math.sin(angle), y: ax * Math.sin(angle) + ay * Math.cos(angle) };
+        }
+        properties.Position = { x: Math.round(pos.x + delta.x), y: Math.round(pos.y - delta.y) };
+        return updateMargins(editor.preview, { ...value, properties });
+      }
       const property = active.kind === 'move' ? 'Position' : 'Size';
       const dimensions = structuredClone(value.properties[property] as UDim2);
       const dx = Math.round(localX), dy = Math.round(localY);
@@ -172,7 +220,7 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
       }
       return { ...value, properties };
     }) };
-    draftRef.current = document; setDraft(document);
+    draftRef.current = document; setDraft(adaptedDocument(document, editor.preview.canvas));
   }
   function finish(event: PointerEvent, cancel = false) {
     const active = gesture.current;
@@ -185,24 +233,31 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
     draftRef.current = null; setDraft(null);
     if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId);
   }
-  return <section className="canvas" aria-label="Roblox 画布">
-    <div className="canvas-heading"><span>1280 × 720 · {editor.document.name}</span><div className="canvas-tools"><button disabled={editor.busy || editor.runtime.active} onClick={fit}>适应窗口</button><select aria-label="画布缩放" disabled={editor.busy || editor.runtime.active} value={zoomLevel} onChange={event => {
+  return <section className="canvas" aria-label={editor.strategy.mode === 'eggy' ? '蛋仔画布' : 'Roblox 画布'}>
+    <div className="canvas-heading"><span>{cw} × {ch} · {editor.document.name}</span><div className="canvas-tools">
+      {eggy && <select aria-label="蛋仔预览分辨率" title={editor.runtime.active ? '切换分辨率将重新运行脚本' : '预览尺寸不写入设计文件'}
+        disabled={!editor.hasDocument || (editor.runtime.active ? !editor.runtime.ready : editor.busy)}
+        value={eggyCanvases.findIndex(c => c.width === cw && c.height === ch)}
+        onChange={event => editor.changeResolution(eggyCanvases[Number(event.target.value)])}>
+        {eggyCanvases.map((c, i) => <option key={i} value={i}>{c.width} × {c.height}{c.width === editor.document.canvas.width && c.height === editor.document.canvas.height ? ' · 设计' : ''}{editor.runtime.active ? ' · 重启预览' : ''}</option>)}
+      </select>}
+      <button disabled={editor.busy || editor.runtime.active} onClick={fit}>适应窗口</button><select aria-label="画布缩放" disabled={editor.busy || editor.runtime.active} value={zoomLevel} onChange={event => {
       const next = Number(event.target.value), area = viewport.current!;
       setPan({ x: area.clientWidth / 2 - (area.clientWidth / 2 - pan.x) * zoomLevel / next, y: area.clientHeight / 2 - (area.clientHeight / 2 - pan.y) * zoomLevel / next }); setZoomLevel(next);
     }}><option value={zoomLevel}>{Math.round(zoomLevel * 100)}%</option>{[.1, .25, .5, .75, 1].filter(value => value !== zoomLevel).map(value => <option key={value} value={value}>{value * 100}%</option>)}</select></div></div>
-    <div ref={viewport} data-zoom={zoom} className={`canvas-viewport${space ? ' panning' : ''}`} onDragOver={event => { if (!editor.busy && event.dataTransfer.types.includes('application/x-uie-image-asset')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }} onDrop={event => {
-      if (editor.busy) return;
+    <div ref={viewport} data-zoom={zoom} className={`canvas-viewport${space ? ' panning' : ''}`} onDragOver={event => { if (editor.strategy.mode !== 'eggy' && !editor.busy && event.dataTransfer.types.includes('application/x-uie-image-asset')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }} onDrop={event => {
+      if (editor.busy || editor.strategy.mode === 'eggy') return;
       const asset = editor.imageAssets.find(asset => asset.id === event.dataTransfer.getData('application/x-uie-image-asset'));
       if (!asset) return;
       event.preventDefault();
       const bounds = event.currentTarget.getBoundingClientRect(), node = applyImageAsset(editor.strategy.createNode('ImageLabel'), asset);
       node.properties.Position = { x: { scale: 0, offset: Math.round((event.clientX - bounds.x - pan.x) / zoom) }, y: { scale: 0, offset: Math.round((event.clientY - bounds.y - pan.y) / zoom) } };
       editor.execute('拖入图片资产', document => insertNode(document, document.root.id, node, editor.strategy)); editor.select(node.id);
-    }} onContextMenu={event => { if (editor.runtime.active) event.preventDefault(); }} onClickCapture={event => { if (editor.runtime.active && suppressClick.current) { event.preventDefault(); event.stopPropagation(); } }} onPointerLeave={() => { if (editor.runtime.active && !mouseGesture.current) void editor.runtime.mouse({ action: 'hover', id: null }); }} onPointerDown={event => { if (editor.runtime.active) { runtimeDown(event); return; } if (event.button === 0 && !space) editor.select(shown.root.id); start(event, 'pan'); }} onPointerMove={event => editor.runtime.active ? runtimeMove(event) : move(event)} onPointerUp={event => editor.runtime.active ? runtimeUp(event) : finish(event)} onPointerCancel={event => editor.runtime.active ? runtimeUp(event, true) : finish(event, true)} onLostPointerCapture={event => editor.runtime.active ? runtimeUp(event, true) : finish(event, true)} onWheel={event => {
+    }} onContextMenu={event => { if (editor.runtime.active) event.preventDefault(); }} onClickCapture={event => { if (editor.runtime.active && suppressClick.current) { event.preventDefault(); event.stopPropagation(); } }} onPointerLeave={() => { if (!eggy && editor.runtime.active && !mouseGesture.current) void editor.runtime.mouse({ action: 'hover', id: null }); }} onPointerDown={event => { if (editor.runtime.active) { runtimeDown(event); return; } if (event.button === 0 && !space) editor.select(shown.root.id); start(event, 'pan'); }} onPointerMove={event => editor.runtime.active ? runtimeMove(event) : move(event)} onPointerUp={event => editor.runtime.active ? runtimeUp(event) : finish(event)} onPointerCancel={event => editor.runtime.active ? runtimeUp(event, true) : finish(event, true)} onLostPointerCapture={event => editor.runtime.active ? runtimeUp(event, true) : finish(event, true)} onWheel={event => {
       if (editor.runtime.active) {
         event.stopPropagation();
         const id = nodeId(event.target), unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 720 : 1;
-        if (id) void editor.runtime.wheel(id, { x: event.deltaX * unit, y: event.deltaY * unit });
+        if (!eggy && id) void editor.runtime.wheel(id, { x: event.deltaX * unit, y: event.deltaY * unit });
         return;
       }
       if (editor.busy || gesture.current || event.deltaY === 0) return;
@@ -210,12 +265,12 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
       const bounds = viewport.current!.getBoundingClientRect(), x = event.clientX - bounds.left, y = event.clientY - bounds.top;
       setPan({ x: x - (x - pan.x) * zoomLevel / next, y: y - (y - pan.y) * zoomLevel / next }); setZoomLevel(next);
     }}>
-      <div className="ui-artboard" data-testid="ui-artboard" style={{ width: 1280, height: 720, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
+      <div className="ui-artboard" data-testid="ui-artboard" style={{ width: cw, height: ch, overflow: eggy ? 'hidden' : undefined, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
         <DocumentPreview document={shown} strategy={editor.strategy} imageAssets={editor.imageAssets} selected={!capturing && !editor.runtime.active ? editor.selected : undefined} runtime={editor.runtime}
           onNodePointerDown={(event, node) => { if (editor.runtime.active) return; start(event, space || event.button === 1 ? 'pan' : 'move', space || event.button === 1 ? undefined : node); }}
           onResize={(event, node) => start(event, space || event.button === 1 ? 'pan' : 'resize', space || event.button === 1 ? undefined : node)} />
       </div>
-      {!capturing && <div className="canvas-hint">{editor.runtime.active ? editor.runtime.inputMode === 'mobile' ? '移动端模式 · 左键模拟单指点按 / 拖动内容 · 自动适应窗口' : 'PC 模式 · 滚轮 / 拖动滚动条 · 自动适应窗口' : '滚轮以鼠标位置缩放 · 中键拖动平移 · 100% 全景 / 10% 聚焦 · 静态设计'}</div>}
+      {!capturing && <div className="canvas-hint">{editor.runtime.active ? eggy ? 'SE · 左键模拟触摸 · 触摸穿透结果见输出' : editor.runtime.inputMode === 'mobile' ? '移动端模式 · 左键模拟单指点按 / 拖动内容 · 自动适应窗口' : 'PC 模式 · 滚轮 / 拖动滚动条 · 自动适应窗口' : '滚轮以鼠标位置缩放 · 中键拖动平移 · 100% 全景 / 10% 聚焦 · 静态设计'}</div>}
     </div>
   </section>;
 }
@@ -237,6 +292,8 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, select
     void Promise.all(["400 20px 'Roblox Montserrat'", "700 20px 'Roblox Montserrat'", "400 20px 'Roblox Source Sans Pro'", "400 20px 'Roblox Arimo'", "20px 'Roblox Symbols'"].map(font => window.document.fonts.load(font))).then(() => { if (active) fontsLoaded(value => value + 1); });
     return () => { active = false; };
   }, []);
+  if (shown.format === 'eggy-ui') return <EggyPreview canvas={shown.canvas} root={shown.root} selected={selection} running={runtime?.active} onDown={onNodePointerDown} onResize={onResize} />;
+  if (strategy.mode === 'eggy') return null;
   const previewFor = imagePreviewResolver(imageAssets);
   function renderNode(node: UINode, rect: PreviewRect) {
     if (!node.properties.Visible) return null;

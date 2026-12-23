@@ -23,14 +23,6 @@ export function App() {
   const [project, setProject] = useState<Project | null>(null);
   useEffect(() => window.projects.onActivated(setProject), []);
   useEffect(() => { document.title = project ? `${project.name} · ${projectLabels[project.manifest.mode]} — UI 编辑器` : 'UI 编辑器'; }, [project]);
-  if (project?.manifest.mode === 'eggy') return <main className="hub">
-    <header className="hub-header">
-      <h1>{project.name} · 蛋仔派对</h1>
-      <p>{project.path}</p>
-      <p>蛋仔派对工程暂未开放编辑功能。</p>
-      <button className="secondary" onClick={() => setProject(null)}>返回 Hub</button>
-    </header>
-  </main>;
   return project ? <Workspace key={project.path} project={project} onBack={() => setProject(null)} /> : <ProjectHub onOpen={setProject} />;
 }
 
@@ -256,7 +248,7 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
       </details>
       {project.manifest.mode === 'roblox' && <BatchExportMenu editor={editor} />}
     </header>
-    {creatingInterface && <NewInterfaceDialog mini={project.manifest.mode === 'mini'} onCancel={() => setCreatingInterface(false)} onCreate={name => { setCreatingInterface(false); void editor.newDocument(name); }} />}
+    {creatingInterface && <NewInterfaceDialog mini={project.manifest.mode !== 'roblox'} onCancel={() => setCreatingInterface(false)} onCreate={name => { setCreatingInterface(false); void editor.newDocument(name); }} />}
     {savingTemplate && <SaveDocumentDialog editor={editor} onClose={() => setSavingTemplate(false)} />}
     {importing && !editor.runtime.active && project.manifest.mode === 'roblox' && <RobloxImportDialog document={editor.document} imageAssets={editor.imageAssets}
       saveAssetId={async (id, robloxId) => { await editor.configureImageRobloxId(id, robloxId); }}
@@ -281,10 +273,10 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
             {editor.runtime.active && <button title="重新开始，恢复初始状态" disabled={!editor.runtime.ready} onClick={() => void editor.runtime.reset()}><RotateCcw size={12} aria-hidden="true" />重置</button>}
           </div>
           {editor.runtime.active && <div className="runtime-preview-controls">
-            <div className="runtime-device-modes" role="group" aria-label="运行设备模式">
+            {project.manifest.mode !== 'eggy' && <div className="runtime-device-modes" role="group" aria-label="运行设备模式">
               <button aria-pressed={editor.runtime.inputMode === 'pc'} disabled={!editor.runtime.ready} onClick={() => void editor.runtime.setInputMode('pc')}><Monitor size={12} aria-hidden="true" />PC</button>
               <button aria-pressed={editor.runtime.inputMode === 'mobile'} disabled={!editor.runtime.ready} onClick={() => void editor.runtime.setInputMode('mobile')}><Smartphone size={12} aria-hidden="true" />移动端</button>
-            </div>
+            </div>}
             <div className="runtime-visibility-controls">
               <button title="显示当前界面" disabled={!editor.runtime.ready} onClick={() => void editor.runtime.show()}><Eye size={12} aria-hidden="true" />打开</button>
               <button title="隐藏当前界面，保留运行状态" disabled={!editor.runtime.ready} onClick={() => void editor.runtime.hide()}><EyeOff size={12} aria-hidden="true" />隐藏</button>
@@ -297,7 +289,7 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
                 return action ? { ...button, miniAction: action } : button;
               }, '绑定 Mini 点击动作');
             }} /></label>}
-          {!editor.runtime.active && <button className="runtime-import" disabled={!editor.hasDocument || editor.busy} onClick={() => project.manifest.mode === 'mini' ? void editor.exportMini() : setImporting(true)}>导出</button>}
+          {project.manifest.mode !== 'eggy' && !editor.runtime.active && <button className="runtime-import" disabled={!editor.hasDocument || editor.busy} onClick={() => project.manifest.mode === 'mini' ? void editor.exportMini() : setImporting(true)}>导出</button>}
         </div>
         {editor.location?.library === 'templates' && <div className="template-editing-banner" role="status" title={editor.path ?? undefined}>编辑模板 · {editor.location.relativePath}{editor.dirty ? ' · 未保存' : ''}</div>}
         <nav className="workspace-tabs" aria-label="工作区页签">{(['design', 'source', 'integration'] as const).map((tab, index) => <button key={tab} aria-pressed={workspaceTab === tab} disabled={!editor.hasDocument} onClick={() => setWorkspaceTab(tab)}>{['界面', '交互脚本', '接入脚本'][index]}</button>)}</nav>
@@ -315,7 +307,7 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
     <section className="panel assets" aria-label="底部面板">
       <nav className="bottom-tabs" aria-label="底部页签">
         <button aria-pressed={bottomTab === 'assets'} onClick={() => changeBottomTab('assets')}><FolderOpen size={16} />UI 资产</button>
-        <button aria-pressed={bottomTab === 'images'} onClick={() => changeBottomTab('images')}>图片资产</button>
+        {project.manifest.mode !== 'eggy' && <button aria-pressed={bottomTab === 'images'} onClick={() => changeBottomTab('images')}>图片资产</button>}
         <button aria-pressed={bottomTab === 'output'} onClick={() => changeBottomTab('output')}>输出</button>
         <span className="assets-location">{bottomTab !== 'output' ? assetLibrary : editor.runtime.active ? '运行中' : '已停止'}</span>
       </nav>
@@ -328,6 +320,6 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
       <div className="bottom-output" hidden={bottomTab !== 'output'}><RuntimeOutput editor={editor} /></div>
     </section>
     </div>
-    <footer className="workspace-status"><span><i />{!editor.hasDocument ? '尚未打开界面' : editor.dirty ? '界面有未保存修改' : editor.path ? '界面已保存' : '新界面尚未保存'}</span><span title={editor.path ?? project.path}>{projectLabels[project.manifest.mode]} · {editor.path?.split(/[\\/]/).at(-1) ?? (editor.hasDocument ? '1280 × 720' : project.name)}</span></footer>
+    <footer className="workspace-status"><span><i />{!editor.hasDocument ? '尚未打开界面' : editor.dirty ? '界面有未保存修改' : editor.path ? '界面已保存' : '新界面尚未保存'}</span><span title={editor.path ?? project.path}>{projectLabels[project.manifest.mode]} · {editor.path?.split(/[\\/]/).at(-1) ?? (editor.hasDocument ? `${editor.document.canvas.width} × ${editor.document.canvas.height}` : project.name)}</span></footer>
   </main>;
 }

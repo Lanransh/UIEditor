@@ -1,6 +1,8 @@
 import { dim, dim2, emptyScripts, type UIDocument, type UINode, type Vector2 } from '../shared/uiDocument';
 import { validateScripts } from '../shared/runtime';
 import type { NodeDefinition, PreviewRect, ProjectStrategy, PropertyDefinition } from './strategy';
+import { adaptFields, eggyCanvases } from './eggyAdapt';
+import { eggyNodes, eggyLayout } from './eggy';
 import { layoutChildren } from './layout';
 import { miniAutomation, robloxAutomation } from './automationCapabilities';
 
@@ -62,6 +64,7 @@ export function validProperty(value: unknown, definition: PropertyDefinition): b
     case 'number': return finite(value, definition.min, definition.max) && (!definition.integer || Number.isInteger(value));
     case 'boolean': return typeof value === 'boolean';
     case 'string': return typeof value === 'string';
+    case 'colors': return Array.isArray(value) && value.length >= 2 && value.length <= 8 && value.every(stop => validProperty(stop, color('')));
     case 'color': return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
     case 'enum': return typeof value === 'string' && !!definition.choices?.includes(value);
     case 'vector': return exact(value, ['x', 'y']) && finite(value.x, definition.min, definition.max) && finite(value.y, definition.min, definition.max);
@@ -73,23 +76,33 @@ export function isObject(node: UINode): boolean { return nodeDefinitions[node.cl
 export function layoutComponent(node: UINode) { return node.children.find(child => ['UIListLayout', 'UIGridLayout'].includes(child.className)); }
 export function auxiliary(node: UINode, className: string) { return node.children.find(child => child.className === className); }
 
-export class RobloxProjectStrategy implements ProjectStrategy {
-  get automation() { return this.mode === 'mini' ? miniAutomation : robloxAutomation; }
+class DocumentStrategy implements ProjectStrategy {
+  get automation() {
+    if (this.mode === 'eggy') return {
+      authoring: { ...miniAutomation.authoring, language: 'lua', version: '5.4', api: [], values: [] },
+      runtime: { ...miniAutomation.runtime, event: 'OnClicked', clickableNodeTypes: Object.keys(eggyNodes).slice(1), mouseCoordinates: 'EUI bottom-left', api: ['World:CreateUnit', 'EuiManager:GetRootNode'] },
+    };
+    return this.mode === 'mini' ? miniAutomation : robloxAutomation;
+  }
   constructor(readonly mode: ProjectStrategy['mode'] = 'roblox') {}
-  readonly nodes = nodeDefinitions;
+  get nodes() { return this.mode === 'eggy' ? eggyNodes : nodeDefinitions; }
+  get rootType() { return this.mode === 'eggy' ? 'EUIRootNode' : 'ScreenGui'; }
   createNode(className: string): UINode {
     const definition = this.nodes[className];
     if (!Object.hasOwn(this.nodes, className)) throw new Error(`不支持节点类型 ${className}`);
     return { id: crypto.randomUUID(), className, name: className, properties: Object.fromEntries(Object.entries(definition.properties).map(([key, property]) => [key, structuredClone(property.value)])), children: [] };
   }
   createDocument(name = 'Untitled'): UIDocument {
-    return { format: 'roblox-ui', version: 3, id: crypto.randomUUID(), name: name.trim(), canvas: { width: 1280, height: 720 }, root: this.createNode('ScreenGui'), scripts: this.mode === 'mini' ? {
+    return { format: this.mode === 'eggy' ? 'eggy-ui' : 'roblox-ui', version: 3, id: crypto.randomUUID(), name: name.trim(), canvas: this.mode === 'eggy' ? { ...eggyCanvases[0] } : { width: 1280, height: 720 }, root: this.createNode(this.rootType), scripts: this.mode === 'eggy' ? {
+      source: 'local root = game:GetService("Players").LocalPlayer.PlayerGui.EuiManager:GetRootNode()\nreturn root',
+      integration: 'local root, view = ...',
+    } : this.mode === 'mini' ? {
       source: '-- Mini Lua 5.4：用 root:WaitForChild("节点名") 查找子节点。\nlocal root = ...',
       integration: '-- 第二个参数是交互脚本的返回值。\nlocal root, view = ...',
     } : emptyScripts(name) };
   }
   canParent(parent: UINode, child: UINode, excludingId?: string) {
-    if (!Object.hasOwn(this.nodes, parent.className) || !Object.hasOwn(this.nodes, child.className) || child.className === 'ScreenGui' || this.nodes[parent.className].category === 'component') return false;
+    if (!Object.hasOwn(this.nodes, parent.className) || !Object.hasOwn(this.nodes, child.className) || child.className === this.rootType || this.nodes[parent.className].category === 'component') return false;
     if (this.nodes[child.className].category === 'component') {
       if (parent.className === 'ScreenGui') return false;
       if (child.className === 'UITextSizeConstraint' && !parent.className.startsWith('Text')) return false;
@@ -101,21 +114,28 @@ export class RobloxProjectStrategy implements ProjectStrategy {
     if (!isRecord(source)) throw new Error('界面格式或版本不支持。');
     source = structuredClone(source);
     const mini = isRecord(source) && Object.hasOwn(source, 'miniPresentation');
-    if (!exact(source, ['format', 'version', 'id', 'name', 'canvas', 'root', 'scripts', ...(mini ? ['miniPresentation'] : [])]) || source.format !== 'roblox-ui' || ![2, 3].includes(source.version as number)) throw new Error('界面格式或版本不支持。');
+    if (!exact(source, ['format', 'version', 'id', 'name', 'canvas', 'root', 'scripts', ...(mini ? ['miniPresentation'] : [])]) || (this.mode === 'eggy' ? source.format !== 'eggy-ui' || source.version !== 3 || mini : source.format !== 'roblox-ui' || ![2, 3].includes(source.version as number))) throw new Error('界面格式或版本不支持。');
     if (mini && source.miniPresentation !== 'onlineReward' && source.miniPresentation !== 'custom') throw new Error('未知 Mini 展示绑定。');
-    if (typeof source.id !== 'string' || !source.id.trim() || typeof source.name !== 'string' || !source.name.trim() || !exact(source.canvas, ['width', 'height']) || source.canvas.width !== 1280 || source.canvas.height !== 720) throw new Error('界面名称、ID 或画布尺寸无效。');
+    if (typeof source.id !== 'string' || !source.id.trim() || typeof source.name !== 'string' || !source.name.trim() || !exact(source.canvas, ['width', 'height']) ) throw new Error('界面名称、ID 或画布尺寸无效。');
+    const { width, height } = source.canvas;
+    if (this.mode === 'eggy' ? !eggyCanvases.some(c => c.width === width && c.height === height) : width !== 1280 || height !== 720) throw new Error('界面名称、ID 或画布尺寸无效。');
     const ids = new Set<string>();
     let count = 0;
     const check = (value: unknown, depth: number): UINode => {
       if (++count > 5000 || depth > 64) throw new Error('界面最多支持 5000 个节点、64 层。');
       if (!isRecord(value) || Object.keys(value).some(key => !['id', 'name', 'className', 'properties', 'children', 'imageAssetId', 'miniAction'].includes(key)) || typeof value.id !== 'string' || !value.id.trim() || ids.has(value.id) || typeof value.name !== 'string' || !value.name.trim() || typeof value.className !== 'string' || !Object.hasOwn(this.nodes, value.className) || !Array.isArray(value.children)) throw new Error('节点类型、名称、ID 或层级无效（ID 不可重复）。');
-      if (Object.hasOwn(value, 'miniAction') && (!value.className.endsWith('Button') || typeof value.miniAction !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(value.miniAction))) throw new Error('Mini 按钮动作需要有效的英文标识。');
+      if (Object.hasOwn(value, 'miniAction') && (this.mode === 'eggy' || !value.className.endsWith('Button') || typeof value.miniAction !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(value.miniAction))) throw new Error('Mini 按钮动作需要有效的英文标识。');
       if (Object.hasOwn(value, 'imageAssetId') && (!value.className.startsWith('Image') || typeof value.imageAssetId !== 'string' || !value.imageAssetId.trim() || value.imageAssetId.length > 160)) throw new Error('图片资产引用无效。');
       ids.add(value.id);
       const definition = this.nodes[value.className];
       if (Object.hasOwn(definition.properties, 'AutoLocalize') && isRecord(value.properties) && !Object.hasOwn(value.properties, 'AutoLocalize')) value.properties.AutoLocalize = definition.properties.AutoLocalize.value;
       if (value.className.startsWith('Image') && isRecord(value.properties) && !Object.hasOwn(value.properties, 'TileSize')) value.properties.TileSize = structuredClone(image.TileSize.value);
       if (value.className === 'ScrollingFrame' && isRecord(value.properties) && !Object.hasOwn(value.properties, 'ScrollingDirection')) value.properties.ScrollingDirection = definition.properties.ScrollingDirection.value;
+      if (this.mode === 'eggy' && isRecord(value.properties)) {
+        for (const key of [...Object.keys(adaptFields), 'TextHorizontalAlignment', 'TextVerticalAlignment', 'GradientAngle', 'GradientEnabled', 'GradientColors']) {
+          if (definition.properties[key] && !Object.hasOwn(value.properties, key)) value.properties[key] = structuredClone(definition.properties[key].value);
+        }
+      }
       if (!exact(value.properties, Object.keys(definition.properties))) throw new Error(`${value.name} 存在缺失或不支持的属性。`);
       for (const [key, property] of Object.entries(definition.properties)) if (!validProperty(value.properties[key], property)) {
         const detail = ['udim', 'udim2'].includes(property.kind) ? ' Scale 必须是有限数字，Offset 必须是整数。' : '';
@@ -133,15 +153,19 @@ export class RobloxProjectStrategy implements ProjectStrategy {
       return node;
     };
     const root = check(source.root, 0);
-    if (root.className !== 'ScreenGui') throw new Error('根节点必须是 ScreenGui。');
+    if (root.className !== this.rootType) throw new Error(`根节点必须是 ${this.rootType}。`);
     const scripts = validateScripts(source.scripts, source.version === 2);
     return structuredClone({ ...source, version: 3, scripts }) as unknown as UIDocument;
   }
-  layout(parent: UINode, width: number, height: number): Map<string, PreviewRect> { return layoutChildren(parent, width, height); }
+  layout(parent: UINode, width: number, height: number): Map<string, PreviewRect> { return this.mode === 'eggy' ? eggyLayout(parent, width, height) : layoutChildren(parent, width, height); }
+}
+export class RobloxProjectStrategy extends DocumentStrategy {
+  constructor(mode: 'roblox' | 'mini' = 'roblox') { super(mode); }
 }
 export const robloxStrategy = new RobloxProjectStrategy();
+const eggyStrategy = new DocumentStrategy('eggy');
 const miniStrategy = new RobloxProjectStrategy('mini');
 export function projectStrategy(mode: import('../shared/project').ProjectManifest['mode']): ProjectStrategy {
-  if (mode === 'eggy') throw new Error('蛋仔派对工程暂未开放编辑功能。');
+  if (mode === 'eggy') return eggyStrategy;
   return mode === 'mini' ? miniStrategy : robloxStrategy;
 }

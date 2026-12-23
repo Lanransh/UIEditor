@@ -1,7 +1,7 @@
 export interface UDim { scale: number; offset: number }
 export interface UDim2 { x: UDim; y: UDim }
 export interface Vector2 { x: number; y: number }
-export type PropertyValue = string | number | boolean | UDim | UDim2 | Vector2;
+export type PropertyValue = string[] | string | number | boolean | UDim | UDim2 | Vector2;
 export interface UINode {
   id: string;
   className: string;
@@ -12,11 +12,11 @@ export interface UINode {
   miniAction?: string;
 }
 export interface UIDocument {
-  format: 'roblox-ui';
+  format: 'roblox-ui' | 'eggy-ui';
   version: 3;
   id: string;
   name: string;
-  canvas: { width: 1280; height: 720 };
+  canvas: { width: number; height: number };
   root: UINode;
   scripts: UIScripts;
   miniPresentation?: 'onlineReward' | 'custom';

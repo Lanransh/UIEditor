@@ -29,7 +29,7 @@ const DocumentThumbnail = memo(function DocumentThumbnail({ asset, currentDocume
   }, [asset, current, library]);
   const document = useMemo(() => currentDocument ?? (saved ? resolveImageAssets(saved, imageAssets) : null), [currentDocument, saved, imageAssets]);
   return <span className="ui-asset-preview ui-document-thumbnail" role="img" aria-label={`${asset.name} 缩略图`} title={error || undefined}>
-    {document ? <span className="ui-thumbnail-artboard" aria-hidden="true"><DocumentPreview document={document} imageAssets={imageAssets} strategy={strategy} /></span>
+    {document ? <span className="ui-thumbnail-artboard" style={document.format === 'eggy-ui' ? { width: document.canvas.width, height: document.canvas.height, transform: `scale(${Math.min(122 / document.canvas.width, 69 / document.canvas.height)})`, overflow: 'hidden' } : undefined} aria-hidden="true"><DocumentPreview document={document} imageAssets={imageAssets} strategy={strategy} /></span>
       : <span className="ui-thumbnail-message">{error ? '预览不可用' : '加载中…'}</span>}
   </span>;
 });

@@ -7,6 +7,7 @@ function values(key: string, p: PropertyDefinition): unknown[] {
   switch (p.kind) {
     case 'boolean': return [!p.value];
     case 'enum': return p.choices!;
+    case 'colors': return [['#ffffff', '#168b85']];
     case 'color': return ['#d84c72'];
     case 'string': return [key === 'Image' ? 'rbxasset://textures/ui/GuiImagePlaceholder.png' : 'Display test\nSecond line'];
     case 'number': return [...new Set([p.min, p.max, key.includes('Transparency') ? .5 : key === 'Rotation' ? 35 : key === 'Scale' ? 1.5 : 3])].filter((v): v is number => v !== undefined && v >= (p.min ?? -Infinity) && v <= (p.max ?? Infinity));

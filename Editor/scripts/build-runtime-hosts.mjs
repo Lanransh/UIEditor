@@ -16,6 +16,7 @@ await build({
   entryPoints: [join(root, 'native', 'mini-worker.mjs')], bundle: true, platform: 'node',
   format: 'cjs', outfile: join(output, 'mini-worker.cjs'),
 });
+await copyFile(join(root, 'native', 'eggy.lua'), join(output, 'eggy.lua'));
 await copyFile(join(root, 'native', 'mini.lua'), join(output, 'mini.lua'));
 await copyFile(join(root, 'node_modules/wasmoon/dist/glue.wasm'), join(output, 'glue.wasm'));
 await copyFile(join(root, 'node_modules/wasmoon/LICENSE'), join(output, 'wasmoon-LICENSE.txt'));

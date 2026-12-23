@@ -187,6 +187,12 @@ svg { flex-shrink: 0; }
 .node-row.drop-before::before { top: 0; }
 .node-row.drop-after::after { bottom: 0; }
 .property-list { display: grid; align-content: start; gap: 10px; }
+.eggy-adapt { padding: 8px; border: 1px solid #dbe5e3; border-radius: 6px; color: #46645f; }
+.eggy-adapt summary { cursor: pointer; font-weight: 600; }
+.adapt-preset { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 10px 0 5px; font-size: 11px; }
+.editor-fields .adapt-preset button { padding: 3px 4px; }
+.adapt-row { display: grid; grid-template-columns: 40px minmax(56px, 1fr) minmax(48px, 1.2fr) 15px; gap: 4px; align-items: center; margin-top: 4px; font-size: 11px; }
+.adapt-row input, .adapt-row select { width: 100%; min-width: 0; }
 .property-field { display: grid; gap: 5px; }
 .property-field > span { color: #57746f; font-size: 11px; overflow-wrap: anywhere; }
 .property-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }

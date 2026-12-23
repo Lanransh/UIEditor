@@ -4,12 +4,15 @@ import { allNodes, findParent, type PropertyValue, type UDim, type UDim2, type U
 import type { PropertyDefinition } from './strategy';
 import type { DocumentEditor } from './useDocumentEditor';
 import { layoutComponent } from './roblox';
+import { axes, adaptFields } from './eggyAdapt';
+import { layoutOwner } from './eggy';
 import { moveNode, nodeDropParent, type NodeDropPosition } from './commands';
 import { BakeImageDialog } from './BakeImageDialog';
 
 const nodeIcons = import.meta.glob<string>('../assets/roblox-node-icons/*.png', { eager: true, query: '?url', import: 'default' });
 
 function NodeIcon({ name }: { name: string }) {
+  if (name.startsWith('EUI')) return <Layers3 className="node-icon" size={16} aria-hidden="true" />;
   if (name === 'UIDragDetector') return <Move className="node-icon" size={16} aria-hidden="true" />;
   return <img className="node-icon" src={nodeIcons[`../assets/roblox-node-icons/${name}.png`]} width={16} height={16} alt="" draggable={false} />;
 }
@@ -162,12 +165,12 @@ export function NodeTree({ editor }: { editor: DocumentEditor }) {
   return <>
     <h2><Layers3 size={16} />节点树<input className="node-tree-search" type="search" aria-label="搜索节点名称" placeholder="搜索节点名称" value={search} onChange={event => { setSearch(event.target.value); setMenu(null); }} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setSearch(''); } }} /></h2>
     <fieldset className="editor-fields" disabled={editor.inspectionBusy}>
-      <div role="tree" aria-label="Roblox 节点">{branch(editor.inspectionDocument.root, 0)}</div>
+      <div role="tree" aria-label={editor.strategy.mode === 'eggy' ? '蛋仔节点' : 'Roblox 节点'}>{branch(editor.inspectionDocument.root, 0)}</div>
       {visible?.size === 0 && <p role="status">没有匹配的节点</p>}
       {menu && <div ref={menuElement} className="node-add-menu" role="menu" aria-label={menu.context ? '节点操作' : '添加子节点'} style={{ left: menu.x, top: menu.y }}
         onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setMenu(null); } }}
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }}>
-        {menu.context && editor.strategy.nodes[menu.parent.className].category === 'object' && <button role="menuitem" autoFocus onClick={() => { setBaking(menu.parent); setMenu(null); }}>烘焙为图片…</button>}
+        {menu.context && editor.strategy.mode !== 'eggy' && editor.strategy.nodes[menu.parent.className].category === 'object' && <button role="menuitem" autoFocus onClick={() => { setBaking(menu.parent); setMenu(null); }}>烘焙为图片…</button>}
         {menu.context && menu.parent.children.length > 0 && <>
           <button role="menuitem" onClick={() => setBranchExpanded(menu.parent, true, true)}>展开子节点(递归)</button>
           <button role="menuitem" onClick={() => setBranchExpanded(menu.parent, true, false)}>展开子节点</button>
@@ -191,11 +194,11 @@ function NumberInput({ value, onChange, label, definition, disabled }: { value: 
     setDraft(null);
   }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />;
 }
-function StringInput({ value, onChange, label, disabled }: { value: string; onChange: (value: string) => void; label: string; disabled?: boolean }) {
+function StringInput({ value, onChange, label, disabled, robux }: { robux?: boolean; value: string; onChange: (value: string) => void; label: string; disabled?: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const field = <input ref={input} aria-label={label} disabled={disabled} value={draft ?? value} onChange={event => setDraft(event.target.value)} onBlur={event => { onChange(event.target.value); setDraft(null); }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} />;
-  if (label !== 'Text' && label !== 'PlaceholderText') return field;
+  if (!robux || (label !== 'Text' && label !== 'PlaceholderText')) return field;
   return <div>
     {field}
     <button type="button" disabled={disabled} title="在光标处插入 Robux 字符 U+E002，可随 TextSize 缩放" onMouseDown={event => event.preventDefault()} onClick={() => {
@@ -207,12 +210,19 @@ function StringInput({ value, onChange, label, disabled }: { value: string; onCh
     }}>插入 Robux 图标</button>
   </div>;
 }
-function PropertyField({ name, definition, value, change, disabled }: { name: string; definition: PropertyDefinition; value: PropertyValue; change: (value: PropertyValue) => void; disabled: boolean }) {
+function PropertyField({ name, definition, value, change, disabled, robux }: { robux: boolean; name: string; definition: PropertyDefinition; value: PropertyValue; change: (value: PropertyValue) => void; disabled: boolean }) {
   let input: ReactNode;
   if (definition.kind === 'boolean') input = <input type="checkbox" aria-label={name} checked={value as boolean} disabled={disabled} onChange={event => change(event.target.checked)} />;
   else if (definition.kind === 'enum') input = <select aria-label={name} value={value as string} disabled={disabled} onChange={event => change(event.target.value)}>{definition.choices!.map(choice => <option key={choice}>{choice}</option>)}</select>;
   else if (definition.kind === 'number') input = <NumberInput label={name} value={value as number} definition={definition} disabled={disabled} onChange={change} />;
   else if (definition.kind === 'color') input = <input type="color" aria-label={name} value={value as string} disabled={disabled} onChange={event => change(event.target.value)} />;
+  else if (definition.kind === 'colors') {
+    const stops = value as string[];
+    input = <div className="property-parts" style={{ flexWrap: 'wrap' }}>{stops.map((stop, index) =>
+      <input key={index} type="color" aria-label={name + '.' + index} value={stop} disabled={disabled}
+        onChange={event => change(stops.map((v, i) => index === i ? event.target.value : v))} />
+    )}</div>;
+  }
   else if (['vector', 'udim', 'udim2'].includes(definition.kind)) {
     const fields = definition.kind === 'udim2' ? ['x.scale', 'x.offset', 'y.scale', 'y.offset'] : definition.kind === 'udim' ? ['scale', 'offset'] : ['x', 'y'];
     input = <div className="property-parts">{fields.map(field => {
@@ -223,12 +233,52 @@ function PropertyField({ name, definition, value, change, disabled }: { name: st
         else change({ ...value as UDim | Vector2, [axis]: next });
       }} /></label>;
     })}</div>;
-  } else input = <StringInput label={name} value={value as string} disabled={disabled} onChange={change} />;
+  } else input = <StringInput robux={robux} label={name} value={value as string} disabled={disabled} onChange={change} />;
   return <div className="property-field"><span>{name}</span>{input}</div>;
 }
+const adaptLabels = { Left: '左', Right: '右', Bottom: '下', Top: '上', AnchorX: '锚点 X', AnchorY: '锚点 Y' };
+function EggyConstraints({ editor }: { editor: DocumentEditor }) {
+  const node = editor.selected, p = node.properties;
+  return <details className="eggy-adapt" open>
+    <summary>自适应布局</summary>
+    {(['x', 'y'] as const).map(axis => {
+      const keys = axes[axis];
+      return <div key={axis}>
+        <div className="adapt-preset">
+          <strong>{axis === 'x' ? '水平' : '垂直'}</strong>
+          {!editor.runtime.active && (axis === 'x' ? ['靠左', '靠右', '居中', '拉伸', '自由'] : ['靠下', '靠上', '居中', '拉伸', '自由']).map((label, index) =>
+            <button key={label} aria-label={(axis === 'x' ? '水平' : '垂直') + label} onClick={() => editor.editNode(node.id, current => {
+              const properties = { ...current.properties };
+              keys.forEach((key, i) => {
+                properties[key + 'AdaptMode'] = index === i || (index === 3 && i < 2) ? 1 : 0;
+                properties[key + 'Adaption'] = i === 2 ? 50 : 0;
+              });
+              return { ...current, properties };
+            }, '设置' + label + '约束')}>{label}</button>)}
+        </div>
+        {keys.map((key, i) => {
+          const mode = key + 'AdaptMode', value = key + 'Adaption';
+          const percent = i === 2 || p[mode] === 2;
+          return <div key={key} className="adapt-row">
+            <span title={key}>{adaptLabels[key]}</span>
+            <select aria-label={mode} title={mode} value={Number(p[mode])} onChange={e => editor.editProperty(node.id, mode, Number(e.target.value))}>
+              <option value={0}>无</option>
+              {i < 2 && <option value={1}>固定</option>}
+              <option value={i === 2 ? 1 : 2}>比例</option>
+            </select>
+            <NumberInput label={value} disabled={!p[mode]} value={Number(p[value])} onChange={v => editor.editProperty(node.id, value, v)} />
+            <span>{percent ? '%' : 'px'}</span>
+          </div>;
+        })}
+        {!!p[keys[2] + 'AdaptMode'] && !!(p[keys[0] + 'AdaptMode'] || p[keys[1] + 'AdaptMode']) && <p className="property-note">此轴的边缘约束优先，锚点比例暂不生效。</p>}
+      </div>;
+    })}
+  </details>;
+}
+
 export function NodeProperties({ editor }: { editor: DocumentEditor }) {
   const node = editor.selected, parent = findParent(editor.inspectionDocument.root, node.id);
-  const layout = parent && layoutComponent(parent);
+  const layout = parent && (editor.strategy.mode === 'eggy' ? layoutOwner(editor.inspectionDocument.root, parent) : layoutComponent(parent));
   const descendants = new Set(allNodes(node).map(value => value.id));
   const parents = allNodes(editor.inspectionDocument.root).filter(value => !descendants.has(value.id) && editor.strategy.canParent(value, node, node.id));
   return <fieldset className="editor-fields property-list" disabled={editor.inspectionBusy} key={`${node.id}-${editor.runtime.active}`}>
@@ -238,7 +288,9 @@ export function NodeProperties({ editor }: { editor: DocumentEditor }) {
     <p className="property-note">{node.className} · <span title={node.id}>{node.id.slice(0, 8)}</span></p>
     {parent && <div className="property-field"><span>父节点</span><select disabled={editor.runtime.active} aria-label="父节点" value={parent.id} onChange={event => editor.reparent(event.target.value)}>{parents.map(value => <option key={value.id} value={value.id}>{value.name} · {value.className}</option>)}</select></div>}
     {layout && editor.strategy.nodes[node.className].category === 'object' && <p className="property-note">位置由 {layout.className} 控制；网格同时控制尺寸。请调整 LayoutOrder 或父容器布局。</p>}
-    {Object.entries(editor.strategy.nodes[node.className].properties).map(([name, definition]) => <PropertyField key={name} name={name} definition={definition} value={node.properties[name]} disabled={(name === 'Image' && !!node.imageAssetId) || (!!layout && editor.strategy.nodes[node.className].category === 'object' && (name === 'Position' || name === 'Rotation' || (name === 'Size' && layout.className === 'UIGridLayout')))} change={value => editor.editProperty(node.id, name, value)} />)}
+    {editor.strategy.mode === 'eggy' && parent && <p className="property-note">左下原点，Y 向上。TouchEnabled 接收触摸，TouchDragEnabled 允许拖动，SwallowTouchEnabled 阻止下层响应。透明节点仍可挡住操作。</p>}
+    {editor.strategy.mode === 'eggy' && parent && !layout && <EggyConstraints editor={editor} />}
+    {Object.entries(editor.strategy.nodes[node.className].properties).filter(([name]) => !Object.hasOwn(adaptFields, name)).map(([name, definition]) => <PropertyField robux={editor.strategy.mode !== 'eggy'} key={name} name={name} definition={definition} value={node.properties[name]} disabled={(name === 'Image' && !!node.imageAssetId) || (!!layout && editor.strategy.nodes[node.className].category === 'object' && (name === 'Position' || (name === 'Rotation' && editor.strategy.mode !== 'eggy') || (name === 'Size' && ['UIGridLayout', 'EUIGridLayout'].includes(layout.className))))} change={value => editor.editProperty(node.id, name, value)} />)}
     {node.imageAssetId && <div className="image-preview-tools"><p className="property-note">图片资产：{editor.imageAssets.find(a => a.id === node.imageAssetId)?.name ?? '资产库中缺失，使用已保存的 Roblox ID'}<br />实际 Roblox ID：{String(node.properties.Image) || '未配置'}</p>
       <button disabled={editor.runtime.active || !editor.imageAssets.some(a => a.id === node.imageAssetId)} onClick={() => window.dispatchEvent(new CustomEvent('uie:configure-asset', { detail: node.imageAssetId }))}>定位图片资产</button>
       <button disabled={editor.runtime.active} onClick={() => editor.editNode(node.id, current => { const { imageAssetId: _, ...rest } = current; return rest; }, '解除图片资产引用')}>解除资产引用</button></div>}

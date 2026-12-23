@@ -2,7 +2,7 @@ import { readFile, writeFile, mkdir, rename, unlink, stat, readdir, copyFile, ls
 import { constants } from 'node:fs';
 import { dirname, basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { robloxStrategy } from '../src/editor/roblox';
+import { projectStrategy } from '../src/editor/roblox';
 import type { UIDocument } from '../src/shared/uiDocument';
 import type { DocumentAsset, DocumentLibrary } from '../src/shared/documents';
 
@@ -123,7 +123,7 @@ export function documentBundlePath(path: string): string {
   return basename(dirname(path)) === stem ? path : join(dirname(path), stem, basename(path));
 }
 export async function saveDocumentBundle(path: string, source: unknown) {
-  const document = robloxStrategy.validate(source);
+  const document = validateDocument(source);
   const oldStem = documentStem(basename(path));
   const oldDirectory = dirname(path);
   if (basename(oldDirectory) !== oldStem || document.name === (await readDocument(path)).name || safeFileName(document.name) === oldStem) {
@@ -169,8 +169,11 @@ async function fileInfo(path: string) {
   if (info && (!info.isFile() || info.isSymbolicLink())) throw new Error(`界面文件或脚本必须是普通文件：${path}`);
   return info;
 }
+function validateDocument(source: unknown) {
+  return projectStrategy((source as Partial<UIDocument> | null)?.format === 'eggy-ui' ? 'eggy' : 'roblox').validate(source);
+}
 export function documentFiles(path: string, source: unknown): { path: string; content: string }[] {
-  const document = robloxStrategy.validate(source);
+  const document = validateDocument(source);
   const { scripts, ...ui } = document;
   const paths = documentScriptPaths(path);
   const content = JSON.stringify({ ...ui, version: 4 }, null, 2) + '\n';
@@ -182,7 +185,7 @@ export async function readDocument(path: string): Promise<UIDocument> {
   let source: unknown;
   try { source = JSON.parse(await readFile(path, 'utf8')); } catch { throw new Error('界面 JSON 无法解析，请检查文件。'); }
   const split = !!source && typeof source === 'object' && (source as { version?: unknown }).version === 4;
-  if (!split) return robloxStrategy.validate(source);
+  if (!split) return validateDocument(source);
   const ui = source as Record<string, unknown>;
   if (Object.hasOwn(ui, 'scripts')) throw new Error('版本 4 的界面 JSON 不应包含 scripts，请使用同名 Luau 文件。');
   const scripts = {} as UIDocument['scripts'];
@@ -192,10 +195,10 @@ export async function readDocument(path: string): Promise<UIDocument> {
     if (info.size > 1024 * 1024) throw new Error('单份脚本不能超过 1 MiB。');
     scripts[kind as keyof typeof scripts] = await readFile(scriptPath, 'utf8');
   }
-  return robloxStrategy.validate({ ...ui, version: 3, scripts });
+  return validateDocument({ ...ui, version: 3, scripts });
 }
 export async function writeDocument(path: string, source: unknown): Promise<UIDocument> {
-  const document = robloxStrategy.validate(source);
+  const document = validateDocument(source);
   const files = documentFiles(path, document);
   // Stage all three before replacing any destination; restore earlier replacements on failure.
   await mkdir(dirname(path), { recursive: true });
