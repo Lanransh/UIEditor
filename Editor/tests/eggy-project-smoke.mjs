@@ -21,19 +21,16 @@ try {
   await page.getByRole('button', { name: /多彩棋格风格/ }).click();
   await page.getByRole('button', { name: /小型窗口/ }).click();
   await page.getByTestId('style-preview-artboard').getByText('小型窗口').waitFor();
-  await page.getByRole('button', { name: /晴空派对/ }).click();
-  await page.getByRole('button', { name: /在线奖励/ }).click();
-  const claim = page.getByTestId('style-preview-artboard').getByText('领取奖励');
-  assert.deepEqual(await claim.evaluate(node => {
+  const closeMark = page.getByTestId('style-preview-artboard').getByText('×', { exact: true });
+  assert.deepEqual(await closeMark.evaluate(node => {
     const style = getComputedStyle(node);
     return [style.justifyItems, style.alignItems];
   }), ['center', 'center']);
-  await page.getByTestId('style-preview-artboard').screenshot({ path: join(root, 'reward.png') });
+  await page.getByTestId('style-preview-artboard').screenshot({ path: join(root, 'window.png') });
   await button('关闭画风库').click();
   await button('创建工程').click();
   await page.getByLabel('工程类型').selectOption({ label: '蛋仔派对' });
-  await page.getByText('晴空派对', { exact: false }).first().click();
-  await page.getByRole('radio', { name: /多彩棋格风格/ }).waitFor({ state: 'attached' });
+  await page.getByRole('radio', { name: /多彩棋格风格/ }).check();
   await button('下一步').click();
   page.setDefaultTimeout(6000);
   page.on('pageerror', error => console.error(error));
@@ -46,19 +43,17 @@ try {
   };
   const field = name => page.getByLabel(name, { exact: true });
   await button('文件').waitFor();
-  const gift = JSON.parse(await readFile(join(parent, 'UIEditorWorkspace', 'styles', 'templates', '在线奖励', '在线奖励.json'), 'utf8'));
-  assert.equal(gift.format, 'eggy-ui');
+  const popup = JSON.parse(await readFile(join(parent, 'UIEditorWorkspace', 'styles', 'templates', '小型窗口', '小型窗口.json'), 'utf8'));
+  assert.equal(popup.format, 'eggy-ui');
   await button('模板参考').click();
-  await button('UI 资产 在线奖励').click({ button: 'right' });
+  await button('UI 资产 小型窗口').click({ button: 'right' });
   await page.getByRole('menuitem', { name: '打开', exact: true }).click();
   const panel = page.getByTestId('ui-artboard');
-  await panel.getByText('领取奖励').waitFor();
+  await panel.getByText('小型窗口').waitFor();
   await button('运行').click();
   await page.waitForSelector('.runtime-preview-controls button:enabled');
-  await panel.getByText('领取奖励').click();
-  await panel.getByText('已领取').waitFor();
   await panel.getByText('×', { exact: true }).click();
-  await panel.getByText('已领取').waitFor({ state: 'hidden' });
+  await panel.getByText('小型窗口').waitFor({ state: 'hidden' });
   await button('停止').click();
   await button('项目UI').click();
   await menu('新建界面');

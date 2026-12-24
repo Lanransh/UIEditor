@@ -10,8 +10,11 @@ import { writeDocument, readDocument, documentFiles } from '../electron/document
 import { imagePreviewResolver } from '../src/shared/imageAssets';
 
 test('蛋仔内置模板使用中文名称和文案，棋格风格独立提供七个组件', async () => {
-  for (const style of ['多彩棋格风格', '晴空派对']) {
-    const pack = await readTemplateStyle(resolve('../ProjectTypes/Eggy/TemplateStyles', style), 'eggy');
+  const root = resolve('../ProjectTypes/Eggy/TemplateStyles');
+  const styles = await listTemplateStyles(root, 'eggy');
+  assert.ok(styles.some(style => style.name === '多彩棋格风格'));
+  for (const { name: style } of styles) {
+    const pack = await readTemplateStyle(join(root, style), 'eggy');
     if (style === '多彩棋格风格') {
       assert.equal(pack.templateCount, 7);
       assert.equal(pack.preview.name, '小型窗口');
@@ -34,9 +37,9 @@ test('蛋仔风格独立安装，重开保留可编辑节点和脚本', async t 
   const root = templateStylesDirectory(false, resolve('.'), process.execPath, 'eggy');
   assert.equal(root, resolve('../ProjectTypes/Eggy/TemplateStyles'));
   assert.throws(() => templateStylesDirectory(true, '', resolve('app/editor.exe'), 'eggy'), /平台资料不可用/);
-  const style = join(root, '晴空派对');
+  const style = join(root, '多彩棋格风格');
   const pack = await readTemplateStyle(style, 'eggy');
-  assert.equal(pack.preview.name, '在线奖励');
+  assert.equal(pack.preview.name, '小型窗口');
   await assert.rejects(readTemplateStyle(style), /工程类型不匹配/);
   await assert.rejects(readTemplateStyle(resolve('../ProjectTypes/Roblox/TemplateStyles/多彩棋格风格'), 'eggy'), /工程类型不匹配/);
   await mkdir(resolve('test-results'), { recursive: true });

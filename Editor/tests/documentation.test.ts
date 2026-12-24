@@ -159,6 +159,25 @@ test('real package discovers skills and all Markdown links resolve inside the sa
   const [original, alias] = docs.read({ files: ['Skills/' + path, 'skills/' + path] }).documents;
   assert.equal(original.content, alias.content);
   assert.deepEqual(await docs.search({ path: 'Skills', pattern: 'roblox-ui-authoring' }), await docs.search({ path: 'skills', pattern: 'roblox-ui-authoring' }));
+  await checkPackageLinks(docs);
+});
+
+test('蛋仔项目规范沿用 Roblox 制作步骤和接入契约结构，只引用本机官方技能', async () => {
+  const docs = await loadDocumentation(resolve('../ProjectTypes/Eggy'), undefined, 'eggy');
+  assert.deepEqual(docs.read({ files: ['AGENTS.md'] }).documents[0].skills, []);
+  await checkPackageLinks(docs);
+  const reference = resolve('../ProjectTypes/Roblox/Skills/roblox-ui-authoring');
+  for (const name of ['ui-authoring.md', 'presentation-contract.md', 'script-contract-example.md']) {
+    const original = await readFile(join(reference, name === 'ui-authoring.md' ? 'SKILL.md' : 'references/' + name), 'utf8');
+    const content = docs.read({ files: ['Docs/' + name] }).documents[0].content;
+    const sections = (text: string) => text.match(/^##+ .+|^\d+\. \*\*.+?\*\*|^- \*\*.+?\*\*/gm);
+    const expected = original.replace('随 View 导出', '随 View 交付')
+      .replace('## 字典字段示例', '## SE 客户端接入\n\n## 字典字段示例');
+    assert.deepEqual(sections(content), sections(expected), name);
+  }
+});
+
+async function checkPackageLinks(docs: Awaited<ReturnType<typeof loadDocumentation>>) {
   const result = (await docs.search({ pattern: '.', mode: 'regex', maxResults: 20 }));
   assert.equal(result.truncated, false);
   for (const file of result.files) {
@@ -168,7 +187,7 @@ test('real package discovers skills and all Markdown links resolve inside the sa
       assert.equal(docs.read({ files: [path] }).documents[0].file, path);
     }
   }
-});
+}
 
 test('built stdio bundle works offline, from another cwd and a relocated resource package', async t => {
   const { root } = await fixture(t);

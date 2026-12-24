@@ -368,7 +368,7 @@
     ]
   },
   "scripts": {
-    "source": "local root = game:GetService(\"Players\").LocalPlayer.PlayerGui.EuiManager:GetRootNode()\nreturn root",
-    "integration": "local root, view = ..."
+    "source": "local root = ...\nlocal view = {}\n\n-- 绑定模板已有节点，保留设计态样式。\nfunction view:OnReady()\n    local panel = assert(root:FindFirstChild(\"TitleGroup\"), \"缺少 TitleGroup\")\n    local surface = assert(panel:FindFirstChild(\"TitleSurface\"), \"缺少 TitleSurface\")\n    self.TitleText = assert(surface:FindFirstChild(\"TitleText\"), \"缺少 TitleSurface.TitleText\")\nend\n\n-- 按完整状态更新展示，原始业务值保持不变。\n-- @param state table title: string，必填，中文标题\nfunction view:Render(state)\n    self.TitleText.Text = state.title\nend\n\n-- 数据更新后调用，首次刷新前必须准备完整状态。\nfunction view:RefreshUI()\n    self:Render(self.State)\nend\n\nreturn view",
+    "integration": "local root, view = ...\n\n-- 准备本次运行的模拟数据。\nview.State = {\n    title = \"标题\",\n}\nview:OnReady()\nview:RefreshUI()\nreturn view"
   }
 }

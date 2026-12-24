@@ -8,7 +8,7 @@ MCP 随包文档维护平台节点、脚本语言、展示与业务接入合同�
 
 所有新工程，包括空白和历史模板克隆工程，都拥有工作区根目录。
 Roblox 安装 Docs/Roblox.md 和完整 Skills 目录，工程内技能位于 .agents/skills/，保留参考文件的相对路径。
-蛋仔安装平台入口与 Docs/Eggy.md，直接调用本机已安装的 SE 界面、编辑器 CLI、客户端 Lua 和试玩技能。Mini 沿用原 MCP 入口。
+蛋仔安装平台入口与 [Docs/Eggy.md](../../ProjectTypes/Eggy/Docs/Eggy.md) 及其配套的制作、编码、展示接入和中文文案规范，直接调用本机已安装的 SE 界面、编辑器 CLI、客户端 Lua 和试玩技能。Mini 沿用原 MCP 入口。
 平台指南决定制作和验证流程，styles/ 只提供外观、组件参考和视觉检查。选择画风不改变平台入口。
 
 ## 维护源与分发路径
@@ -26,8 +26,7 @@ Roblox 安装 Docs/Roblox.md 和完整 Skills 目录，工程内技能位于 .ag
 模板命名与用途由实际文件及规范表达，程序不硬编码窗口和按钮名称。
 
 蛋仔派对 SE 的 **多彩棋格风格** 独立提供三档窗口、标题、关闭、操作按钮和进度条。模板使用 EUI 控件，内置透明 Stud 小图由 App 平铺，原生制作需选择经过核实的蛋仔资源。
-蛋仔派对 SE 的 **晴空派对** 提供在线奖励、操作按钮、在线进度三份可编辑模板。
-在线奖励的 Lua 脚本在 App 中演示领取与关闭，不接入真实奖励。蛋仔工程的界面文案直接使用简体中文，不引入翻译或语言表。这项约定由平台入口提供，适用于所有画风和空白工程。节点与适配见 [蛋仔 UI](eggy-ui.md)。
+蛋仔工程的界面文案直接使用简体中文，不引入翻译或语言表。这项约定由平台入口提供，适用于所有画风和空白工程。节点与适配见 [蛋仔 UI](eggy-ui.md)。
 
 Roblox 画风 **多彩棋格风格** 从实际 UIEditor 模板取得，保留 7 份独立模板：
 SmallWindow、MediumWindow、LargeWindow、Title、CloseButton、
@@ -69,7 +68,7 @@ UIEditorWorkspace/
 ├─ .uieditor/sync-manifest.json # 平台标识与受管文件的上次成功哈希
 ├─ interfaces/XXUI/             # XXUI.json、XXUI.view.luau、XXUI.example.luau
 ├─ AGENTS.md                    # 按工程类型生成的平台入口
-├─ Docs/                        # Roblox.md 或 Eggy.md
+├─ Docs/                        # Roblox.md 或 Eggy.md 及其配套项目规范
 ├─ .agents/skills/              # 仅 Roblox，含各技能的参考资料
 ├─ AGENTS.LOCAL.md              # 项目维护，提交
 └─ styles/                     # 项目风格，新建时复制，以后不自动更新

@@ -726,7 +726,7 @@
     ]
   },
   "scripts": {
-    "source": "local root = game:GetService(\"Players\").LocalPlayer.PlayerGui.EuiManager:GetRootNode()\nlocal panel = root:FindFirstChild(\"SmallWindowGroup\")\npanel:FindFirstChild(\"Close\").OnClicked:Connect(function()\n    panel.Visible = false\nend)\nreturn root",
-    "integration": "local root, view = ..."
+    "source": "local root = ...\nlocal view = {}\n\n-- 关闭只影响当前模拟窗口，停止或重置恢复设计态。\nfunction view:OnReady()\n    assert(not self._connections, \"模板已经绑定\")\n    local panel = assert(root:FindFirstChild(\"SmallWindowGroup\"), \"缺少 SmallWindowGroup\")\n    self._connections = {}\n    local close = assert(panel:FindFirstChild(\"Close\"), \"缺少 SmallWindowGroup.Close\")\n    close.TouchEnabled = true\n    self._connections.Close = close.OnClicked:Connect(function()\n        panel.Visible = false\n        self:EmitUIAction(\"Close\", {})\n    end)\nend\n\n-- 由接入层处理动作，模板不执行业务。\n-- @param action string 稳定操作名\n-- @param payload table 必要动作参数\nfunction view:EmitUIAction(action, payload)\n    self:OnUIAction(action, payload)\nend\n\n-- 销毁时释放本组件的事件连接。\nfunction view:Dtor()\n    for name, connection in pairs(self._connections) do\n        connection:Disconnect()\n    end\n    self._connections = nil\nend\n\nreturn view",
+    "integration": "local root, view = ...\n\n-- 模拟动作只输出日志，不触发真实业务。\n-- @param action string 关闭动作 Close\n-- @param payload table 模板无业务参数\nfunction view:OnUIAction(action, payload)\n    print(\"模板预览: \" .. action)\nend\n\nview:OnReady()\nreturn view"
   }
 }

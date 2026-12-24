@@ -93,11 +93,11 @@ try {
     const dialog = page.getByRole('dialog');
     await dialog.locator('select').selectOption(mode);
     if (mode !== 'mini') {
-      const name = mode === 'eggy' ? '晴空派对' : '多彩棋格风格';
+      const name = '多彩棋格风格';
       await dialog.getByRole('radio', { name: new RegExp(name) }).check();
-      assert.equal(await dialog.getByRole('radio', { name: /晴空派对/ }).count(), mode === 'eggy' ? 1 : 0);
       const preview = await page.evaluate(([mode, name]) => window.projects.previewStyle(name, mode), [mode, name]);
       assert.ok(preview.ok && preview.value.templates.length);
+      assert.ok(preview.value.templates.every(item => item.document.format === (mode === 'eggy' ? 'eggy-ui' : 'roblox-ui')));
     }
     await button('下一步').click();
     await button('文件').waitFor();

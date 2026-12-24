@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { resolve, join } from 'node:path';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { LuaFactory } from 'wasmoon';
 import { readDocument, writeDocument } from '../electron/documents';
 import { RuntimeManager } from '../electron/runtime/manager';
 import { adaptedDocument, adaptFields, updateMargins } from '../src/editor/eggyAdapt';
@@ -11,6 +12,187 @@ import { projectStrategy } from '../src/editor/roblox';
 import type { RuntimeFrame } from '../src/shared/runtime';
 
 const se = projectStrategy('eggy');
+test('蛋仔指南按业务状态控制领取，未收到回执时仍可操作', async t => {
+  const runtime = new RuntimeManager(resolve('native-bin'), () => {});
+  t.after(() => runtime.abort());
+  const guide = await readFile('../ProjectTypes/Eggy/Docs/script-contract-example.md', 'utf8');
+  const scripts = [...guide.matchAll(/```lua\r?\n([\s\S]*?)```/g)].map(match => match[1]);
+  assert.equal(scripts.length, 4);
+  const doc = se.createDocument('在线奖励');
+  const panel = se.createNode('EUILayout');
+  panel.name = 'Panel';
+  doc.root.children.push(panel);
+  for (const [name, type] of [['ClaimBtn', 'EUIButton'], ['TitleTxt', 'EUITextLabel'], ['StatusTxt', 'EUITextLabel']]) {
+    panel.children.push({ ...se.createNode(type), name });
+  }
+  doc.scripts = { source: scripts[0], integration: scripts[1] };
+  let { session, frame } = await runtime.start('eggy', doc, async () => []);
+  const child = (state: RuntimeFrame, name: string) => state.document.root.children[0].children.find(n => n.name === name)!;
+  const click = async (name: string) => {
+    const node = child(frame, name).id;
+    const send = (event: 'InputBegan' | 'InputEnded') =>
+      runtime.command(session, { type: 'mouse', event, node, x: 960, y: 720, dx: 0, dy: 0, button: 0 });
+    await send('InputBegan');
+    return await send('InputEnded') as RuntimeFrame;
+  };
+  assert.equal(child(frame, 'StatusTxt').properties.Text, '可领取');
+  const claimed = await click('ClaimBtn');
+  assert.deepEqual(claimed.logs.map(log => log.message), ['Claim online_5']);
+  assert.equal(child(claimed, 'StatusTxt').properties.Text, '已领取');
+  assert.equal(child(claimed, 'ClaimBtn').properties.Disabled, true);
+  assert.deepEqual((await click('ClaimBtn')).logs, []);
+  await runtime.stop(session);
+
+  doc.scripts.integration = scripts[1]
+    .replace(/CRewardPreview:Ctor\(root\)\r?\nCRewardPreview:OnReady\(\)/, `
+    CRewardPreview:Dtor()
+    CRewardPreview:Ctor(root)
+    CRewardPreview:OnReady()
+    CRewardPreview:Dtor()
+    CRewardPreview:Dtor()
+    assert(not CRewardPreview.Panel.Visible)
+    CRewardPreview:OnReady()
+  `.trim())
+    .replace('return CRewardPreview', `
+    CRewardPreview.State = { status = "Locked" }
+    CRewardPreview:RefreshUI()
+    assert(CRewardPreview.ClaimBtn.Disabled and CRewardPreview.StatusTxt.Text == "未达成")
+    CRewardPreview:Hide()
+    assert(not CRewardPreview.Panel.Visible)
+    CRewardPreview.State = { status = "Claimable", error = "请重试" }
+    CRewardPreview:Show()
+    assert(CRewardPreview.Panel.Visible)
+    function CRewardPreview:OnUIAction(action, payload)
+        print(action, payload.entryId)
+    end
+  `);
+  ({ session, frame } = await runtime.start('eggy', doc, async () => []));
+  assert.equal(child(frame, 'StatusTxt').properties.Text, '请重试');
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual((await click('ClaimBtn')).logs.map(log => log.message), ['Claim online_5']);
+  }
+  await runtime.stop(session);
+});
+
+test('蛋仔 SE 接入支持销毁、初始化失败回滚和重新挂载', async t => {
+  const guide = await readFile('../ProjectTypes/Eggy/Docs/script-contract-example.md', 'utf8');
+  const [source, , client] = [...guide.matchAll(/```lua\r?\n([\s\S]*?)```/g)].map(match => match[1]);
+  const lua = await new LuaFactory().createEngine();
+  t.after(() => lua.global.close());
+  await lua.doString(`
+    local view = (function()
+        ${source}
+    end)()
+    local function require(name)
+        assert(name == "client.RewardView")
+        return view
+    end
+    local RewardUI = (function()
+        ${client}
+    end)()
+    local click
+    local clickConnections = 0
+    local button = { OnClicked = {} }
+    function button.OnClicked:Connect(callback)
+        click = callback
+        clickConnections = clickConnections + 1
+        return { Disconnect = function() clickConnections = clickConnections - 1 end }
+    end
+    local status = {}
+    local panel = { TitleTxt = {}, StatusTxt = status, ClaimBtn = button }
+    local root = { Panel = panel }
+    function root:FindFirstChild(name) return self[name] end
+    panel.FindFirstChild = root.FindFirstChild
+    local rewardClient = { connections = 0, requests = 0, state = { status = "Claimable" } }
+    function rewardClient:GetConfig(entryId)
+        assert(entryId == "online_5")
+        return { entryId = entryId, title = "在线 5 分钟奖励" }
+    end
+    function rewardClient:GetState(entryId)
+        assert(entryId == "online_5")
+        return self.state
+    end
+    function rewardClient:Subscribe(entryId, callback)
+        assert(entryId == "online_5")
+        self.connections = self.connections + 1
+        self.notify = callback
+        return { Disconnect = function() self.connections = self.connections - 1 end }
+    end
+    function rewardClient:RequestClaim(entryId)
+        assert(entryId == "online_5")
+        self.requests = self.requests + 1
+    end
+
+    RewardUI.Destroy()
+    panel.Visible = true
+    panel.ClaimBtn = nil
+    local ok, reason = pcall(RewardUI.Init, root, rewardClient, "online_5")
+    assert(not ok and string.find(reason, "缺少 Panel.ClaimBtn", 1, true))
+    assert(panel.Visible == false, "缺少子节点时应隐藏已找到的面板")
+    assert(rewardClient.connections == 0 and clickConnections == 0)
+    panel.ClaimBtn = button
+
+    rewardClient.state = { status = "Invalid" }
+    ok, reason = pcall(RewardUI.Init, root, rewardClient, "online_5")
+    assert(not ok and string.find(reason, "未知奖励状态"))
+    assert(rewardClient.connections == 0 and clickConnections == 0 and not panel.Visible)
+
+    rewardClient.state = { status = "Claimable" }
+    RewardUI.Init(root, rewardClient, "online_5")
+    local previousNotify = rewardClient.notify
+    local previousClick = click
+    rewardClient.notify({ status = "Claimed" })
+    click()
+    assert(rewardClient.requests == 0)
+    assert(status.Text == "已领取")
+    RewardUI.Destroy()
+    RewardUI.Destroy()
+    assert(rewardClient.connections == 0 and clickConnections == 0 and not panel.Visible)
+    RewardUI.Init(root, rewardClient, "online_5")
+    previousNotify({ status = "Locked" })
+    previousClick()
+    click()
+    assert(rewardClient.requests == 1)
+    assert(rewardClient.connections == 1 and clickConnections == 1)
+    assert(panel.Visible and status.Text == "可领取")
+    RewardUI.Destroy()
+  `);
+});
+
+test('棋格模板的窗口、独立关闭、操作按钮和数据刷新遵循展示契约', async t => {
+  const runtime = new RuntimeManager(resolve('native-bin'), () => {});
+  t.after(() => runtime.abort());
+  for (const name of ['小型窗口', '中型窗口', '大型窗口', '关闭按钮', '操作按钮', '标题栏', '进度条']) {
+    const doc = await readDocument('../ProjectTypes/Eggy/TemplateStyles/多彩棋格风格/template-references/' + name + '.json');
+    const probe = name === '标题栏' ? 'view:Render({title = "新标题"})'
+      : name === '进度条' ? `
+        view:Render({current = 5, target = 0})
+        assert(view.Fill.Percent == 0 and view.Value.Text == "-- / --")
+        view:Render({current = 12, target = 10})
+        assert(view.Fill.Percent == 100 and view.Value.Text == "12 / 10")
+        view:Render({current = 3, target = 4})
+      ` : 'view:Dtor()\nview:OnReady()';
+    doc.scripts.integration = doc.scripts.integration.replace('return view', probe);
+    const { session, frame } = await runtime.start('eggy', doc, async () => []);
+    const group = frame.document.root.children[0];
+    if (name === '标题栏') {
+      const title = group.children.find(n => n.name === 'TitleSurface')!.children.find(n => n.name === 'TitleText')!;
+      assert.equal(title.properties.Text, '新标题');
+    } else if (name === '进度条') {
+      assert.equal(group.children.find(n => n.name === 'Fill')!.properties.Percent, 75);
+    } else {
+      const buttons = group.children.filter(n => n.className === 'EUIButton');
+      assert.equal(buttons.length, name === '操作按钮' ? 6 : 1);
+      for (const button of buttons) {
+        const clicked = await runtime.command(session, { type: 'event', node: button.id }) as RuntimeFrame;
+        assert.deepEqual(clicked.logs.map(log => log.message), ['模板预览: ' + button.name.replace(/Btn$/, '')]);
+        assert.equal(clicked.document.root.children[0].properties.Visible, !name.endsWith('窗口'));
+      }
+    }
+    await runtime.stop(session);
+  }
+});
+
 test('SE node schema, independent vectors, layout and file round trip', async t => {
   const doc = se.createDocument('Panel');
   for (const type of Object.keys(se.nodes).slice(1)) doc.root.children.push(se.createNode(type));
