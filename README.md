@@ -16,7 +16,7 @@ Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路�
 
 ## 使用
 
-1. 点击“创建工程”，选择 Roblox、Mini 或蛋仔派对工程类型和父文件夹。蛋仔派对支持 [SE 节点编辑与 Lua 预览](Docs/design/eggy-ui.md)，新建界面默认 1920 × 1080，在属性栏设置自适应布局后可从画布顶部切换预览分辨率。Roblox 和蛋仔派对工程可选择各自的模板风格。程序创建固定的 `UIEditorWorkspace/project.json`，不要求输入名称；Roblox 复制完整指南、技能和参考资料，蛋仔复制 SE 提示词和项目文档并调用本机已安装的蛋仔 Skills；选定风格再从 `TemplateStyles/Roblox/` 或 `TemplateStyles/Eggy/` 复制模板到 `styles/templates/`，视觉规范、资源和专项 skills 进入 `styles/`。默认也可选择空白工程；Roblox 有历史时保留仅克隆模板的兼容入口，与风格选择互斥。
+1. 点击“创建工程”，选择 Roblox、Mini 或蛋仔派对工程类型和父文件夹。蛋仔派对支持 [SE 节点编辑与 Lua 预览](Docs/design/eggy-ui.md)，新建界面默认 1920 × 1080，在属性栏设置自适应布局后可从画布顶部切换预览分辨率。Roblox 和蛋仔派对工程可选择各自的模板风格。程序创建固定的 `UIEditorWorkspace/project.json`，不要求输入名称；Roblox 复制完整指南、技能和参考资料，蛋仔复制 SE 提示词和项目文档并调用本机已安装的蛋仔 Skills；选定风格再从 `ProjectTypes/Roblox/TemplateStyles/` 或 `ProjectTypes/Eggy/TemplateStyles/` 复制模板到 `styles/templates/`，视觉规范、资源和专项 skills 进入 `styles/`。默认也可选择空白工程；Roblox 有历史时保留仅克隆模板的兼容入口，与风格选择互斥。
 2. 工程创建后进入工作台，通过“文件 → 新建界面”创建 ScreenGui 或在底部“模板参考”中打开独立副本。鼠标移到左侧节点行，点击右侧“+”展开类型列表，选择类型即添加子节点；右侧编辑名称、父节点和属性，中间为 1280×720 画布。
 3. 点击“打开工程”选择已有的 `UIEditorWorkspace` 文件夹，或点击最近工程卡片。
 4. 同一父目录已有有效工程时，会询问是否打开；已有无效目录时不覆盖内容。
@@ -29,27 +29,26 @@ Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路�
 
 ### 模板风格与项目 AI
 
-Roblox 指南和技能维护于 `Editor/ai-docs/`，蛋仔项目文档维护于 `Editor/workspace-docs/`。视觉风格维护于
-`TemplateStyles/Roblox/<风格名>/` 和 `TemplateStyles/Eggy/<风格名>/`。公共文档随 MCP 发布于 resources/mcp-dist/ai-docs，风格读取 resources 下同名目录。
+平台配置、入口、指南、技能和画风统一维护于 `ProjectTypes/<平台>/`。启动时从各平台 ProjectType.json 发现工程类型。
+打包版和 MCP 共用 `resources/ProjectTypes/`，可直接修改并重启应用。长期修改应保留在仓库，下次打包会替换安装副本。
 风格必需 `Game-DESIGN.md` 及 `template-references/**/*.json`，
 可提供资源和专项 skills，不提供工程入口或重复公共代码规范。
-规则见 [MCP 随包文档](Docs/design/mcp-automation.md#随包指南与文档定位) 和 [风格库说明](TemplateStyles/README.md)。
+规则见 [MCP 随包文档](Docs/design/mcp-automation.md#随包指南与文档定位) 和 [风格库说明](ProjectTypes/README.md)。
 当前 **多彩棋格风格** 包含 7 个鲜明配色独立模板，标题可按主题选色，
 保留 Stud 平铺纹理，不包含 TemplatePage 展示页或全画布展示背景。
 
 修改维护源后重新构建打包并运行新版 App，新建工程即使用新版，无需手动同步。
 旧 `ToolRuntime/TemplateStyles/` 不再读取且不自动清理；其中的定制画风需纳入维护源。
 项目 styles 是独立副本：库修改不更新已有项目风格，项目修改不回写库；
-打开工程时恢复缺失或带旧管理标记的入口，补齐缺失的 AGENTS.LOCAL.md。
-重开不会更新或清理项目内的 Docs、.agents/skills 和 styles。
-自定义入口、LOCAL 和 styles 保留；LOCAL 和 styles 应提交，已有忽略规则不移除。
+打开时按 `.uieditor/sync-manifest.json` 同步平台入口、Docs 和随附技能。自动补回缺失的 `AGENTS.md`，保留本地改动和其他文件的删除状态并提示冲突。
+项目要求写入 AGENTS.LOCAL.md，该文件仅缺失时创建。建议提交 LOCAL 和 styles，已有忽略规则保留。
 移动时带上整个 UIEditorWorkspace 即可。
 缺文档、坏模板、资源链接不闭合、链接目录或权限错误会给出具体反馈；
 复制失败清理本次创建内容，目标已有文件不会被覆盖。
 
 在 Codex 中以项目 `UIEditorWorkspace/` 为 AI 工作目录，
 启用 `ui-editor` MCP 后，可由 AI 调用 `uie.project.open` 打开该项目，无需人工先启动工作区。
-首次使用 MCP 或开始在工作区工作时，先调用 `uie.docs.read({files:["AGENTS.md"]})` 读取入口与技能摘要，
+首次使用 MCP、切换工程或开始在工作区工作时，先调用 `uie.docs.read({files:["AGENTS.md"]})` 读取入口与技能摘要，
 从返回的 `documents` 数组按需取文档。read 仅接受非空 `files` 数组（不接受 `file`），
 可一次读取多个已知路径；按输入顺序保留重复，任一文件无效整次失败。read/search 可并发且不等待慢 App 操作，其他业务仍串行。
 再按任务读取相关 skill/参考；已知路径直接 read，不知道位置时 search。已加载说明可复用。
@@ -119,11 +118,10 @@ npm run dev
 ## 目录
 
 - `Editor/`：开发工程，包含 package.json、锁定依赖和构建配置。
-- `Editor/ai-docs/`：MCP 随包指南、自动发现的技能和只读参考文档，新建 Roblox 工程会安装一份。
 - `Editor/src/`：React Hub、静态 UI 工作台、策略与共享接口类型。
 - `Editor/electron/`：文件管理、原生目录选择、受限 IPC 和应用生命周期。
 - `Editor/scripts/`、`Editor/tests/`：开发、打包脚本及自动化验证。
-- `TemplateStyles/`：风格制作包的唯一维护源；打包版直接读取分发资源，新建项目复制，之后不自动更新项目 styles。
+- `ProjectTypes/`：工程类型、平台资料和画风的维护源；打包版直接读取分发资源，新建项目复制，之后不自动更新项目 styles。
 - `SharedAssets/image-assets/catalog.json`：可提交的永久图片及 Roblox ID；上传后提交清单，其他电脑拉取即可复用，不需要重新上传。
 - `ToolRuntime/`：打包应用和运行数据，详见[运行目录说明](ToolRuntime/README.md)。
 - `Docs/`：[设计文档](Docs/design/README.md)，记录当前行为、数据格式与职责边界。

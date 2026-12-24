@@ -1,7 +1,7 @@
 # UIEditor · Roblox UI 制作指南
 
 本工具负责可继续编辑的 Roblox UI、Luau 展示与模拟预览，以及向 Roblox 导出。
-新建 Roblox 工程内的 Docs/Roblox.md 是本指南的创建时副本，配套技能和参考资料在工程根目录的 .agents/skills/。
+Roblox 工程在打开时同步 Docs/Roblox.md 并保留本地修改，配套技能和参考资料在工程根目录的 .agents/skills/。
 按工作区 AGENTS.md 选择本地技能，保留项目定制。下文的 skills/ 路径均相对于 MCP 文档包。
 平时不主动加载全部说明。本会话首次使用 UIEditor MCP 时，
 显式调用 `uie.docs.read({files:["AGENTS.md"]})`，获取本指南和服务自动发现的 skills 摘要，

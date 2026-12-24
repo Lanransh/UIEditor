@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { toolNames, type AutomationRequest } from '../src/shared/automation';
 import { validateTool } from '../src/shared/automation-tools';
 
-export async function startBridge(discoveryPath: string, dispatch: (request: AutomationRequest) => Promise<unknown>) {
+export async function startBridge(discoveryPath: string, dispatch: (request: AutomationRequest) => Promise<unknown>, activeMode: () => string | null = () => null) {
   const token = randomUUID(); let queue: Promise<unknown> = Promise.resolve();
   const server = createServer(async (request, response) => {
     response.setHeader('content-type', 'application/json');
@@ -13,6 +13,11 @@ export async function startBridge(discoveryPath: string, dispatch: (request: Aut
     try {
       let body = ''; for await (const chunk of request) { body += chunk; if (Buffer.byteLength(body) > 8 * 1024 * 1024) throw new Error('请求过大。'); }
       const input = JSON.parse(body);
+      // Read-only metadata must not queue behind a long-running editor operation.
+      if (input.name === 'docs-mode') {
+        response.end(JSON.stringify({ ok: true, value: activeMode() }));
+        return;
+      }
       if (!toolNames.includes(input.name) || !input.arguments || typeof input.arguments !== 'object' || Array.isArray(input.arguments)) throw new Error('无效的 MCP 请求。');
       validateTool(input.name, input.arguments);
       const operation = queue.then(() => dispatch(input)); queue = operation.catch(() => {});

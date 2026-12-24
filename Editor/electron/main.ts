@@ -28,6 +28,7 @@ import { createCodexMcpSettingsStore } from './codex-mcp-settings.cjs';
 import { createCursorMcpSettingsStore } from './cursor-mcp-settings.cjs';
 import { ImageAssetStore, permanentImageRoot } from './image-assets';
 import { watchAssetDirectory } from './asset-watcher';
+import { discoverProjectTypes, projectTypesRoot } from './project-types';
 import { syncAgentWorkspace } from './agent-workspace';
 import { ensureWorkspaceLauncher } from './workspace-launcher';
 import { listTemplateStyles, previewTemplateStyle, styleDirectory, templateStylesDirectory } from './template-styles';
@@ -87,6 +88,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', (event) => event.preventDefault());
     const recent = new RecentProjects(runtime);
+    const typesRoot = projectTypesRoot(app.isPackaged, app.getAppPath(), process.execPath);
+    const types = discoverProjectTypes(typesRoot);
     const stylesRoot = (mode: 'eggy' | 'roblox') => templateStylesDirectory(app.isPackaged, app.getAppPath(), process.execPath, mode);
     function styleMode(value: unknown) {
       if (value === undefined || value === 'roblox') return 'roblox';
@@ -281,7 +284,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         return { ...batch, diagnostics: { ...batch.diagnostics, console: consoleLogs, consoleCursor } };
       }
       return request.name === 'uie.debug.get_diagnostics' ? { ...(value as object), console: consoleLogs.filter(log => log.cursor > cursor), consoleCursor, consoleTruncated: cursor < (consoleLogs[0]?.cursor ?? consoleCursor + 1) - 1 } : value;
-    });
+    }, () => automationReady ? activeProject?.manifest.mode ?? null : null);
     window.on('closed', () => { cancelAutomation(); bridge.close(); });
     window.webContents.on('render-process-gone', cancelAutomation);
     ipcMain.handle('automation:invoke', async (event, input) => {
@@ -404,7 +407,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     }
     let busy = false;
     function handle<T>(channel: string, action: (argument: unknown) => Promise<T>) {
-      const assetRead = ['images:list', 'images:folders', 'document:list-assets', 'document:preview-asset', 'project:list-styles', 'project:preview-style'].includes(channel);
+      const assetRead = ['project:list-types', 'images:list', 'images:folders', 'document:list-assets', 'document:preview-asset', 'project:list-styles', 'project:preview-style'].includes(channel);
       ipcMain.handle(channel, async (event, argument): Promise<Result<T>> => {
         if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== source) return { ok: false, error: '无效的操作来源。' };
         if (!assetRead && busy) return { ok: false, error: '正在处理工程，请稍后重试。' };
@@ -415,7 +418,10 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       });
     }
     async function remember(project: Project, interactive = true, requestId?: string): Promise<Project> {
-      await syncAgentWorkspace(project.path, project.manifest.mode);
+      const warnings = await syncAgentWorkspace(project.path, project.manifest.mode, typesRoot);
+      if (warnings.length) {
+        void dialog.showMessageBox(window, { type: 'warning', title: '平台资料同步', message: '部分平台资料未应用，已保留本地文件。', detail: warnings.join('\n') });
+      }
       await ensureWorkspaceLauncher(project.path, process.execPath, app.isPackaged ? undefined : app.getAppPath());
       if (!interactive) await recent.record(project.path);
       if (requestId && !pending.has(requestId)) throw intervention('工程切换请求已超时或失效');
@@ -442,6 +448,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       const result = await dialog.showOpenDialog(window, { title, properties: ['openDirectory'] });
       return result.canceled ? undefined : result.filePaths[0];
     }
+    handle('project:list-types', async () => types);
     handle('project:list-styles', async input => {
       const mode = styleMode(input);
       return listTemplateStyles(stylesRoot(mode), mode);
@@ -469,7 +476,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       }
       const parent = await pick('选择父文件夹 — 将自动创建 UIEditorWorkspace');
       if (!parent) return null;
-      const result = await createProject(parent, source, style, mode, app.isPackaged ? join(process.resourcesPath, 'mcp-dist') : app.getAppPath());
+      const result = await createProject(parent, source, style, mode, typesRoot);
       if (result.kind === 'existing') {
         const answer = await dialog.showMessageBox(window, { type: 'question', title: '工程已存在', message: '此位置已有有效工程，是否打开？', detail: result.project.path, buttons: ['打开工程', '取消'], defaultId: 0, cancelId: 1 });
         if (answer.response !== 0) return null;

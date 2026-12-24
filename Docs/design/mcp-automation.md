@@ -8,11 +8,13 @@
 
 ## 随包指南与文档定位
 
-Roblox 指南与技能的维护源为 `Editor/ai-docs/`，新建 Roblox 工程也会安装独立副本。
-构建时复制到 `mcp-dist/ai-docs/`，与 stdio 服务一起打包；从其他 cwd、App 未运行或未打开工程时均可读取。
-服务启动时扫描固定文档根目录，拒绝根目录链接，跳过文件/目录链接及非 Markdown 文件；
-所有读取和搜索仅使用这次启动建立的 Markdown 白名单、正文快照。
-修改源文档后需重新构建并重启 MCP 才可见；一次运行中不热更新或执行包内脚本。
+每次读取或搜索通过本机桥接独立查询活动平台，按 mode 从 ProjectTypes 建立本次 Markdown 快照。
+切换工程或重连后重新读取，不跨请求缓存。编辑器未运行或停在 Hub 时保留独立 Roblox 查询。
+平台缺少资料时明确报错，禁止跨平台查找。拒绝根目录链接，跳过子链接和非 Markdown 文件，不执行包内脚本。
+
+AGENTS.md 返回平台入口，并附上对应的 Docs/Roblox.md 或 Docs/Eggy.md。两份指南也可在各自平台按原路径读取。
+Roblox 的 Skills/ 以兼容路径 skills/ 发布。蛋仔入口指向本机 SE 技能，Mini 保留原 MCP 入口，两者均不发布 Roblox 技能。
+切换工程后应重新读取入口。工程样式和本地补充要求不属于公共文档包。
 
 `uie.docs.read({files:["AGENTS.md"]})` 显式读取入口；只接受必填非空字符串数组 files，
 不接受旧 file 参数。单文件和多文件统一返回 `{documents:[{file,content,skills?}]}`。
@@ -49,7 +51,7 @@ stdio 仅让 docs.read/search 绕过原串行队列：读取可越过未完成�
 
 服务 instructions、docs 工具说明、业务工具短提示及Roblox 工作区入口共同引导按需加载：
 本会话首次使用 UIEditor MCP 时显式读取入口，再读任务所需技能。
-当前上下文已有必要说明时复用；工具更新后重读入口与任务依赖。
+同平台已有必要说明时复用，切换工程或工具更新后重读入口与任务依赖。
 已知路径直接 read，不知道位置才 search。文档读取不切换工程、改变授权或执行任务。
 项目 LOCAL、风格和项目自有资料仍使用受授权的文件读取。
 
@@ -161,7 +163,7 @@ project/templates 或全局 permanent 库 UI；不接受跨工程删除。模板
 
 Hub 右上角“设置”提供 Codex 与 Cursor MCP 配置，不提供 AI 工作区打开按钮。配置管理 CODEX_HOME/config.toml（未设置时为用户 .codex/config.toml）中的 ui-editor command/args/enabled，保留其他配置并验证 TOML。启动路径包含显式发现文件地址，不依赖 Codex 工作目录；写入前检查配置是否变化，再原子替换。Cursor 提供独立启用/禁用开关及启动路径修复，固定读写用户主目录 `~/.cursor/mcp.json`，不写工程目录。启用时添加或更新 `mcpServers.ui-editor` 的 Node 启动命令与绝对路径参数，禁用时移除该服务；保留其他服务及顶层字段。JSON 或配置结构无效时拒绝写入；同样检查外部修改并原子替换。Cursor 开关表示全局文件中是否注册该服务，不读取客户端内部的连接或工具开关状态。
 
-开发构建输出 Editor/mcp-dist/server.mjs 和 ai-docs；打包复制到 resources/mcp-dist，ASAR 外由 Node 启动，原生宿主位于 resources/native-bin。Hub 检查服务文件与 Node。蛋仔项目资料随 mcp-dist/workspace-docs 分发，独立于 MCP 的 Roblox 文档查询。新工程复制对应平台资料和可选风格，重开保留已有副本。流程见 [模板风格与项目 AI 工作区](template-styles.md)。
+开发构建输出 Editor/mcp-dist/server.mjs，打包到 resources/mcp-dist，由 Node 在 ASAR 外启动。主进程与 MCP 共用仓库 ProjectTypes 或打包版 resources/ProjectTypes。原生宿主位于 resources/native-bin。Hub 检查服务文件与 Node。资料分发与同步流程见 [模板风格与项目 AI 工作区](template-styles.md)。
 
 ## 验证
 

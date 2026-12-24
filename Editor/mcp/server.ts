@@ -1,19 +1,32 @@
 import { createInterface } from 'node:readline';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { basename, dirname, join } from 'node:path';
+import { developmentTypes, platformDirectory } from '../electron/project-types';
+import { pathToFileURL } from 'node:url';
 import { definitions, validateTool } from '../src/shared/automation-tools';
-import { openEditor, requestEditor } from './editor-launch';
+import { EditorUnavailable, openEditor, requestEditor } from './editor-launch';
 import { loadDocumentation } from './documentation';
 import { documentationInstructions } from '../src/shared/documentation';
 
 export { definitions } from '../src/shared/automation-tools';
-let documentation: ReturnType<typeof loadDocumentation> | undefined;
-function docs() { return documentation ??= loadDocumentation(fileURLToPath(new URL('./ai-docs/', import.meta.url))); }
+async function docs(discoveryPath: string) {
+  let mode: unknown;
+  try { mode = await requestEditor('docs-mode', {}, discoveryPath); }
+  catch (error) {
+    if (!(error instanceof EditorUnavailable)) throw error;
+    mode = null;
+  }
+  if (mode !== null && mode !== 'roblox' && mode !== 'eggy' && mode !== 'mini') throw new Error('无法确定活动工程平台。');
+  const parent = dirname(import.meta.dirname);
+  const root = basename(parent) === 'resources' ? join(parent, 'ProjectTypes') : developmentTypes;
+  // Re-read the small package so a switch or reconnect cannot reuse a stale snapshot.
+  return loadDocumentation(platformDirectory(root, mode ?? 'roblox'), undefined, mode ?? 'roblox');
+}
 export async function callTool(name: string, args: Record<string, unknown>, discoveryPath: string): Promise<{
   content: Array<{ type: string; text?: string; mimeType?: string; data?: string }>;
   structuredContent?: unknown;
 }> {
   validateTool(name, args);
-  const result = { value: name === 'uie.docs.read' ? (await docs()).read(args) : name === 'uie.docs.search' ? await (await docs()).search(args)
+  const result = { value: name === 'uie.docs.read' ? (await docs(discoveryPath)).read(args) : name === 'uie.docs.search' ? await (await docs(discoveryPath)).search(args)
     : name === 'uie.project.open' ? await openEditor(args, discoveryPath) : await requestEditor(name, args, discoveryPath) };
   if (result.value?.png) return { content: [{ type: 'image', mimeType: 'image/png', data: result.value.png }, { type: 'text', text: JSON.stringify(result.value.metadata) }] };
   if (name === 'uie.assets.get' && result.value?.asset?.previewImage) {
@@ -29,7 +42,6 @@ export async function callTool(name: string, args: Record<string, unknown>, disc
   };
 }
 export async function serve(discoveryPath: string) {
-  void docs().catch(() => {}); // Freeze one startup snapshot; discovery still works if the package is broken.
   const lines = createInterface({ input: process.stdin }); let queue = Promise.resolve();
   const pending = new Set<Promise<void>>();
   async function handle(line: string, request: any) {

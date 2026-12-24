@@ -28,8 +28,8 @@ export class Documentation {
   read(args: unknown) {
     validateDocumentationArgs('uie.docs.read', args);
     const documents = (args.files as string[]).map(file => {
-      const content = this.documents.get(file);
-      if (content === undefined) throw new Error('DOCS_NOT_FOUND: 未登记此 Markdown 文档。');
+      const content = this.documents.get(file.replace(/^Skills\//, 'skills/'));
+      if (content === undefined) throw new Error('DOCS_NOT_FOUND: 当前平台未登记此 Markdown 文档：' + file);
       return { file, content, ...(file === 'AGENTS.md' ? { skills: this.skills.map(skill => ({ ...skill })) } : {}) };
     });
     return { documents };
@@ -49,7 +49,7 @@ export class Documentation {
         else if (!characterClass && pattern.slice(i, i + 2) === '(?' && pattern[i + 2] !== ':') throw new Error('DOCS_INVALID_REGEX: 仅支持普通或非捕获分组，不支持环视、命名组或内联标志。');
       }
     }
-    const path = args.path === undefined ? undefined : documentationPath(args.path, true);
+    const path = args.path === undefined ? undefined : documentationPath(args.path, true).replace(/^Skills(?=\/|$)/, 'skills');
     const documents = [...this.documents].filter(([file]) => path === undefined || file === path || file.startsWith(path + '/'));
     if (path !== undefined && !documents.length) throw new Error('DOCS_NOT_FOUND: 未登记此 Markdown 文件或目录。');
     // Each search has its own worker: VM's synchronous timeout must not block stdio/read.
@@ -79,8 +79,12 @@ export class Documentation {
   }
 }
 
-export async function loadDocumentation(directory: string, diagnostic: (message: string) => void = message => console.error(message)): Promise<Documentation> {
+export async function loadDocumentation(directory: string, diagnostic: (message: string) => void = message => console.error(message), platform?: 'roblox' | 'eggy' | 'mini'): Promise<Documentation> {
   const root = resolve(directory), documents = new Map<string, string>();
+  const allowed = new Set(['AGENTS.md']);
+  if (!platform) allowed.add('skills');
+  if (platform === 'roblox') allowed.add('Skills');
+  if (platform === 'roblox' || platform === 'eggy') allowed.add('Docs');
   try {
     if ((await lstat(root)).isSymbolicLink() || await realpath(root) !== root) throw new Error();
     async function collect(local: string) {
@@ -88,14 +92,20 @@ export async function loadDocumentation(directory: string, diagnostic: (message:
       if (info.isSymbolicLink() || await realpath(path) !== path) { diagnostic(`DOCS_PACKAGE: 跳过链接 ${local}`); return; }
       if (info.isDirectory()) {
         for (const name of (await readdir(path)).sort()) {
-          if (!local && name !== 'AGENTS.md' && name !== 'skills') continue;
+          if (!local && !allowed.has(name)) continue;
           await collect(local ? local + '/' + name : name);
         }
-      } else if (info.isFile() && local.endsWith('.md')) documents.set(local, await readFile(path, 'utf8'));
+      } else if (info.isFile() && local.endsWith('.md')) documents.set(local.replace(/^Skills\//, 'skills/'), await readFile(path, 'utf8'));
     }
     await collect('');
   } catch { throw new Error('DOCS_PACKAGE_UNAVAILABLE: 无法读取随包文档。'); }
   if (!documents.get('AGENTS.md')?.trim()) throw new Error('DOCS_PACKAGE_UNAVAILABLE: 缺少非空 AGENTS.md。');
+  if (platform && platform !== 'mini') {
+    const file = platform === 'roblox' ? 'Docs/Roblox.md' : 'Docs/Eggy.md';
+    const guide = documents.get(file);
+    if (!guide?.trim()) throw new Error('DOCS_PACKAGE_UNAVAILABLE: 当前平台缺少 ' + file);
+    documents.set('AGENTS.md', documents.get('AGENTS.md') + '\n\n' + guide);
+  }
   const skills: Skill[] = [], invalid = new Set<string>();
   const skillRoot = 'skills/';
   const directories = new Set([...documents.keys()].filter(file => file.startsWith(skillRoot)).map(file => file.split('/')[1]));

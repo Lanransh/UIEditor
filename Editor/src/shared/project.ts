@@ -47,7 +47,10 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
 export interface ProjectAssetsChanged { path: string; kind: 'documents' | 'images'; error?: string }
 
+export interface ProjectTypeOption { folder: string; id: string; name: string; problem?: string }
+
 export interface ProjectAPI {
+  listTypes(): Promise<Result<ProjectTypeOption[]>>;
   onAssetsChanged(callback: (event: ProjectAssetsChanged) => void): () => void;
   openStartup(): Promise<Result<Project | null>>;
   onActivated(callback: (project: Project) => void): () => void;

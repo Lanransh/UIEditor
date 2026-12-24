@@ -153,8 +153,12 @@ test('invalid skills and linked documents/junctions cannot enter either read or 
 });
 
 test('real package discovers skills and all Markdown links resolve inside the same whitelist', async () => {
-  const docs = await loadDocumentation(resolve('ai-docs'));
+  const docs = await loadDocumentation(resolve('../ProjectTypes/Roblox'), undefined, 'roblox');
   assert.equal(docs.read({ files: ['AGENTS.md'] }).documents[0].skills?.length, 3);
+  const path = 'roblox-ui-authoring/SKILL.md';
+  const [original, alias] = docs.read({ files: ['Skills/' + path, 'skills/' + path] }).documents;
+  assert.equal(original.content, alias.content);
+  assert.deepEqual(await docs.search({ path: 'Skills', pattern: 'roblox-ui-authoring' }), await docs.search({ path: 'skills', pattern: 'roblox-ui-authoring' }));
   const result = (await docs.search({ pattern: '.', mode: 'regex', maxResults: 20 }));
   assert.equal(result.truncated, false);
   for (const file of result.files) {
@@ -170,6 +174,7 @@ test('built stdio bundle works offline, from another cwd and a relocated resourc
   const { root } = await fixture(t);
   const packaged = join(root, 'resources', 'mcp-dist');
   await cp(resolve('mcp-dist'), packaged, { recursive: true });
+  await cp(resolve('../ProjectTypes'), join(root, 'resources/ProjectTypes'), { recursive: true });
   const child = spawn(process.execPath, [join(packaged, 'server.mjs'), '--discovery', join(root, 'not-running.json')], { cwd: root, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
 
   let stderr = '';
@@ -231,6 +236,7 @@ test('real stdio overlaps docs only, survives errors and drains accepted request
       let body = '';
       for await (const chunk of request) body += chunk;
       key = JSON.parse(body).name;
+      if (key === 'docs-mode') { response.end(JSON.stringify({ ok: true, value: null })); return; }
       businessOrder.push(key);
       if (++activeBusiness > 1) overlappedBusiness = true;
       response.once('finish', () => --activeBusiness);

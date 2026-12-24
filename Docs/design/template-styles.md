@@ -7,20 +7,15 @@ MCP 随包文档维护平台节点、脚本语言、展示与业务接入合同�
 模板风格选择适用于 Roblox 和蛋仔派对 SE 工程。Mini 工程从空白工作区开始。
 
 所有新工程，包括空白和历史模板克隆工程，都拥有工作区根目录。
-Roblox 将 Editor/ai-docs 的 AGENTS.md 复制为 Docs/Roblox.md，完整 skills 目录安装到 .agents/skills/，保留参考文件的相对路径。
-蛋仔只复制平台入口与 Editor/workspace-docs/Eggy.md 到工程根目录和 Docs/Eggy.md。入口提示直接调用已安装的 SE 界面、编辑器 CLI、客户端 Lua 和试玩技能。Mini 沿用原 MCP 入口。
+Roblox 安装 Docs/Roblox.md 和完整 Skills 目录，工程内技能位于 .agents/skills/，保留参考文件的相对路径。
+蛋仔安装平台入口与 Docs/Eggy.md，直接调用本机已安装的 SE 界面、编辑器 CLI、客户端 Lua 和试玩技能。Mini 沿用原 MCP 入口。
 平台指南决定制作和验证流程，styles/ 只提供外观、组件参考和视觉检查。选择画风不改变平台入口。
 
 ## 维护源与分发路径
 
-- 公共文档维护源为 Editor/ai-docs；风格维护源为 `TemplateStyles/Roblox/<风格名>` 和 `TemplateStyles/Eggy/<风格名>`。
-- MCP 统一读取构建生成的 mcp-dist/ai-docs（打包后位于 resources 下）。
-  创建工程在开发时读取 Editor 下的平台资料，打包后读取 resources/mcp-dist 下的 ai-docs 或 workspace-docs。
-  风格按工程类型读取 TemplateStyles/Roblox 或 TemplateStyles/Eggy（打包后位于 resources 下），不依赖旧外置 AI 工作区或风格库。
-- 两种资源包随应用打包，修改维护源后需重新构建打包才能影响打包版新建工程。
-- MCP 仍提供 uie.docs.read/search 供核对当前版本。
-  重开仅恢复缺失或带旧管理标记的入口，保留自定义入口。
-  旧 Docs/skills 副本不覆盖、不清理、不再更新；项目自有资料继续由项目维护。
+- 开发版和 MCP 共用仓库 `ProjectTypes/<平台>/`，打包版共用 `resources/ProjectTypes/<平台>/`，与 app.asar 分开分发。
+  平台目录含 ProjectType.json、AGENTS.md 及适用的 Docs/、Skills/ 和 TemplateStyles/。名称从配置读取，节点、脚本和导出能力由代码提供。
+- 可直接修改打包副本。重启并打开工程即可同步，无需重新构建。仓库改动不会自动传播到已安装的副本，长期修改应保存在仓库以免重新打包时丢失。
 - 风格只在新建时复制到 styles/，之后归项目维护，打开和重开不读取或更新 styles/。
   AGENTS.LOCAL.md 仅缺失时创建，已有内容保留。工程移动后继续使用相对引用。
 - ToolRuntime/AgentWorkspace 已退役。旧 Stud 资源、来源与视觉示例保存在
@@ -59,7 +54,7 @@ TemplatePage 展示页；没有修改来源工程原件。
 风格包必需非空 Game-DESIGN.md 和至少一份
 有效 `template-references/**/*.json`（兼容 .rbxui.json）。按平台校验 roblox-ui 或 eggy-ui，混用时拒绝整包。风格根 AGENTS.md 不复制到工程。
 风格可选根 Markdown、assets/、references/、examples/ 和 .agents/skills/，保留子目录。
-公共包使用 AGENTS.md、Docs/ 与 .agents/skills/。
+平台源包使用 AGENTS.md、Docs/ 与 Skills/。
 技能 SKILL.md 声明有效 name；专项技能从 Game-DESIGN.md 链接，公共技能由 MCP 自动发现。
 
 只在风格包内部校验重复技能 name；不再将公共文档包与风格文件合并或校验跨包技能身份。
@@ -71,6 +66,7 @@ HTTP 链接仅作补充资料；App 不下载。复制忽略 node_modules、Git�
 ```text
 UIEditorWorkspace/
 ├─ project.json
+├─ .uieditor/sync-manifest.json # 平台标识与受管文件的上次成功哈希
 ├─ interfaces/XXUI/             # XXUI.json、XXUI.view.luau、XXUI.example.luau
 ├─ AGENTS.md                    # 按工程类型生成的平台入口
 ├─ Docs/                        # Roblox.md 或 Eggy.md
@@ -133,10 +129,18 @@ Roblox 有历史时可选兼容的历史模板克隆。单选来源互斥，
 
 工程内容不依赖全局库，项目移动后仍能使用相对引用；
 修改项目不回写风格库，修改库不更新已建工程。
-实际打开前仅刷新缺失或带旧管理标记的入口，并补齐 Run.bat/AGENTS.md 的 Git 忽略规则；
-不复制、删除或覆盖 Docs/skills，不覆盖自定义入口、AGENTS.LOCAL.md 或 styles，已有忽略规则保留。
-只读校验工程及列出最近工程不触发同步。同步失败时不激活工程，显示具体错误，可修复后重试。
-编辑器不包含通用旧工作区迁移逻辑，也不自动修改 Git 索引。
+
+### 打开工程时同步
+
+仅实际打开时同步，最近列表和只读校验不触发写入。编辑器保留现有 Git 忽略规则并补齐 Run.bat 和 AGENTS.md 的规则。
+新建时把平台文件相对路径、SHA-256 和 mode 写入清单。整个 styles/ 不纳入清单，平台同步不访问它，公共风格更新、改名或下架都不影响旧工程。
+
+- 无清单时补齐缺失资料，仅接管匹配当前来源、已知旧版哈希或明确入口管理标记的文件。
+- 有清单时跳过相同内容，更新未改动的文件，补充新增文件。公共包移除文件时只清理仍匹配清单哈希的副本。
+- Git 忽略 AGENTS.md，但检出后可能已有同步清单。打开工程时始终补回缺失的 AGENTS.md，已有的自定义入口仍受保护。
+- 本地修改、其他文件的删除或归属不明时保留现状，列出路径和原因，继续更新其他资料。冲突与失败不推进相应哈希。入口冲突可将项目要求移至 AGENTS.LOCAL.md，恢复平台入口后重开。
+- 同步前检查平台资料、清单和路径。缺少必要资料、读取异常或清单损坏时停止清理并提示。拒绝通过目录联接或文件链接写入。平台资料警告不阻止打开有效工程。
+
 project.json 保持既有版本和字段，不保存源工程本机路径。
 
 ## 项目 AI 工作入口
@@ -163,8 +167,8 @@ UIEditor 模拟状态不能作为真实资格、支付或发奖依据；App 检�
 `tests/template-styles.test.ts` 覆盖发现、损坏、访问受限、平台资料与风格分别安装及风格独立复制、风格内部技能冲突、空白工程工作区、
 独立性、移动、已有目标保护、相对引用、链接拒绝、复制失败回滚、
 开发/打包的单一读取路径、外置旧副本隔离，以及更新后新工程使用新版、
-已有工程风格保留原快照。agent-workspace.test.ts 验证平台入口、旧 Docs/skills 不再同步、LOCAL/styles 保护、
-重复生成不改写、Git 忽略及受管入口链接拒绝（不遍历用户 Docs/skills）。
+已有工程风格保留原快照。agent-workspace.test.ts 和 project-types.test.ts 验证类型发现、首次迁移、增量同步、冲突与链接保护、Git 忽略及画风独立性。
+构建后在 Editor 运行 `node tests/project-types-smoke.mjs`，打包后追加 `--packaged`，验证三平台切换、MCP 隔离与打包资料独立修改。
 `npm run test:styles` 构建后运行相关单元测试、真实风格选择与历史克隆冒烟；
 `npm run test:styles:packaged` 验证已打包应用的同一流程。
 可使用 UI_EDITOR_PACKAGE_OUTPUT/ UI_EDITOR_PACKAGED_EXECUTABLE 隔离打包验证，

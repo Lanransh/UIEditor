@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CreateProjectSource, RecentProjectView, TemplateStyle } from '../shared/project';
+import { useProjectTypes } from './useProjectTypes';
 import { StyleThumbnail } from './StyleLibraryDialog';
 
 export function NewProjectDialog({ recent, onCreate, onCancel }: { recent: RecentProjectView[]; onCreate: (source?: CreateProjectSource) => void; onCancel: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [source, setSource] = useState<CreateProjectSource>();
-  const mode = source?.kind === 'mini' || source?.kind === 'eggy' ? source.kind : 'roblox';
+  const types = useProjectTypes();
+  const [mode, setMode] = useState('');
+  function selectType(kind: string) {
+    setStyles(null); setError('');
+    setMode(kind);
+    setSource(kind === 'mini' || kind === 'eggy' ? { kind } : undefined);
+  }
+  useEffect(() => { selectType(types.find(type => !type.problem)?.id ?? ''); }, [types]);
   const styleId = source?.kind === 'style' || source?.kind === 'eggy' ? source.id : undefined;
   const [styles, setStyles] = useState<TemplateStyle[] | null>(null);
   const [error, setError] = useState('');
@@ -13,7 +21,7 @@ export function NewProjectDialog({ recent, onCreate, onCancel }: { recent: Recen
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
     let active = true;
-    if (mode === 'mini') return;
+    if (mode !== 'roblox' && mode !== 'eggy') return;
     void window.projects.listStyles(mode).then(result => {
       if (!active) return;
       if (result.ok) setStyles(result.value); else setError(result.error);
@@ -21,19 +29,20 @@ export function NewProjectDialog({ recent, onCreate, onCancel }: { recent: Recen
     return () => { active = false; };
   }, [mode]);
   return <dialog ref={dialog} className="new-interface-dialog new-project-dialog" onCancel={onCancel} aria-labelledby="new-project-title">
-    <form onSubmit={event => { event.preventDefault(); onCreate(source); }}>
+    <form onSubmit={event => { event.preventDefault(); if (mode) onCreate(source); }}>
       <h2 id="new-project-title">创建工程</h2>
-      <label>工程类型 <select value={mode} onChange={e => {
-        const kind = e.target.value;
-        setStyles(null); setError('');
-        setSource(kind === 'mini' || kind === 'eggy' ? { kind } : undefined);
-      }}><option value="roblox">Roblox</option><option value="mini">Mini</option><option value="eggy">蛋仔派对</option></select></label>
-      {mode !== 'mini' && <>
+      <label>工程类型 <select value={mode} onChange={e => selectType(e.target.value)}>
+        {!mode && <option value="" disabled>暂无可用工程类型</option>}
+        {types.map(type => <option key={type.folder} value={type.id} disabled={!!type.problem}>
+          {type.name}{type.problem && `（${type.folder} · ${type.problem}）`}
+        </option>)}
+      </select></label>
+      {mode && mode !== 'mini' && <>
       <fieldset className="template-source-options" aria-describedby="template-style-help">
         <legend>选择模板风格</legend>
         {error && <p role="alert">{error}</p>}
         {!styles && !error && <p role="status">正在读取风格库…</p>}
-        {styles?.length === 0 && <p>暂无风格。请在应用目录旁的 TemplateStyles 中添加完整风格文件夹。</p>}
+        {styles?.length === 0 && <p>暂无风格。请在对应平台的 TemplateStyles 中添加完整风格文件夹。</p>}
         <div className="template-source-list">
           <label className={!styleId && source?.kind !== 'recent' ? 'selected' : ''}><input autoFocus type="radio" name="template-source" checked={!styleId && source?.kind !== 'recent'} onChange={() => setSource(mode === 'eggy' ? { kind: 'eggy' } : undefined)} /><span>空白工程（不使用风格）</span></label>
           {styles?.map(style => <label key={style.id} className={`${styleId === style.id ? 'selected' : ''}${style.problem ? ' unavailable' : ''}`}>
@@ -59,7 +68,7 @@ export function NewProjectDialog({ recent, onCreate, onCancel }: { recent: Recen
       <p id="template-clone-help">历史克隆与风格选择互斥，仅从来源工程复制模板参考，不复制来源提示词、项目UI或项目图片。新工程会获得独立的 Roblox AI 工作区。下一步选择新工程的父文件夹。</p>
       </>}
       </>}
-      <div className="new-interface-actions"><button type="button" onClick={onCancel}>取消</button><button type="submit" disabled={mode !== 'mini' && !styles && !error}>下一步</button></div>
+      <div className="new-interface-actions"><button type="button" onClick={onCancel}>取消</button><button type="submit" disabled={!mode || mode !== 'mini' && !styles && !error}>下一步</button></div>
     </form>
   </dialog>;
 }

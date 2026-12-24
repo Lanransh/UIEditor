@@ -1,6 +1,6 @@
 # 风格库
 
-按工程类型维护 `TemplateStyles/Roblox/<风格名>/` 和 `TemplateStyles/Eggy/<风格名>/`。蛋仔采用状态同步（SE）节点。
+按工程类型维护 `ProjectTypes/Roblox/TemplateStyles/<风格名>/` 和 `ProjectTypes/Eggy/TemplateStyles/<风格名>/`。蛋仔采用状态同步（SE）节点。
 风格只提供视觉规范、模板、资源和可选专项技能，不提供工程 AGENTS.md 或复制公共代码规范。
 
 必需 Game-DESIGN.md 和至少一份 template-references/**/*.json。Roblox 使用 roblox-ui（兼容 .rbxui.json），蛋仔使用 eggy-ui。两类模板不能混放。

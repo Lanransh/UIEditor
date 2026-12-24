@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs, { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { join, resolve, sep } from 'node:path';
-import { WORKSPACE_INSTRUCTIONS } from '../electron/agent-workspace';
 import { createProject, describeError, openProject } from '../electron/projects';
 import { listTemplateStyles, previewTemplateStyle, projectStylePath, relocateStyleFile, readTemplateStyle, styleDirectory, templateStylesDirectory } from '../electron/template-styles';
 import { robloxStrategy } from '../src/editor/roblox';
@@ -12,7 +11,7 @@ import { imagePreviewResolver } from '../src/shared/imageAssets';
 
 test('蛋仔内置模板使用中文名称和文案，棋格风格独立提供七个组件', async () => {
   for (const style of ['多彩棋格风格', '晴空派对']) {
-    const pack = await readTemplateStyle(resolve('../TemplateStyles/Eggy', style), 'eggy');
+    const pack = await readTemplateStyle(resolve('../ProjectTypes/Eggy/TemplateStyles', style), 'eggy');
     if (style === '多彩棋格风格') {
       assert.equal(pack.templateCount, 7);
       assert.equal(pack.preview.name, '小型窗口');
@@ -33,13 +32,13 @@ test('蛋仔内置模板使用中文名称和文案，棋格风格独立提供�
 
 test('蛋仔风格独立安装，重开保留可编辑节点和脚本', async t => {
   const root = templateStylesDirectory(false, resolve('.'), process.execPath, 'eggy');
-  assert.equal(root, resolve('../TemplateStyles/Eggy'));
-  assert.equal(templateStylesDirectory(true, '', resolve('app/editor.exe'), 'eggy'), resolve('app/resources/TemplateStyles/Eggy'));
+  assert.equal(root, resolve('../ProjectTypes/Eggy/TemplateStyles'));
+  assert.throws(() => templateStylesDirectory(true, '', resolve('app/editor.exe'), 'eggy'), /平台资料不可用/);
   const style = join(root, '晴空派对');
   const pack = await readTemplateStyle(style, 'eggy');
   assert.equal(pack.preview.name, '在线奖励');
   await assert.rejects(readTemplateStyle(style), /工程类型不匹配/);
-  await assert.rejects(readTemplateStyle(resolve('../TemplateStyles/Roblox/多彩棋格风格'), 'eggy'), /工程类型不匹配/);
+  await assert.rejects(readTemplateStyle(resolve('../ProjectTypes/Roblox/TemplateStyles/多彩棋格风格'), 'eggy'), /工程类型不匹配/);
   await mkdir(resolve('test-results'), { recursive: true });
   const parent = await mkdtemp(resolve('test-results/eggy-style-'));
   t.after(() => rm(parent, { recursive: true, force: true }));
@@ -150,9 +149,9 @@ test('整套独立复制：模板子目录、提示词原始字节、文字规�
   const { root, style, parent, agents, design } = await fixture(t);
   const { files } = await readTemplateStyle(style);
   const { project } = await createProject(parent, undefined, style);
-  assert.deepEqual((await readdir(project.path)).sort(), ['.agents', '.gitignore', 'AGENTS.LOCAL.md', 'AGENTS.md', 'Docs', 'interfaces', 'project.json', 'styles']);
+  assert.deepEqual((await readdir(project.path)).sort(), ['.agents', '.gitignore', '.uieditor', 'AGENTS.LOCAL.md', 'AGENTS.md', 'Docs', 'interfaces', 'project.json', 'styles']);
   for (const file of files) await assertInstalledFile(project.path, style, file);
-  assert.equal(await readFile(join(project.path, 'AGENTS.md'), 'utf8'), WORKSPACE_INSTRUCTIONS);
+  assert.equal(await readFile(join(project.path, 'AGENTS.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.md', 'utf8'));
   assert.equal(await readFile(join(project.path, 'styles', 'Game-DESIGN.md'), 'utf8'), design.replace('../template-references/', 'templates/').replace('.agents/skills/', 'skills/').replaceAll('.rbxui.json', '.json').replace('Small.json', 'Small/Small.json'));
   assert.ok(files.every(file => !file.path.includes('Runtime') && !file.path.includes('node_modules') && !file.path.endsWith('.log') && file.path !== 'unrelated.txt'));
 
@@ -161,7 +160,7 @@ test('整套独立复制：模板子目录、提示词原始字节、文字规�
   const second = (await createProject(secondParent, undefined, style)).project;
   await writeFile(join(project.path, 'AGENTS.md'), '项目定制入口');
   await writeFile(join(style, 'AGENTS.md'), '全局定制入口');
-  assert.equal(await readFile(join(second.path, 'AGENTS.md'), 'utf8'), WORKSPACE_INSTRUCTIONS);
+  assert.equal(await readFile(join(second.path, 'AGENTS.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.md', 'utf8'));
   assert.equal(await readFile(join(project.path, 'AGENTS.md'), 'utf8'), '项目定制入口');
   assert.equal((await openProject(project.path)).manifest.id, project.manifest.id);
   const existing = await createProject(parent, undefined, join(root, 'nonexistent-style'));
@@ -277,7 +276,9 @@ test('访问受限明确反馈，复制中途失败清理已创建的文件和�
 test('打包画风更新后新建工程读取新版，不使用外置旧副本或修改已有工程', async t => {
   const { root, style, agents, design } = await fixture(t);
   const application = join(root, 'ToolRuntime', 'UIEditor-win32-x64');
-  const resources = join(application, 'resources', 'TemplateStyles', 'Roblox');
+  const resources = join(application, 'resources', 'ProjectTypes', 'Roblox', 'TemplateStyles');
+  await mkdir(resources, { recursive: true });
+  await writeFile(join(resources, '../ProjectType.json'), '{"id":"roblox","name":"Roblox"}');
   const external = join(root, 'ToolRuntime', 'TemplateStyles');
   await fs.cp(style, join(resources, '定制 风格'), { recursive: true });
   await fs.cp(style, join(external, '定制 风格'), { recursive: true });
@@ -297,11 +298,11 @@ test('打包画风更新后新建工程读取新版，不使用外置旧副本�
   const nextParent = join(root, 'next');
   await mkdir(nextParent);
   const next = (await createProject(nextParent, undefined, styleDirectory(active, '定制 风格'))).project;
-  assert.equal(await readFile(join(next.path, 'AGENTS.md'), 'utf8'), WORKSPACE_INSTRUCTIONS);
+  assert.equal(await readFile(join(next.path, 'AGENTS.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.md', 'utf8'));
   assert.equal(await readFile(join(next.path, 'styles', 'Game-DESIGN.md'), 'utf8'), updatedDesign);
   assert.deepEqual(await readFile(join(next.path, projectStylePath(templatePath))), await readFile(join(resources, '定制 风格', templatePath)));
   await openProject(first.path);
-  assert.equal(await readFile(join(first.path, 'AGENTS.md'), 'utf8'), WORKSPACE_INSTRUCTIONS);
+  assert.equal(await readFile(join(first.path, 'AGENTS.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.md', 'utf8'));
   assert.equal(await readFile(join(first.path, 'styles', 'Game-DESIGN.md'), 'utf8'), design.replace('../template-references/', 'templates/').replace('.agents/skills/', 'skills/').replaceAll('.rbxui.json', '.json').replace('Small.json', 'Small/Small.json'));
   assert.deepEqual(await readFile(join(first.path, projectStylePath(templatePath))), originalTemplate);
   assert.equal(await readFile(join(external, '定制 风格', 'Game-DESIGN.md'), 'utf8'), design);
@@ -309,10 +310,14 @@ test('打包画风更新后新建工程读取新版，不使用外置旧副本�
 
 test('开发直接读取仓库画风，打包直接读取应用资源，不回退到外置目录', async t => {
   const { root, style } = await fixture(t);
-  assert.equal(templateStylesDirectory(false, join(root, 'Editor'), join(root, 'electron.exe')), join(root, 'TemplateStyles', 'Roblox'));
+  for (const path of [join(root, 'ProjectTypes/Roblox'), join(root, 'ToolRuntime/UIEditor-win32-x64/resources/ProjectTypes/Roblox')]) {
+    await mkdir(path, { recursive: true });
+    await writeFile(join(path, 'ProjectType.json'), '{"id":"roblox","name":"Roblox"}');
+  }
+  assert.equal(templateStylesDirectory(false, join(root, 'Editor'), join(root, 'electron.exe')), join(root, 'ProjectTypes', 'Roblox', 'TemplateStyles'));
   const application = join(root, 'ToolRuntime', 'UIEditor-win32-x64');
   const active = templateStylesDirectory(true, join(application, 'resources', 'app.asar'), join(application, 'UIEditor.exe'));
-  assert.equal(active, join(application, 'resources', 'TemplateStyles', 'Roblox'));
+  assert.equal(active, join(application, 'resources', 'ProjectTypes', 'Roblox', 'TemplateStyles'));
   await fs.cp(style, join(root, 'ToolRuntime', 'TemplateStyles', '定制 风格'), { recursive: true });
   assert.deepEqual(await listTemplateStyles(active), []);
   await assert.rejects(previewTemplateStyle(active, '定制 风格'), /无法读取/);
@@ -321,7 +326,7 @@ test('开发直接读取仓库画风，打包直接读取应用资源，不回�
 
 test('随应用提供的 多彩棋格风格：7 个鲜明配色模板和完整工作规则，排除展示页，项目内链接闭合', async t => {
   const { parent } = await fixture(t);
-  const root = resolve('../TemplateStyles/Roblox');
+  const root = resolve('../ProjectTypes/Roblox/TemplateStyles');
   const style = join(root, '多彩棋格风格');
   const styles = await listTemplateStyles(root);
   assert.equal(styles.length, 1);
@@ -415,7 +420,7 @@ test('空白、风格与历史克隆均不依赖工作目录，安装平台技�
     const next = (await createProject(nextParent, first.path)).project;
     const styled = (await createProject(styledParent, undefined, style)).project;
     for (const project of [first, next, styled]) {
-      assert.equal(await readFile(join(project.path, 'AGENTS.md'), 'utf8'), WORKSPACE_INSTRUCTIONS);
+      assert.equal(await readFile(join(project.path, 'AGENTS.md'), 'utf8'), await readFile(join(cwd, '../ProjectTypes/Roblox/AGENTS.md'), 'utf8'));
       assert.ok((await readFile(join(project.path, '.agents/skills/roblox-ui-authoring/references/editor-api.md'))).length);
       assert.equal((await openProject(project.path)).manifest.id, project.manifest.id);
     }

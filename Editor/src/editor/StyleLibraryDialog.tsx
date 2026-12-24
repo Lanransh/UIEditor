@@ -4,6 +4,7 @@ import type { StyleMode, TemplateStyle, TemplateStylePreview } from '../shared/p
 import type { UIDocument } from '../shared/uiDocument';
 import { DocumentPreview } from './Canvas';
 import { projectStrategy } from './roblox';
+import { useProjectTypes } from './useProjectTypes';
 import { stylePreviewBounds } from './stylePreview';
 
 export function StyleThumbnail({ document }: { document?: UIDocument }) {
@@ -48,7 +49,10 @@ function StylePreview({ document, path }: { document: UIDocument; path: string }
 
 export function StyleLibraryDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [mode, setMode] = useState<StyleMode>('roblox');
+  const types = useProjectTypes();
+  const available = types.filter(type => !type.problem && (type.id === 'roblox' || type.id === 'eggy'));
+  const [choice, setMode] = useState<StyleMode>();
+  const mode = choice ?? available[0]?.id as StyleMode | undefined;
   const [refresh, setRefresh] = useState(0);
   const [styles, setStyles] = useState<TemplateStyle[] | null>(null);
   const [styleId, setStyleId] = useState('');
@@ -60,6 +64,7 @@ export function StyleLibraryDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     let active = true;
     setStyles(null); setPreview(null); setListError('');
+    if (!mode) { setListError('暂无可用画风平台'); return; }
     void window.projects.listStyles(mode).then(result => {
       if (!active) return;
       if (!result.ok) { setListError(result.error); return; }
@@ -72,7 +77,7 @@ export function StyleLibraryDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     let active = true;
     setPreview(null); setPreviewError('');
-    if (!selected || selected.problem) return;
+    if (!mode || !selected || selected.problem) return;
     void window.projects.previewStyle(selected.id, mode).then(result => {
       if (!active) return;
       if (!result.ok) { setPreviewError(result.error); return; }
@@ -85,10 +90,10 @@ export function StyleLibraryDialog({ onClose }: { onClose: () => void }) {
   const loading = (!styles && !listError) || !!(selected && !selected.problem && !preview && !previewError);
   return <dialog ref={dialog} className="style-library-dialog" onCancel={onClose} aria-labelledby="style-library-title">
     <header className="style-library-header"><div><h2 id="style-library-title">画风库</h2><p>查看应用画风库的最新模板，无需创建工程。</p></div><div>
-      <select aria-label="画风库工程类型" value={mode} onChange={event => {
+      <select aria-label="画风库工程类型" value={mode ?? ''} onChange={event => {
         setStyles(null); setPreview(null); setStyleId(''); setTemplatePath('');
-        setMode(event.target.value === 'eggy' ? 'eggy' : 'roblox');
-      }}><option value="roblox">Roblox</option><option value="eggy">蛋仔派对</option></select>
+        setMode(event.target.value as StyleMode);
+      }}>{available.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}</select>
       <button disabled={loading} onClick={() => setRefresh(value => value + 1)}><RefreshCw size={15} />刷新</button>
       <button autoFocus onClick={onClose} aria-label="关闭画风库"><X size={18} /></button>
     </div></header>
@@ -96,7 +101,7 @@ export function StyleLibraryDialog({ onClose }: { onClose: () => void }) {
       <nav className="style-library-list" aria-label="画风列表">
         {!styles && !listError && <p role="status">正在读取画风库…</p>}
         {listError && <p role="alert">{listError}</p>}
-        {styles?.length === 0 && <p>暂无画风。请在 TemplateStyles 中添加完整画风文件夹后刷新。</p>}
+        {styles?.length === 0 && <p>暂无画风。请在对应平台的 TemplateStyles 中添加完整画风文件夹后刷新。</p>}
         {styles?.map(style => <button key={style.id} disabled={loading} aria-pressed={style.id === styleId} onClick={() => setStyleId(style.id)}>
           <span className="template-style-thumbnail ui-asset-preview ui-document-thumbnail" aria-hidden="true">
             <StyleThumbnail document={style.preview} />

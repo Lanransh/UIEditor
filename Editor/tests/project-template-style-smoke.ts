@@ -1,11 +1,10 @@
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { readDocument, documentFiles } from '../electron/documents';
 import { readTemplateStyle, projectStylePath, relocateStyleFile } from '../electron/template-styles';
 
-import { WORKSPACE_INSTRUCTIONS } from '../electron/agent-workspace';
 
 const packaged = process.argv.includes('--packaged');
 const executable = process.env.UI_EDITOR_PACKAGED_EXECUTABLE ?? resolve(process.env.UI_EDITOR_PACKAGE_OUTPUT || '../ToolRuntime', 'UIEditor-win32-x64', 'UIEditor.exe');
@@ -63,7 +62,7 @@ try {
   assert.ok(style && !style.problem);
   assert.equal(style.templateCount, 7);
   assert.equal(style.preview?.root.name, 'SmallWindowUI');
-  const library = packaged ? join(dirname(executable), 'resources', 'TemplateStyles', 'Roblox') : resolve('../TemplateStyles/Roblox');
+  const library = packaged ? join(dirname(executable), 'resources', 'ProjectTypes', 'Roblox', 'TemplateStyles') : resolve('../ProjectTypes/Roblox/TemplateStyles');
   const snapshot = await readTemplateStyle(join(library, '多彩棋格风格'));
   const source = join(root, '风格项目');
   await mkdir(source);
@@ -93,7 +92,7 @@ try {
     } else assert.deepEqual(await readFile(join(workspace, projectStylePath(file.path))), relocateStyleFile(file).content, file.path);
   }
   assert.ok((await readdir(workspace)).includes('interfaces'));
-  assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), WORKSPACE_INSTRUCTIONS);
+  assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.md', 'utf8'));
   assert.ok((await readdir(join(workspace, 'Docs'))).includes('Roblox.md'));
   assert.ok((await readdir(join(workspace, '.agents', 'skills'))).includes('roblox-ui-authoring'));
   await page.getByRole('button', { name: '模板参考', exact: true }).click();
@@ -137,6 +136,7 @@ try {
 
   const agents = join(workspace, 'AGENTS.LOCAL.md');
   await writeFile(agents, '# 用户的项目定制入口\n绝不覆盖。');
+  await unlink(join(workspace, '.uieditor/sync-manifest.json'));
   await writeFile(join(workspace, 'AGENTS.md'), '<!-- UIEditor managed workspace: 旧入口 -->');
   await writeFile(join(workspace, 'Docs', 'runtime-api.md'), '# 过期接口');
   // Choosing a style for an already-existing project must only open it.
@@ -146,7 +146,7 @@ try {
   await dialog.getByRole('button', { name: '下一步', exact: true }).click();
   await page.getByText('请打开一个工程', { exact: true }).waitFor();
   assert.equal(await readFile(agents, 'utf8'), '# 用户的项目定制入口\n绝不覆盖。');
-  assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), WORKSPACE_INSTRUCTIONS);
+  assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.md', 'utf8'));
   assert.equal(await readFile(join(workspace, 'Docs', 'runtime-api.md'), 'utf8'), '# 过期接口');
   await hub();
   await application.close();
@@ -155,7 +155,7 @@ try {
   await page.getByRole('button', { name: '打开工程', exact: true }).click();
   await page.getByText('请打开一个工程', { exact: true }).waitFor();
   assert.equal(await readFile(agents, 'utf8'), '# 用户的项目定制入口\n绝不覆盖。');
-  assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), WORKSPACE_INSTRUCTIONS);
+  assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.md', 'utf8'));
   assert.equal(await readFile(join(workspace, 'Docs', 'runtime-api.md'), 'utf8'), '# 过期接口');
   await hub();
   const unknown = await page.evaluate(() => window.projects.create({ kind: 'style', id: '../outside' }));

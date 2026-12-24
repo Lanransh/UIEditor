@@ -4,7 +4,7 @@ import { isAbsolute } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openProject } from '../electron/projects';
 
-class EditorUnavailable extends Error {}
+export class EditorUnavailable extends Error {}
 export const manualIntervention = '需要人工介入：请保存并关闭当前 UI 编辑器后重试。';
 
 export async function requestEditor(name: string, args: Record<string, unknown>, discoveryPath: string): Promise<any> {

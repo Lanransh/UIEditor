@@ -5,7 +5,6 @@ import { join, resolve } from 'node:path';
 import { listDocumentAssets, readDocument, writeDocument } from '../electron/documents';
 import { robloxStrategy } from '../src/editor/roblox';
 
-import { WORKSPACE_INSTRUCTIONS } from '../electron/agent-workspace';
 
 const output = resolve('test-results');
 await mkdir(output, { recursive: true });
@@ -85,7 +84,7 @@ try {
   assert.deepEqual(await readDocument(join(clone, 'styles', 'templates', '奖励', 'Reward', 'Reward.json')), document);
   assert.deepEqual(await readdir(join(clone, 'interfaces')), []);
   for (const workspace of [source, clone, join(emptyParent, 'UIEditorWorkspace')]) {
-    assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), WORKSPACE_INSTRUCTIONS);
+    assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.md', 'utf8'));
     assert.ok((await readdir(join(workspace, '.agents', 'skills'))).includes('roblox-ui-authoring'));
     await assert.rejects(readFile(join(workspace, 'Game-DESIGN.md')), /ENOENT/);
   }

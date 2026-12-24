@@ -18,6 +18,7 @@ const api: ProjectAPI = {
   },
   create: templateSource => ipcRenderer.invoke('project:create', templateSource),
   exportMini: (document, fontSizes) => ipcRenderer.invoke('project:export-mini', { document, fontSizes }),
+  listTypes: () => ipcRenderer.invoke('project:list-types'),
   listStyles: mode => ipcRenderer.invoke('project:list-styles', mode),
   previewStyle: (id, mode) => ipcRenderer.invoke('project:preview-style', { id, mode }),
   open: () => ipcRenderer.invoke('project:open'),

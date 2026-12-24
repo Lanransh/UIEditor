@@ -1,5 +1,6 @@
 import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { platformDirectory, projectTypesRoot } from './project-types';
 import { readDocument, documentStem, documentBundlePath } from './documents';
 import type { StyleMode, TemplateStyle, TemplateStylePreview } from '../src/shared/project';
 import type { UIDocument } from '../src/shared/uiDocument';
@@ -8,8 +9,8 @@ export interface StyleFile { path: string; content: Buffer }
 const ignored = new Set(['node_modules', '.git', '.cache', 'Runtime', 'test-results', 'dist', 'dist-electron']);
 
 export function templateStylesDirectory(packaged: boolean, applicationPath: string, executablePath: string, mode: StyleMode = 'roblox'): string {
-  const root = packaged ? join(dirname(executablePath), 'resources') : dirname(applicationPath);
-  return join(root, 'TemplateStyles', mode === 'eggy' ? 'Eggy' : 'Roblox');
+  const root = projectTypesRoot(packaged, applicationPath, executablePath);
+  return join(platformDirectory(root, mode), 'TemplateStyles');
 }
 
 async function regular(path: string, directory: boolean) {

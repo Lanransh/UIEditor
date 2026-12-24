@@ -24,7 +24,7 @@ try {
   const result = await page.evaluate(() => window.projects.previewStyle('多彩棋格风格'));
   assert.ok(result.ok, result.error);
   const source = result.value;
-  assert.equal(source.directory, resolve('../TemplateStyles/Roblox/多彩棋格风格'));
+  assert.equal(source.directory, resolve('../ProjectTypes/Roblox/TemplateStyles/多彩棋格风格'));
   assert.equal(await templates.getByRole('button').count(), 7);
   const paths = ['Game-DESIGN.md', ...source.templates.map(template => join('template-references', template.path))];
   const original = await Promise.all(paths.map(path => readFile(join(source.directory, path))));
