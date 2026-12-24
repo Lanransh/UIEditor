@@ -9,6 +9,7 @@ export interface UINode {
   properties: Record<string, PropertyValue>;
   children: UINode[];
   imageAssetId?: string;
+  limitToTextSize?: true;
   miniAction?: string;
 }
 export interface UIDocument {

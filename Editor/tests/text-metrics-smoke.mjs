@@ -66,6 +66,8 @@ try {
   assert.equal(metrics.unscaledConstraint.width, metrics.rebirth20.width);
   assert.ok(metrics.multiline.height > metrics.rebirth20.height * 1.5, 'explicit newline must produce multiple lines');
   assert.ok(metrics.narrow.size > metrics.wide.size, 'TextScaled must measure glyph widths, not character count');
+  assert.equal(metrics.capped.size, 20);
+  assert.ok(metrics.narrow.size > metrics.capped.size, 'Legacy scaled text can grow beyond TextSize');
   assert.ok(metrics.wide.width <= 141, 'scaled wide glyphs must fit the 140 px label');
   assert.equal(metrics.maximum.size, 18);
   assert.equal(metrics.minimum.size, 16);

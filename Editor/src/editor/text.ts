@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import type { UIDocument, UINode } from '../shared/uiDocument';
-import { auxiliary } from './roblox';
+import { auxiliary, defaultTextLimit } from './roblox';
 import { canvasContentSize, layoutChildren } from './layout';
 
 export function textFont(font: unknown): CSSProperties {
@@ -29,7 +29,7 @@ export function snapshotFontSizes(snapshot: UIDocument) {
 
 export function textFontSize(node: UINode, text: string, width: number, height: number): number {
   if (!node.properties.TextScaled) return Math.floor(node.properties.TextSize as number);
-  const constraint = auxiliary(node, 'UITextSizeConstraint')?.properties;
+  const constraint = auxiliary(node, 'UITextSizeConstraint')?.properties ?? defaultTextLimit(node);
   const min = constraint ? constraint.MinTextSize as number : 1;
   const max = constraint ? constraint.MaxTextSize as number : 100;
   if (!measure) {

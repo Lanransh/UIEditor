@@ -110,6 +110,7 @@ local function snapshotNode(id, children)
     return {
         id = id, name = node.name, className = node.className,
         properties = node.properties, children = children, imageAssetId = node.imageAssetId,
+        limitToTextSize = node.limitToTextSize,
     }
 end
 local function getGuiObjectsAtPosition(_, x, y)
@@ -230,6 +231,7 @@ local function cloneNode(id)
         name = source.name, className = source.className, properties = clone(source.properties),
         definitions = source.definitions, children = {},
         imageAssetId = source.imageAssetId,
+        limitToTextSize = source.limitToTextSize,
     }
     layoutChanges[copiedId] = true
     nodes[copiedId] = copied

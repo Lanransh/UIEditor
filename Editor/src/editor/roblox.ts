@@ -22,7 +22,7 @@ const common = {
 };
 const text = {
   Text: string('文字'), TextColor3: color('#263a3a'), TextSize: number(24, 1, 100), TextTransparency: number(0, 0, 1),
-  Font: enumeration('SourceSans', ['SourceSans', 'Arial', 'Gotham', 'GothamBold']), TextWrapped: bool(true), TextScaled: bool(false),
+  Font: enumeration('SourceSans', ['SourceSans', 'Arial', 'Gotham', 'GothamBold']), TextWrapped: bool(true), TextScaled: bool(true),
   TextXAlignment: enumeration('Center', ['Left', 'Center', 'Right']), TextYAlignment: enumeration('Center', ['Top', 'Center', 'Bottom']),
 };
 const image = { Image: string(''), ImageColor3: color('#ffffff'), ImageTransparency: number(0, 0, 1), ScaleType: enumeration('Fit', ['Fit', 'Stretch', 'Crop', 'Tile']), TileSize: { kind: 'udim2', value: { x: dim(1, 0), y: dim(1, 0) } } as PropertyDefinition };
@@ -37,7 +37,7 @@ export const nodeDefinitions: Record<string, NodeDefinition> = {
   Frame: object(),
   ScrollingFrame: object({ CanvasSize: dimensions(400, 400), CanvasPosition: vector(0, 0, 0), ScrollBarThickness: number(8, 0, 100), ScrollingDirection: enumeration('XY', ['X', 'Y', 'XY']) }),
   CanvasGroup: object({ GroupTransparency: number(0, 0, 1), GroupColor3: color('#ffffff') }),
-  TextLabel: object(text), TextButton: object({ ...text, Text: string('按钮') }), TextBox: object({ ...text, PlaceholderText: string('输入文字') }),
+  TextLabel: object(text), TextButton: object({ ...text, Text: string('按钮') }), TextBox: object({ ...text, TextScaled: bool(false), PlaceholderText: string('输入文字') }),
   ImageLabel: object(image), ImageButton: object(image),
   UIDragDetector: component({ Enabled: bool(true) }),
   UICorner: component({ CornerRadius: dimension(8) }),
@@ -75,6 +75,15 @@ export function validProperty(value: unknown, definition: PropertyDefinition): b
 export function isObject(node: UINode): boolean { return nodeDefinitions[node.className]?.category === 'object'; }
 export function layoutComponent(node: UINode) { return node.children.find(child => ['UIListLayout', 'UIGridLayout'].includes(child.className)); }
 export function auxiliary(node: UINode, className: string) { return node.children.find(child => child.className === className); }
+function isDisplayText(className: string) {
+  return className === 'TextLabel' || className === 'TextButton';
+}
+
+// Only newly created nodes opt in. Legacy scaled text may grow beyond TextSize.
+export function defaultTextLimit(node: UINode) {
+  if (!node.limitToTextSize || !node.properties.TextScaled || auxiliary(node, 'UITextSizeConstraint')) return undefined;
+  return { MinTextSize: 1, MaxTextSize: Math.round(node.properties.TextSize as number) };
+}
 
 class DocumentStrategy implements ProjectStrategy {
   get automation() {
@@ -90,7 +99,8 @@ class DocumentStrategy implements ProjectStrategy {
   createNode(className: string): UINode {
     const definition = this.nodes[className];
     if (!Object.hasOwn(this.nodes, className)) throw new Error(`不支持节点类型 ${className}`);
-    return { id: crypto.randomUUID(), className, name: className, properties: Object.fromEntries(Object.entries(definition.properties).map(([key, property]) => [key, structuredClone(property.value)])), children: [] };
+    return { id: crypto.randomUUID(), className, name: className, ...(isDisplayText(className) && { limitToTextSize: true }),
+      properties: Object.fromEntries(Object.entries(definition.properties).map(([key, property]) => [key, structuredClone(property.value)])), children: [] };
   }
   createDocument(name = 'Untitled'): UIDocument {
     return { format: this.mode === 'eggy' ? 'eggy-ui' : 'roblox-ui', version: 3, id: crypto.randomUUID(), name: name.trim(), canvas: this.mode === 'eggy' ? { ...eggyCanvases[0] } : { width: 1280, height: 720 }, root: this.createNode(this.rootType), scripts: this.mode === 'eggy' ? {
@@ -123,7 +133,8 @@ class DocumentStrategy implements ProjectStrategy {
     let count = 0;
     const check = (value: unknown, depth: number): UINode => {
       if (++count > 5000 || depth > 64) throw new Error('界面最多支持 5000 个节点、64 层。');
-      if (!isRecord(value) || Object.keys(value).some(key => !['id', 'name', 'className', 'properties', 'children', 'imageAssetId', 'miniAction'].includes(key)) || typeof value.id !== 'string' || !value.id.trim() || ids.has(value.id) || typeof value.name !== 'string' || !value.name.trim() || typeof value.className !== 'string' || !Object.hasOwn(this.nodes, value.className) || !Array.isArray(value.children)) throw new Error('节点类型、名称、ID 或层级无效（ID 不可重复）。');
+      if (!isRecord(value) || Object.keys(value).some(key => !['id', 'name', 'className', 'properties', 'children', 'imageAssetId', 'miniAction', 'limitToTextSize'].includes(key)) || typeof value.id !== 'string' || !value.id.trim() || ids.has(value.id) || typeof value.name !== 'string' || !value.name.trim() || typeof value.className !== 'string' || !Object.hasOwn(this.nodes, value.className) || !Array.isArray(value.children)) throw new Error('节点类型、名称、ID 或层级无效（ID 不可重复）。');
+      if (Object.hasOwn(value, 'limitToTextSize') && (!isDisplayText(value.className) || value.limitToTextSize !== true)) throw new Error('默认字号上限标记无效。');
       if (Object.hasOwn(value, 'miniAction') && (this.mode === 'eggy' || !value.className.endsWith('Button') || typeof value.miniAction !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(value.miniAction))) throw new Error('Mini 按钮动作需要有效的英文标识。');
       if (Object.hasOwn(value, 'imageAssetId') && (!value.className.startsWith('Image') || typeof value.imageAssetId !== 'string' || !value.imageAssetId.trim() || value.imageAssetId.length > 160)) throw new Error('图片资产引用无效。');
       ids.add(value.id);

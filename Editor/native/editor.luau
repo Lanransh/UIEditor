@@ -97,6 +97,7 @@ function nodes.create(className, options)
     assert(definition.category ~= "root", "Cannot create another root")
     local parent = required(options.parentId or document.root.id)
     local node = { id = newId(), name = options.name or className, className = className, properties = {}, children = {} }
+    if className == "TextLabel" or className == "TextButton" then node.limitToTextSize = true end
     for key, property in pairs(definition.properties) do node.properties[key] = clone(property.value) end
     table.insert(parent.children, node)
     if options.properties then nodes.setProperties(node.id, options.properties) end

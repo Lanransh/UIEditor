@@ -69,6 +69,7 @@ Ctrl+D 直接复制当前节点到同级末尾，Delete 删除当前节点。根
 在预留区域中居中，其他条目绕开已占用的格子。
 宽高比约束遵循 Roblox 默认的 `FitWithinMaxSize`，在原始宽高内收敛，不扩大尺寸。
 `UITextSizeConstraint` 仅在 `TextScaled=true` 时约束预览字号。
+新建 TextLabel 和 TextButton 默认开启缩放，并在节点上保存 `limitToTextSize: true`。开启缩放且没有显式约束时，预览和 Roblox 导出使用四舍五入的 TextSize 作为字号上限。显式约束优先。旧节点缺少该标记时仍可放大超过 TextSize，保存时不补标记，导出时不添加隐式约束。TextBox 默认关闭缩放。
 
 位置与尺寸使用 UDim2：`{ x: { scale, offset }, y: { scale, offset } }`。
 UDim 为 `{ scale, offset }`，Vector2 为 `{ x, y }`，颜色使用 `#RRGGBB`。

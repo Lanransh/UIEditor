@@ -20,8 +20,10 @@ text('rebirth19', 'Rebirth', 'GothamBold', 19);
 text('rebirth23', 'Rebirth', 'GothamBold', 23);
 text('title19', 'REBIRTH', 'GothamBold', 19);
 text('multiplier23', 'x5', 'GothamBold', 23);
-text('wide', 'WWWWWW', 'GothamBold', 20, 140, 60, true);
-text('narrow', 'iiiiii', 'GothamBold', 20, 140, 60, true);
+// Legacy documents predate the opt-in size cap.
+delete text('wide', 'WWWWWW', 'GothamBold', 20, 140, 60, true).limitToTextSize;
+delete text('narrow', 'iiiiii', 'GothamBold', 20, 140, 60, true).limitToTextSize;
+text('capped', 'iiiiii', 'GothamBold', 20, 140, 60, true);
 const maximum = text('maximum', 'ii', 'GothamBold', 20, 140, 60, true);
 const maximumConstraint = strategy.createNode('UITextSizeConstraint');
 Object.assign(maximumConstraint.properties, { MinTextSize: 1, MaxTextSize: 18 });
@@ -47,6 +49,6 @@ const unscaledConstraint = strategy.createNode('UITextSizeConstraint');
 Object.assign(unscaledConstraint.properties, { MinTextSize: 1, MaxTextSize: 12 });
 unscaled.children.push(unscaledConstraint);
 
-const editor = { strategy, document, imageAssets: [], selected: document.root, busy: false, runtime: { active: false, frame: null }, select: () => {}, execute: () => {} } as unknown as DocumentEditor;
+const editor = { strategy, document, preview: document, hasDocument: true, imageAssets: [], selected: document.root, busy: false, runtime: { active: false, frame: null }, select: () => {}, execute: () => {} } as unknown as DocumentEditor;
 window.document.body.innerHTML = '<style>#qa-root > .canvas { width:1400px; flex-shrink:0 } .canvas-hint { display:none }</style><div id="qa-root" style="height:850px;width:1400px;display:flex"></div>';
 createRoot(window.document.getElementById('qa-root')!).render(<DocumentCanvas editor={editor} />);

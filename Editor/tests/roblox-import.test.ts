@@ -4,6 +4,49 @@ import assert from 'node:assert/strict';
 import { robloxStrategy as strategy } from '../src/editor/roblox';
 import { createRobloxImportPackage, findUnconfiguredRobloxImages } from '../src/shared/robloxImport';
 
+test('旧版自动缩放文字保存重开后仍不生成隐式字号约束', () => {
+  const document = strategy.createDocument('Legacy');
+  for (const type of ['TextLabel', 'TextButton']) {
+    const { id, name, className, properties } = strategy.createNode(type);
+    document.root.children.push({ id, name, className, properties: { ...properties, TextScaled: true, TextSize: 12 }, children: [] });
+  }
+  const reopened = strategy.validate(JSON.parse(JSON.stringify(strategy.validate(document))));
+  const result = createRobloxImportPackage(reopened);
+  for (const node of result.model.children) {
+    assert.equal(node.properties.TextScaled, true);
+    assert.deepEqual(node.children, []);
+  }
+});
+
+test('字号上限标记只允许显示文字使用且必须为 true', () => {
+  const document = strategy.createDocument('InvalidLimit');
+  for (const [type, value] of [['TextBox', true], ['Frame', true], ['TextLabel', 'true']] as const) {
+    const node = strategy.createNode(type);
+    Object.assign(node, { limitToTextSize: value });
+    document.root.children = [node];
+    assert.throws(() => strategy.validate(document), /字号上限/);
+  }
+});
+
+test('display text scales by default while inputs and saved opt-outs stay fixed', () => {
+  const document = strategy.createDocument('Labels');
+  const nodes = ['TextLabel', 'TextButton', 'TextBox', 'TextLabel'].map(name => strategy.createNode(name));
+  nodes[3].name = 'FixedLabel';
+  nodes[0].properties.TextSize = 19.5;
+  const custom = strategy.createNode('UITextSizeConstraint');
+  custom.properties.MaxTextSize = 37;
+  nodes[1].children.push(custom);
+  nodes[3].properties.TextScaled = false;
+  document.root.children.push(...nodes);
+  const saved = strategy.validate(JSON.parse(JSON.stringify(document)));
+  const result = createRobloxImportPackage(saved);
+  assert.deepEqual(result.model.children.map(node => node.properties.TextScaled), [true, true, false, false]);
+  assert.deepEqual(result.model.children.map(node => node.children.length), [1, 1, 0, 0]);
+  assert.deepEqual(result.model.children[0].children[0].properties, { MinTextSize: 1, MaxTextSize: 20 });
+  assert.equal(result.model.children[1].children[0].properties.MaxTextSize, 37);
+  assert.equal(saved.root.children[0].children.length, 0);
+});
+
 test('import preserves node paths, scripts, scale/offset and gradient sequences without changing the document', () => {
   const document = strategy.createDocument('Rewards'); document.root.name = 'RewardsUI';
   const button = strategy.createNode('TextButton'); button.name = 'ClaimBtn';

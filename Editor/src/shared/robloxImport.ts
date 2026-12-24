@@ -1,5 +1,5 @@
 import { uiEditorCompSource } from './uiCompClass';
-import { nodeDefinitions, robloxStrategy } from '../editor/roblox';
+import { defaultTextLimit, nodeDefinitions, robloxStrategy } from '../editor/roblox';
 import type { JSONValue, PropertyValue, UDim, UDim2, UIDocument, UINode, Vector2 } from './uiDocument';
 import type { ImageAsset } from './imageAssets';
 
@@ -70,8 +70,15 @@ export function createRobloxImportPackage(source: unknown): RobloxImportPackage 
     }
     if (nodeDefinitions[node.className].category === 'object') { properties.BorderSizePixel = 0; properties.AutoLocalize ??= true; }
     if (node.className === 'ScreenGui') { properties.Enabled = false; properties.IgnoreGuiInset = true; properties.ResetOnSpawn = false; }
+    const children = node.children.map(child => build(child, `${path}.${child.name}`));
+    const limit = defaultTextLimit(node);
+    if (limit) {
+      let name = 'TextSizeConstraint';
+      while (children.some(child => child.name === name)) name += '_';
+      children.push({ name, className: 'UITextSizeConstraint', properties: limit, attributes: {}, children: [] });
+    }
     return { name: node.name, className: node.className, properties,
-      attributes: { UIEditorNodeId: { String: node.id } }, children: node.children.map(child => build(child, `${path}.${child.name}`)) };
+      attributes: { UIEditorNodeId: { String: node.id } }, children };
   }
   const interaction = document.scripts.source.replace(/\r+\n|\r/g, '\n').replace(
     /(FX\.Class\(\s*["'][A-Za-z_][A-Za-z0-9_]*["']\s*,\s*)["']FCUICompClass["']/, '$1"CUIView"');
