@@ -84,6 +84,10 @@ contextBridge.exposeInMainWorld('automation', {
   },
 });
 
+contextBridge.exposeInMainWorld('eggyKit', {
+  target: () => ipcRenderer.invoke('eggy:target'),
+  send: (request: unknown) => ipcRenderer.invoke('eggy:send', request),
+});
 contextBridge.exposeInMainWorld('toolkit', {
   imageTargets: () => ipcRenderer.invoke('toolkit:image-targets'),
   uploadImage: (targetId: string, image: import('../src/shared/toolkit').ImageUploadSource) => ipcRenderer.invoke('toolkit:image-upload', { targetId, image }),

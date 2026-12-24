@@ -23,7 +23,14 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize 
       const a = p.Anchor as Vector2, scale = p.Scale as Vector2, shadow = p.ShadowOffset as Vector2;
       const button = type === 'EUIButton', ring = type === 'EUIProgressTimer', bar = type === 'EUILoadingBar';
       const studs = type === 'EUIImage' && p.Image === 'builtin:eggy:stud';
-      const hint = type === 'EUIEffect' ? '特效 · ' + (p.Effect || '未配置') : (!studs && p.Image && p.Image !== 'official://image/11017') || p.NormalImage || p.ClippingImage ? '资源占位' : '';
+      const field = button ? p.Disabled ? 'DisableImage' : 'NormalImage' : type === 'EUIClippingNode' ? 'ClippingImage' : 'Image';
+      const raw = p[field];
+      const png = node.eggyImages?.[field]?.preview ?? (typeof raw === 'string' && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(raw) ? raw : undefined);
+      const fill = png ? '#000' : p.Color;
+      const progress = bar ? `linear-gradient(to ${p.Direction ? 'left' : 'right'}, ${fill} ${p.Percent}%, ${png ? 'transparent' : '#0002'} 0%)`
+        : ring ? p.Direction ? `conic-gradient(transparent ${100 - Number(p.Percent)}%, ${fill} 0%)`
+          : `conic-gradient(${fill} ${p.Percent}%, transparent 0%)` : undefined;
+      const hint = type === 'EUIEffect' ? '特效 · ' + (p.Effect || '未配置') : (!png && !studs && raw && raw !== 'official://image/11017') ? '资源占位' : '';
       const text = String(p.ButtonText || p.Text || p.PlaceHolderText || hint);
       const scroll = running && type === 'EUIListView' && p.ScrollEnabled;
       return <div key={node.id} className="preview-node" data-node-id={node.id} data-class-name={type}
@@ -37,25 +44,30 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize 
         }}>
         <div data-eui-hit={node.id} data-eui-drag={p.TouchEnabled && p.TouchDragEnabled ? 'true' : undefined} style={{ position: 'absolute', inset: 0, display: 'grid', overflow: 'hidden',
           transform: `scale(${p.FlippedX ? -1 : 1}, ${p.FlippedY ? -1 : 1})`,
-          background: button ? String(p.Disabled ? p.ButtonDisableColor : p.ButtonNormalColor)
+          background: button && !png ? String(p.Disabled ? p.ButtonDisableColor : p.ButtonNormalColor)
             : studs ? `url("${studTile}") repeat 0 0 / 40px 40px`
+            : png ? `url("${png}") center / contain no-repeat`
             : type === 'EUIImage' ? String(p.Color) : type === 'EUIInputField' ? '#fff'
-            : bar ? `linear-gradient(to ${p.Direction ? 'left' : 'right'}, ${p.Color} ${p.Percent}%, #0002 0%)`
-            : ring ? p.Direction ? `conic-gradient(transparent ${100 - Number(p.Percent)}%, ${p.Color} 0%)`
-              : `conic-gradient(${p.Color} ${p.Percent}%, transparent 0%)` : undefined,
+            : progress,
+          maskImage: png ? progress : undefined,
           borderRadius: ring ? '50%' : button ? 10 : 0,
           color: String(p.ButtonTextColor ?? (!p.Text && p.PlaceHolderTextColor || p.TextColor || '#233755')),
           fontSize: Number(p.ButtonTextFontSize ?? p.FontSize ?? 16), fontStyle: p.ItalicEnabled ? 'italic' : undefined,
           textShadow: p.ShadowEnabled ? `${shadow.x}px ${-shadow.y}px ${p.ShadowColor}` : undefined,
-          WebkitTextStroke: p.OutlineEnabled ? `${p.OutlineWidth}px ${p.OutlineColor}` : undefined, whiteSpace: 'pre-wrap',
+          // Paint the fill last so the outline cannot cover narrow Chinese strokes.
+          paintOrder: 'stroke fill', whiteSpace: 'pre-wrap',
+          WebkitTextStroke: p.OutlineEnabled ? `${2 * Number(p.OutlineWidth)}px ${p.OutlineColor}` : undefined,
           justifyItems: ['start', 'center', 'end'][Number(p.TextHorizontalAlignment ?? 1)],
           alignItems: ['start', 'center', 'end'][Number(p.TextVerticalAlignment ?? 1)],
           fontWeight: p.FontSize ? 700 : undefined,
-        }}>{p.GradientEnabled ? <span style={{
+        }}>{p.GradientEnabled ? <>
+          {p.OutlineEnabled && <span aria-hidden style={{ gridArea: '1 / 1', color: 'transparent' }}>{text}</span>}
+          <span style={{
+          gridArea: '1 / 1', WebkitTextStroke: '0',
           backgroundImage: `linear-gradient(${180 - Number(p.GradientAngle)}deg, ${(p.GradientColors as string[]).join(',')})`,
           backgroundClip: 'text', color: 'transparent',
-        }}>{text}</span> : text}</div>
-        {!!node.children.length && <div data-eui-scroll={scroll ? p.ScrollDirection === 1 ? 'y' : 'x' : undefined} style={{ position: 'absolute', inset: 0, scrollbarWidth: 'none', overflow: scroll ? 'auto' : p.ClippingEnabled ? 'hidden' : 'visible' }}>
+        }}>{text}</span></> : text}</div>
+        {(!!node.children.length || !!scroll) && <div data-eui-scroll={scroll ? p.ScrollDirection === 1 ? 'y' : 'x' : undefined} style={{ position: 'absolute', inset: 0, scrollbarWidth: 'none', overflow: scroll ? 'auto' : p.ClippingEnabled ? 'hidden' : 'visible' }}>
           {children(node, rect.width, rect.height, !table && parent.className === 'EUITableLayout' && parent.properties.AutoLayout ? rects : undefined)}
         </div>}
         {selected?.id === node.id && <div className="node-selection">{!(managed(parent) && parent.className === 'EUIGridLayout') &&

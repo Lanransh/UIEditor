@@ -48,6 +48,9 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
           finally { f.busy(false); }
         }
         if (!e.hasDocument && !['uie.editor.get_state', 'uie.editor.get_capabilities', 'uie.document.list', 'uie.document.delete', 'uie.document.new', 'uie.document.open', 'uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import', 'uie.debug.get_diagnostics'].includes(request.name)) throw new Error('请先新建或打开界面。');
+        if (e.strategy.mode === 'eggy' && (request.name.startsWith('uie.assets.') || request.name === 'uie.document.export')) {
+          throw new Error('蛋仔工程不支持 Roblox 图片资产工具或界面导出。');
+        }
         switch (request.name) {
           case 'uie.runtime.batch': return { ...await executeRuntimeBatch(a, handle, () => current.current.editor.runtime.inspect().frame, verify, () => current.current.editor.runtime.inspect().interaction), ...state() };
           case 'uie.editor.get_state': return { ...state(), ...(a.detail === 'full' ? { document: e.hasDocument ? resolved() : null } : { nodeCount: e.hasDocument ? allNodes(h.state.root).length : 0 }) };
@@ -175,7 +178,8 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
             const id = String(a.id), node = findNode(runtime.frame.document.root, id);
             if (!node || !e.strategy.automation.runtime.clickableNodeTypes.includes(node.className)) throw new Error('目标不是支持的按钮。');
             const visible = (node: import('../shared/uiDocument').UINode, shown: boolean): boolean => { const enabled = shown && (node.className === 'ScreenGui' ? !!node.properties.Enabled : node.properties.Visible !== false); return node.id === id ? enabled : node.children.some(child => visible(child, enabled)); };
-            const reason = !visible(runtime.frame.document.root, true) ? 'hidden' : runtime.frame.disabled.includes(id) ? 'disabled' : null;
+            const disabled = runtime.frame.disabled.includes(id) || (e.strategy.mode === 'eggy' && !node.properties.TouchEnabled);
+            const reason = !visible(runtime.frame.document.root, true) ? 'hidden' : disabled ? 'disabled' : null;
             const result = reason ? { ok: true, logs: [] } : await e.runtime.activate(id);
             return { ...stamp(), dispatched: !reason && !!result?.ok, reason, result, runtimeSessionId: e.runtime.inspect().sessionId, frameSequence: e.runtime.inspect().sequence };
           }

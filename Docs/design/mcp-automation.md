@@ -96,7 +96,7 @@ nodes.get/find、scripts.get 和 debug.screenshot 共用可选 target：`{projec
 
 ## 稳定鼠标接口
 
-运行输入继续要求当前 sessionId/revision。uie.runtime.click 保持按按钮 ID 激活的语义；新增：
+运行输入要求当前 sessionId/revision。uie.runtime.click 保持按 ID 直接激活的语义，不能证明按钮在屏幕上可点击。蛋仔 SE 的触摸和列表规则见[输入对照](eggy-ui.md#输入对照)。下表说明 Roblox 行为。
 
 | 工具 | 参数（省略会话字段） | 行为 |
 | --- | --- | --- |
@@ -106,7 +106,7 @@ nodes.get/find、scripts.get 和 debug.screenshot 共用可选 target：`{projec
 
 scroll 的 delta 分发滚轮事件并执行默认滚动，to 定位滚动且只产生属性变化通知，不伪造滚轮。MouseMoved 与 InputChanged 描述拖动路径；普通节点的位移由脚本决定。隐藏或禁用目标返回 dispatched=false 和 reason，不绕过状态；非法类型/参数报错。所有步骤串行等待运行帧更新，返回运行身份、帧序号和 interaction（hoveredId/pressedId）。不提供键盘、焦点或文本输入工具。
 
-runtime.batch 接收同名鼠标步骤，支持 dispatched/reason 预期；assert 除属性和 disabled 外支持 hovered/pressed。运行视图的 nodes.get/find 及 get_diagnostics 返回 interaction，后者沿用日志游标返回 input 日志及脚本输出。AI 应先查询本次运行副本的节点 ID，批量输入并断言 CanvasPosition、样式和按钮状态，再截取关键状态；重置后重新查询动态节点 ID。按 ID 操作不做屏幕坐标命中或遮挡检查，截图和真实鼠标验证保持独立。
+runtime.batch 接收同名鼠标步骤，支持 dispatched/reason 预期；assert 除属性和 disabled 外支持 hovered/pressed。运行视图的 nodes.get/find 及 get_diagnostics 返回 interaction，后者沿用日志游标返回 input 日志及脚本输出。AI 应先查询本次运行副本的节点 ID，批量输入并断言 CanvasPosition、样式和按钮状态，再截取关键状态；重置后重新查询动态节点 ID。Roblox 按 ID 操作不做屏幕坐标命中或遮挡检查，截图和真实鼠标验证保持独立。
 
 ## 代码事务与历史
 

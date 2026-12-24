@@ -1,12 +1,15 @@
 import { mkdir, readFile, writeFile, rename, rm, lstat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import builtins from '../src/assets/images/builtins.json';
-import { normalizeRobloxId, type ImageAsset, type ImageAssetUpdate, type ImageLibrary } from '../src/shared/imageAssets';
+import { eggyUri, studId, normalizeRobloxId, type ImageAsset, type ImageAssetUpdate, type ImageLibrary } from '../src/shared/imageAssets';
 import { readPreviewImage } from './documents';
 import { RobloxImageAssetStore } from './roblox-image-assets';
 
-interface Catalog { version: 2; assets: ImageAsset[] }
+interface Catalog {
+  version: 2; assets: ImageAsset[];
+  stud?: { name: string; tags: string; bindings: Record<string, string> };
+}
 const empty = (): Catalog => ({ version: 2, assets: [] });
 const catalogQueues = new Map<string, Promise<void>>();
 async function withCatalog<T>(directory: string, action: () => Promise<T>): Promise<T> {
@@ -36,14 +39,14 @@ function validateAsset(value: unknown): ImageAsset {
   const a = value as ImageAsset;
   if (!a || typeof a !== 'object' || typeof a.id !== 'string' || !a.id || a.id.length > 160 || a.platform !== 'roblox' || !['permanent', 'project'].includes(a.library) || typeof a.name !== 'string' || !a.name.trim() || a.name.length > 100 || typeof a.tags !== 'string' || a.tags.length > 500 || !['image', 'tile', 'placeholder'].includes(a.usage)
     || !a.previewImage || typeof a.previewImage.name !== 'string' || typeof a.previewImage.dataUrl !== 'string' || a.previewImage.dataUrl.length > 14 * 1024 * 1024 || !/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(a.previewImage.dataUrl)) throw new Error('图片资产记录无效。');
-  return { id: a.id, platform: 'roblox', library: a.library, name: a.name.trim(), tags: a.tags.trim(), usage: a.usage,
+  return { ...(a.eggyBindings ? { eggyBindings: a.eggyBindings } : {}), id: a.id, platform: 'roblox', library: a.library, name: a.name.trim(), tags: a.tags.trim(), usage: a.usage,
     previewImage: { name: a.previewImage.name, dataUrl: a.previewImage.dataUrl }, robloxId: normalizeRobloxId(a.robloxId) };
 }
 export class ImageAssetStore {
-  constructor(private runtime: string, private project?: string, private permanent = join(dirname(runtime), 'SharedAssets')) {}
+  constructor(private runtime: string, private project?: string, private permanent = join(dirname(runtime), 'SharedAssets'), private eggy?: { project: string; stud: string }) {}
   private projectStore() {
     if (!this.project) throw new Error('请先打开工程。');
-    return new RobloxImageAssetStore(this.project);
+    return new RobloxImageAssetStore(this.project, this.eggy?.project);
   }
   private directory(library: ImageLibrary) {
     if (library === 'project') return this.projectStore().root;
@@ -71,7 +74,7 @@ export class ImageAssetStore {
     if (![1, 2].includes(value.version) || !Array.isArray(value.assets) || value.assets.length > 100) throw new Error('图片资产目录格式无效。');
     const assets = value.assets.map(validateAsset) as ImageAsset[];
     if (assets.some(a => a.library !== library) || new Set(assets.map(a => a.id)).size !== assets.length) throw new Error('图片资产库或 ID 无效。');
-    return { version: 2, assets };
+    return { version: 2, assets, ...(value.stud ? { stud: value.stud } : {}) };
   }
   private async migratePermanent() {
     const legacyDirectory = join(this.runtime, 'image-assets');
@@ -85,7 +88,7 @@ export class ImageAssetStore {
     // must never replace a shared image or its Roblox ID.
     const ids = new Set(shared.assets.map(asset => asset.id));
     const additions = legacy.assets.filter(asset => !ids.has(asset.id));
-    if (additions.length) await this.write('permanent', { version: 2, assets: [...shared.assets, ...additions] });
+    if (additions.length) await this.write('permanent', { ...shared, assets: [...shared.assets, ...additions] });
     await writeFile(marker, JSON.stringify({ version: 1 }), { flag: 'wx' }).catch(error => {
       if (error.code !== 'EEXIST') throw error;
     });
@@ -108,6 +111,16 @@ export class ImageAssetStore {
     const project = this.project ? { assets: await withCatalog(this.directory('project'), () => this.projectStore().list()) } : empty();
     const assets = new Map((builtins as ImageAsset[]).map(a => [a.id, validateAsset(a)]));
     for (const a of permanent.assets) assets.set(a.id, a);
+    if (this.eggy) {
+      const { project, stud } = this.eggy;
+      assets.set(studId, { id: studId, platform: 'eggy', name: permanent.stud?.name ?? 'Stud 棋格', usage: 'tile', library: 'permanent',
+        tags: permanent.stud?.tags ?? '', robloxId: '', previewImage: { name: 'StudTile.png', dataUrl: stud }, eggyBindings: permanent.stud?.bindings });
+      for (const [id, asset] of assets) {
+        const sha256 = createHash('sha256').update(Buffer.from(asset.previewImage.dataUrl.split(',')[1], 'base64')).digest('hex');
+        const uri = eggyUri(asset.eggyBindings?.[project + ':' + sha256] ?? '');
+        assets.set(id, { ...asset, platform: 'eggy', eggy: { project, sha256, uri } });
+      }
+    }
     for (const a of project.assets) {
       if (assets.has(a.id)) throw new Error('图片资产 ID 重复。');
       assets.set(a.id, a);
@@ -117,6 +130,11 @@ export class ImageAssetStore {
   async importFile(library: ImageLibrary, path: string): Promise<ImageAsset> {
     if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('请提供本地图片的绝对路径。');
     await regular(path);
+    if (this.eggy && library === 'project') {
+      const store = this.projectStore();
+      const current = (await store.list()).find(a => resolve(store.root, a.folder ?? '', a.previewImage.name).toLowerCase() === resolve(path).toLowerCase());
+      if (current) return current;
+    }
     return this.import(library, await readPreviewImage(path));
   }
   async projectFolders(): Promise<string[]> {
@@ -145,10 +163,14 @@ export class ImageAssetStore {
       if (library === 'permanent') await this.migratePermanent();
       const catalog = await this.read(library); catalog.assets.push(asset); await this.write(library, catalog);
     });
-    return asset;
+    return this.eggy ? (await this.list()).find(a => a.id === asset.id)! : asset;
   }
   async update(input: ImageAssetUpdate): Promise<ImageAsset[]> {
     if (!input || typeof input.id !== 'string') throw new Error('图片资产配置无效。');
+    if (this.eggy) {
+      if (input.project !== this.eggy.project) throw new Error('工程已切换，不能保存图片地址。');
+      return this.patch(input.id, { name: input.name, tags: input.tags, eggyUri: input.eggyUri, sha256: input.sha256 });
+    }
     return this.patch(input.id, { name: input.name, tags: input.tags, robloxId: input.robloxId });
   }
   async updateRobloxId(id: string, robloxId: string): Promise<ImageAsset[]> {
@@ -164,16 +186,26 @@ export class ImageAssetStore {
       if (asset.library === 'project') {
         const current = (await this.projectStore().list()).find(item => item.id === id);
         if (!current) throw new Error('图片资产不存在。');
-        validateAsset({ ...current, ...changes });
+        validateAsset({ ...current, ...changes, platform: 'roblox' });
         await this.projectStore().patch(id, changes);
         return;
       }
       if (asset.library === 'permanent') await this.migratePermanent();
       const catalog = await this.read(asset.library);
       const index = catalog.assets.findIndex(a => a.id === id);
+      const binding = this.eggy && this.eggy.project + ':' + changes.sha256;
+      if (binding && changes.sha256 !== asset.eggy?.sha256) throw new Error('图片已变化，请重新核对。');
+      if (binding && id === studId) {
+        const { name, tags } = validateAsset({ ...asset, ...changes, platform: 'roblox' });
+        const bindings = { ...catalog.stud?.bindings };
+        if (changes.eggyUri !== undefined) bindings[binding] = eggyUri(changes.eggyUri);
+        catalog.stud = { name, tags, bindings };
+        return this.write(asset.library, catalog);
+      }
       const current = index >= 0 ? catalog.assets[index] : asset.library === 'permanent' ? (builtins as ImageAsset[]).find(a => a.id === id) : undefined;
       if (!current) throw new Error('图片资产不存在。');
       const updated = validateAsset({ ...current, ...changes });
+      if (binding && changes.eggyUri !== undefined) updated.eggyBindings = { ...current.eggyBindings, [binding]: eggyUri(changes.eggyUri) };
       if (index < 0) catalog.assets.push(updated); else catalog.assets[index] = updated;
       await this.write(asset.library, catalog);
     });

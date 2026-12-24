@@ -26,6 +26,8 @@ import { executeCode, getCodeAdapter } from './code-executor';
 import { openInterface, saveInterface, fileVersion } from './automation-files';
 import { createCodexMcpSettingsStore } from './codex-mcp-settings.cjs';
 import { createCursorMcpSettingsStore } from './cursor-mcp-settings.cjs';
+import { eggySend, eggyTarget } from './eggy-export';
+import stud from '../src/assets/images/StudTile.png';
 import { ImageAssetStore, permanentImageRoot } from './image-assets';
 import { watchAssetDirectory } from './asset-watcher';
 import { discoverProjectTypes, projectTypesRoot } from './project-types';
@@ -210,7 +212,6 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       if (request.name === 'uie.project.open') {
         if (typeof a.path !== 'string' || !isAbsolute(a.path)) throw new Error('path 必须是 UIEditorWorkspace 的绝对路径。');
         const project = await openProject(a.path);
-        if (project.manifest.mode === 'eggy') throw new Error('蛋仔派对工程暂不支持自动化编辑。');
         await waitForEditor(() => hubReady && (automationReady || !busy));
         const same = automationReady && activeProject?.path.toLowerCase() === project.path.toLowerCase();
         if (!same) {
@@ -312,12 +313,12 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         case 'settings:cursor:set': return cursorMcpSettings.setEnabled(argument);
         case 'code': {
           if (!activeProject || !automationReady) throw new Error('请先打开工程。');
-          const assets = await new ImageAssetStore(runtime, activeProject.path, permanentImages).list();
+          const assets = activeProject.manifest.mode === 'eggy' ? [] : await new ImageAssetStore(runtime, activeProject.path, permanentImages).list();
           return executeCode(getCodeAdapter(activeProject.manifest.mode), nativeDirectory, argument.document, argument.language, argument.source, assets).catch(error => ({ error: error.message, stage: error.stage ?? 'execution', logs: error.logs ?? [] }));
         }
         case 'assets:import': {
           if (!activeProject || !automationReady) throw new Error('请先打开工程。');
-          return new ImageAssetStore(runtime, activeProject.path, permanentImages).importFile(argument?.library, argument?.filePath);
+          return imageStore().importFile(argument?.library, argument?.filePath);
         }
         case 'file:open': {
           if (!activeProject || !automationReady) throw new Error('请先打开工程。');
@@ -331,6 +332,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           }
           if (library === 'templates' && !['edit', 'copy'].includes(argument.mode)) throw new Error('打开模板必须明确 mode=edit 或 copy；修改原件须经用户提出或同意。');
           const result = await openInterface(activeProject.path, path, library);
+          checkProjectFormat(result.document);
           if (argument.target && result.document.id.toLowerCase() !== argument.target.documentId.toLowerCase()) throw new Error('界面身份已变化，请重新查询。');
           if (argument.mode === 'copy') { documentPath = null; templateVersion = null; return { document: result.document, path: null }; }
           bindFile(result); return result;
@@ -353,10 +355,10 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         case 'file:new': if (!automationReady) throw new Error('请先打开工程。'); documentPath = null; return null;
         case 'file:save': {
           if (!activeProject || !automationReady) throw new Error('请先打开工程。');
-          const location = documentLocation(activeProject.path, documentPath);
-          if (argument.relativePath === undefined && documentPath) return saveBoundFile(documentPath, robloxStrategy.validate(argument.document));
+          const document = projectStrategy(activeProject.manifest.mode).validate(argument.document);
+          if (argument.relativePath === undefined && documentPath) return saveBoundFile(documentPath, document);
           const target = argument.relativePath ?? (documentPath ? relative(join(activeProject.path, 'interfaces'), documentPath) : null);
-          const result = await saveInterface(activeProject.path, target, robloxStrategy.validate(argument.document), argument.relativePath !== undefined);
+          const result = await saveInterface(activeProject.path, target, document, argument.relativePath !== undefined);
           bindFile(result); return result;
         }
         case 'screenshot': {
@@ -613,7 +615,17 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       }
       return { path, document: await writeDocument(path, document) };
     });
-    const imageStore = () => new ImageAssetStore(runtime, requireProject().path, permanentImages);
+    const imageStore = () => {
+      const { path, manifest } = requireProject();
+      return new ImageAssetStore(runtime, path, permanentImages, manifest.mode === 'eggy' ? { project: manifest.id, stud } : undefined);
+    };
+    function eggyWorkspace() {
+      const project = requireProject();
+      if (project.manifest.mode !== 'eggy') throw new Error('请先打开蛋仔工程。');
+      return project.path;
+    }
+    handle('eggy:target', () => eggyTarget(eggyWorkspace()));
+    handle('eggy:send', request => eggySend(eggyWorkspace(), imageStore(), request as import('../src/shared/eggyExport').EggyRequest));
     handle('project:export-mini', async input => {
       const project = requireProject();
       if (project.manifest.mode !== 'mini') throw new Error('此工程不支持 MiniStudio 导出。');
@@ -659,7 +671,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       const store = imageStore();
       const asset = (await store.list()).find(asset => asset.id === id && asset.library === 'project');
       if (!asset) throw new Error('请选择项目图片资产。');
-      const answer = await dialog.showMessageBox(window, { type: 'warning', title: '删除图片资产', message: `确定删除图片“${asset.name}”吗？`, detail: '将删除项目中的原图及 .meta 文件。已引用的节点保留预览快照；不会删除云端 Roblox 资源。', buttons: ['删除', '取消'], defaultId: 1, cancelId: 1 });
+      const answer = await dialog.showMessageBox(window, { type: 'warning', title: '删除图片资产', message: `确定删除图片“${asset.name}”吗？`, detail: asset.eggy ? 'UIEditor 与 Kit 共用此原图和 .eggy.meta，删除后无法撤销。保留云端资源和引用节点。' : '将删除项目中的原图及 .meta 文件。已引用的节点保留预览快照；不会删除云端 Roblox 资源。', buttons: ['删除', '取消'], defaultId: 1, cancelId: 1 });
       if (answer.response !== 0) return null;
       return store.removeProjectImage(asset.id);
     });

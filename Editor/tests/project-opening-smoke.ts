@@ -92,6 +92,36 @@ try {
   assert.equal((await call('uie.project.open', { path: first.path })).workspacePath, first.path);
   await mutate('uie.document.open', { relativePath: 'KeepMe/KeepMe.json' });
   assert.equal((await state()).document.scripts.source, source);
+  const eggyParent = join(root, 'eggy'); await mkdir(eggyParent);
+  const eggy = (await createProject(eggyParent, undefined, undefined, 'eggy')).project;
+  assert.equal((await call('uie.project.open', { path: eggy.path })).projectType, 'eggy');
+  const caps = await call('uie.editor.get_capabilities', { detail: 'summary' });
+  assert.equal(caps.authoring.language, 'luau');
+  assert.equal(caps.runtime.language, 'lua');
+  assert.ok(caps.nodeTypes.includes('EUIButton'));
+  assert.equal(caps.imageAssets, undefined);
+  await mutate('uie.document.new', { name: 'RebirthUI' });
+  const draw = { language: 'luau', source: `
+    local panel = ui.nodes.create("EUILayout", {name="Panel"})
+    local button = ui.nodes.create("EUIButton", {parentId=panel.id, properties={Position=Vector2.new(200,150), TouchEnabled=true}})
+    ui.nodes.setProperties(button.id, {ButtonText="重生", ButtonNormalColor=Color3.fromRGB(10,120,90)})
+  ` };
+  assert.equal((await mutate('uie.code.execute', { ...draw, dryRun: true })).success, true);
+  assert.equal((await state()).document.root.children.length, 0);
+  const drawn = await mutate('uie.code.execute', draw);
+  assert.equal(drawn.success, true, drawn.error);
+  const design = (await state()).document;
+  assert.equal(design.root.children[0].children[0].properties.ButtonText, '重生');
+  assert.equal((await mutate('uie.code.execute', { language: 'luau', source: 'ui.nodes.create("Frame")' })).success, false);
+  assert.deepEqual((await state()).document, design);
+  assert.equal((await mutate('uie.runtime.control', { action: 'run' })).result.ok, true);
+  assert.ok((await raw('uie.debug.screenshot')).content.some((item: any) => item.type === 'image'));
+  await mutate('uie.runtime.control', { action: 'stop' });
+  const saved = await mutate('uie.document.save', { relativePath: 'RebirthUI.json' });
+  await mutate('uie.document.save', {});
+  await mutate('uie.document.new', { name: 'Blank' });
+  await mutate('uie.document.open', { relativePath: saved.relativePath, discardChanges: true });
+  assert.deepEqual((await state()).document, design);
   await app.close(); app = undefined;
 
   // Real cold start through stdio, using the persisted launch configuration, not Playwright.

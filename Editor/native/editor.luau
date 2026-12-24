@@ -85,6 +85,10 @@ function nodes.setProperties(id, properties)
         end
         node.properties[key] = clone(encoded)
         if key == "Image" then node.imageAssetId = nil end
+        if node.eggyImages and node.eggyImages[key] then
+            node.eggyImages[key] = nil
+            if not next(node.eggyImages) then node.eggyImages = nil end
+        end
     end
     changed()
 end

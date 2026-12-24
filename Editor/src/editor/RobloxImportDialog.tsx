@@ -5,6 +5,27 @@ import type { RobloxImportTask, ToolkitAPI } from '../shared/toolkit';
 import { findUnconfiguredRobloxImages, type UnconfiguredRobloxImage } from '../shared/robloxImport';
 import { ImageUploadDialog } from './ImageUploadDialog';
 
+export function MissingImages({ images, busy, offline, onUpload, onAll, onClose, children }: {
+  images: { key: string; dataUrl: string; name: string; nodePaths: string[]; blocked?: boolean }[];
+  busy: boolean; offline?: boolean; onUpload(index: number): void; onAll(): void; onClose(): void; children?: React.ReactNode;
+}) {
+  return <section className="roblox-import-images" aria-labelledby="roblox-import-images-title">
+    <h3 id="roblox-import-images-title">有图片尚未上传，导出已暂停</h3>
+    <div className="roblox-import-missing-list" role="list" aria-label="尚未上传的图片">
+      {images.map((image, i) => <article key={image.key} className="roblox-import-missing-image" role="listitem">
+        {image.dataUrl ? <img src={image.dataUrl} alt={`${image.name}预览`} /> : <span />}
+        <div><strong>{image.name}</strong><small>{image.nodePaths.join('、')}</small><span>{image.blocked ? '原图缺失' : '未上传'}</span></div>
+        <button type="button" disabled={busy || offline || image.blocked} aria-label={`上传 ${image.name}`} onClick={() => onUpload(i)}>{image.blocked ? '请重新绑定' : '上传'}</button>
+      </article>)}
+    </div>
+    <div className="new-interface-actions">
+      {children}
+      <button type="button" disabled={busy || offline || images.some(image => image.blocked)} onClick={onAll}>全部上传（{images.length}）</button>
+      <button type="button" disabled={busy} onClick={onClose}>取消导出</button>
+    </div>
+  </section>;
+}
+
 declare global { interface Window { toolkit: ToolkitAPI } }
 interface UploadSession { mode: 'single' | 'all'; images: UnconfiguredRobloxImage[]; index: number }
 
@@ -91,20 +112,8 @@ export function RobloxImportDialog({ document, imageAssets, saveAssetId, onClose
 
   return <dialog ref={dialog} className="new-interface-dialog roblox-import-dialog" aria-labelledby="roblox-import-title" onCancel={event => { if (busy || waiting) event.preventDefault(); else onClose(); }}>
     <h2 id="roblox-import-title">导出到 Roblox</h2>
-    {!imagesReady ? <section className="roblox-import-images" aria-labelledby="roblox-import-images-title">
-      <h3 id="roblox-import-images-title">有图片尚未上传，导出已暂停</h3>
-      <div className="roblox-import-missing-list" role="list" aria-label="尚未上传的图片">
-        {missingImages.map(image => <article key={image.key} className="roblox-import-missing-image" role="listitem">
-          <img src={image.dataUrl} alt={`${image.name}预览`} />
-          <div><strong>{image.name}</strong><small>{image.nodePaths.join('、')}</small><span>未上传</span></div>
-          <button type="button" disabled={busy || !!uploadSession} aria-label={`上传 ${image.name}`} onClick={() => startSingle(image)}>上传</button>
-        </article>)}
-      </div>
-      <div className="new-interface-actions">
-        <button type="button" disabled={busy || !!uploadSession} onClick={startAll}>全部上传（{missingImages.length}）</button>
-        <button type="button" disabled={busy || !!uploadSession} onClick={onClose}>取消导出</button>
-      </div>
-    </section> : <>
+    {!imagesReady ? <MissingImages images={missingImages} busy={busy || !!uploadSession}
+      onUpload={i => startSingle(missingImages[i])} onAll={startAll} onClose={onClose} /> : <>
       <p>界面：{snapshot?.root.name ?? document.root.name}</p>
       {failure ? <div role="alert"><strong>导出失败</strong><span>{failure}</span></div>
         : task ? <div className={`import-result ${task.status}`} role="status"><span>{task.message}</span>{task.status === 'succeeded' && <span>请在 Studio 保存场景。</span>}</div>

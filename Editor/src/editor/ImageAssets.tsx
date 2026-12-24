@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DocumentEditor } from './useDocumentEditor';
-import { normalizeRobloxId, type ImageAsset } from '../shared/imageAssets';
+import { EggyUploadDialog } from './EggyDialogs';
+import { assetGroup } from '../shared/eggyExport';
+import { eggyUri, normalizeRobloxId, type ImageAsset } from '../shared/imageAssets';
 import { ImageUploadDialog } from './ImageUploadDialog';
 import { ImageFolderDialog } from './ImageFolderDialog';
 import { Folder } from 'lucide-react';
@@ -16,6 +18,7 @@ export function ImageAssets({ editor, library, selectedId, select }: {
   const menuElement = useRef<HTMLDivElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const scope = library === '永久图片' ? 'permanent' : 'project';
+  const eggy = editor.strategy.mode === 'eggy';
   const assets = editor.imageAssets.filter(a => a.library === scope && (scope !== 'project' || (a.folder ?? '') === folder));
   const subfolders = folders.filter(path => path.startsWith(folder ? `${folder}/` : '') && !path.slice(folder ? folder.length + 1 : 0).includes('/'));
   const asset = assets.find(a => a.id === menu?.id);
@@ -96,7 +99,7 @@ export function ImageAssets({ editor, library, selectedId, select }: {
     event.preventDefault(); openMenu(null, event.clientX, event.clientY);
   }}>
     <div className="image-asset-list">
-      <button disabled={editor.busy} onClick={() => void importLocalImage()} title={`导入到${library}，仅本地使用，不会上传 Roblox`}>导入本地图片</button>
+      <button disabled={editor.busy} onClick={() => void importLocalImage()} title={`导入到${library}，仅本地使用，不会上传${eggy ? '蛋仔' : ' Roblox'}`}>导入本地图片</button>
       {scope === 'project' && <div className="image-folder-path">
         {folder && <button disabled={editor.busy} onClick={() => { if (editor.clearAssetInspection()) { setFolder(folder.split('/').slice(0, -1).join('/')); setMenu(null); } }}>返回上级</button>}
         <span>{folder || '项目图片根目录'}</span>
@@ -118,7 +121,7 @@ export function ImageAssets({ editor, library, selectedId, select }: {
               openMenu(a.id, event.clientX || bounds.left, event.clientY || bounds.bottom);
             }}>
             <span className="ui-asset-preview image-checker"><img src={a.previewImage.dataUrl} alt="" /></span>
-            <span className="ui-asset-name">{a.name}</span><small>{a.usage === 'placeholder' ? '占位图 · ' : ''}{a.robloxId ? '已配置 ID' : '仅本地'}</small>
+            <span className="ui-asset-name">{a.name}</span><small>{a.usage === 'placeholder' ? '占位图 · ' : ''}{eggy ? a.eggy?.uri ? '已配置地址' : '仅本地' : a.robloxId ? '已配置 ID' : '仅本地'}</small>
           </button>
         </div>)}
       </div>}
@@ -130,13 +133,17 @@ export function ImageAssets({ editor, library, selectedId, select }: {
       {menu && asset && createPortal(<div ref={menuElement} className="asset-context-menu" role="menu" aria-label="图片资产操作" style={{ left: menu.x, top: menu.y, fontSize: 12 }}
         onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setMenu(null); } }}
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }}>
-        <button role="menuitem" autoFocus disabled={editor.busy} onClick={() => { setMenu(null); editor.useImage(asset); }}>应用到选中节点</button>
+        <button role="menuitem" autoFocus disabled={editor.busy} onClick={() => { setMenu(null); editor.useImage(asset); }}>应用到选中节点{eggy && editor.selected.className === 'EUIButton' ? '（正常）' : ''}</button>
+        {eggy && editor.selected.className === 'EUIButton' && <>
+          <button role="menuitem" onClick={() => { setMenu(null); editor.useImage(asset, false, 'PressImage'); }}>应用到按下图片</button>
+          <button role="menuitem" onClick={() => { setMenu(null); editor.useImage(asset, false, 'DisableImage'); }}>应用到禁用图片</button>
+        </>}
         <button role="menuitem" disabled={editor.busy} onClick={() => { setMenu(null); editor.useImage(asset, true); }}>插入图片节点</button>
         <button role="menuitem" disabled={editor.busy} onClick={() => void openDirectory(asset.id)}>打开目录</button>
-        <button role="menuitem" disabled={!asset.robloxId} onClick={() => {
+        <button role="menuitem" disabled={!(asset.eggy?.uri ?? asset.robloxId)} onClick={() => {
           setMenu(null);
-          void navigator.clipboard.writeText(asset.robloxId).catch(cause => setError(String(cause)));
-        }}>复制 ID</button>
+          void navigator.clipboard.writeText(asset.eggy?.uri ?? asset.robloxId).catch(cause => setError(String(cause)));
+        }}>{eggy ? '复制资源地址' : '复制 ID'}</button>
         {scope === 'project' && <>
           <button role="menuitem" disabled={editor.busy} onClick={() => { setMenu(null); setFolderDialog({ mode: 'move', id: asset.id }); }}>移动到文件夹…</button>
           <button role="menuitem" disabled={editor.busy} onClick={() => void removeImage(asset.id)}>删除图片…</button>
@@ -159,29 +166,30 @@ export function ImageAssets({ editor, library, selectedId, select }: {
 }
 
 export function ImageAssetProperties({ editor, asset }: { editor: DocumentEditor; asset: ImageAsset }) {
+  const address = asset.eggy?.uri ?? asset.robloxId;
   const [name, setName] = useState(asset.name), [tags, setTags] = useState(asset.tags);
-  const [robloxId, setRobloxId] = useState(asset.robloxId);
+  const [robloxId, setRobloxId] = useState(address);
   const [message, setMessage] = useState(''), [pending, setPending] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const previous = useRef(asset);
   useEffect(() => {
     const old = previous.current;
-    const edited = name !== old.name || tags !== old.tags || robloxId !== old.robloxId;
-    if (!edited || (name === asset.name && tags === asset.tags && robloxId === asset.robloxId)) {
-      setName(asset.name); setTags(asset.tags); setRobloxId(asset.robloxId);
+    const edited = name !== old.name || tags !== old.tags || robloxId !== (old.eggy?.uri ?? old.robloxId);
+    if (!edited || (name === asset.name && tags === asset.tags && robloxId === address)) {
+      setName(asset.name); setTags(asset.tags); setRobloxId(address);
     } else setMessage('资产配置已在其他入口更新；当前未保存输入保留，请核对后保存。');
     previous.current = asset;
-  }, [asset.name, asset.tags, asset.robloxId]);
+  }, [asset.name, asset.tags, address]);
   let effective = '', invalid = '';
-  try { effective = normalizeRobloxId(robloxId); } catch (cause) { invalid = String(cause); }
-  const changed = name !== asset.name || tags !== asset.tags || robloxId !== asset.robloxId;
+  try { effective = asset.eggy ? eggyUri(robloxId) : normalizeRobloxId(robloxId); } catch (cause) { invalid = String(cause); }
+  const changed = name !== asset.name || tags !== asset.tags || robloxId !== address;
   useLayoutEffect(() => { editor.setAssetConfigurationDirty(changed); return () => editor.setAssetConfigurationDirty(false); }, [changed, editor.setAssetConfigurationDirty]);
   async function save() {
     setPending(true); setMessage('');
     try {
-      const assets = await editor.configureImage({ id: asset.id, name, tags, robloxId });
+      const assets = await editor.configureImage({ id: asset.id, name, tags, robloxId, ...(asset.eggy && { project: editor.projectId, sha256: asset.eggy.sha256, eggyUri: robloxId !== address ? robloxId : undefined }) });
       const saved = assets.find(a => a.id === asset.id)!;
-      setName(saved.name); setTags(saved.tags); setRobloxId(saved.robloxId); setMessage('配置已保存。');
+      setName(saved.name); setTags(saved.tags); setRobloxId(saved.eggy?.uri ?? saved.robloxId); setMessage('配置已保存。');
     } catch (cause) { setMessage(String(cause)); } finally { setPending(false); }
   }
   return <form className="image-asset-properties editor-fields" aria-label="图片资产属性" onSubmit={event => { event.preventDefault(); void save(); }}>
@@ -190,16 +198,20 @@ export function ImageAssetProperties({ editor, asset }: { editor: DocumentEditor
       <div className="image-asset-config-fields">
         <label>名称<input aria-label="图片资产名称" maxLength={100} value={name} onChange={e => setName(e.target.value)} /></label>
         <label>标签<input aria-label="图片资产标签" maxLength={500} value={tags} onChange={e => setTags(e.target.value)} /></label>
-        <label>Roblox 资源 ID<input aria-label="Roblox 资源 ID" value={robloxId} onChange={e => setRobloxId(e.target.value)} placeholder="数字或 rbxassetid://…" /></label>
-        <p className="property-note">{invalid || effective || '未配置，仅本地预览'}<br />{effective ? '已配置，Roblox 审核与游戏权限尚未验证。' : '可通过 Toolkit 上传，或手动填写图片资源 ID。'}</p>
+        {asset.eggy ? <>
+          <label>资源地址<input aria-label="资源地址" value={robloxId} onChange={e => setRobloxId(e.target.value)} placeholder="official://image/… 或 custom://…" /></label>
+          <p className="property-note">{invalid || asset.eggy.warning || (effective ? '已配置地址' : '仅本地')}</p>
+        </> : <><label>Roblox 资源 ID<input aria-label="Roblox 资源 ID" value={robloxId} onChange={e => setRobloxId(e.target.value)} placeholder="数字或 rbxassetid://…" /></label>
+        <p className="property-note">{invalid || effective || '未配置，仅本地预览'}<br />{effective ? '已配置，Roblox 审核与游戏权限尚未验证。' : '可通过 Toolkit 上传，或手动填写图片资源 ID。'}</p></> }
         <div className="image-asset-actions"><button type="submit" disabled={!changed || !!invalid || !name.trim()}>保存配置</button>
-          <button type="button" disabled={changed} onClick={() => setUploadOpen(true)}>{asset.robloxId ? '上传到 Roblox（替换 ID）' : '上传到 Roblox'}</button>
+          <button type="button" disabled={changed} onClick={() => setUploadOpen(true)}>{asset.eggy ? address ? '上传到蛋仔（替换地址）' : '上传到蛋仔' : asset.robloxId ? '上传到 Roblox（替换 ID）' : '上传到 Roblox'}</button>
         </div>
         {changed && <p className="property-note">请先保存配置，再上传图片。</p>}
         {message && <p role="status">{message}</p>}
       </div>
     </fieldset>
-    {uploadOpen && <ImageUploadDialog image={{ assetId: asset.id, name: asset.name }} onClose={() => setUploadOpen(false)} saveId={async id => {
+    {uploadOpen && asset.eggy && <EggyUploadDialog editor={editor} groups={[assetGroup(asset)]} onClose={() => setUploadOpen(false)} />}
+    {uploadOpen && !asset.eggy && <ImageUploadDialog image={{ assetId: asset.id, name: asset.name }} onClose={() => setUploadOpen(false)} saveId={async id => {
       await editor.configureImageRobloxId(asset.id, id);
       setRobloxId(id); setMessage('上传成功，ID 已自动保存。');
     }} />}

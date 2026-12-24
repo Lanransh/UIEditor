@@ -51,6 +51,6 @@ export async function executeCode(adapter: CodeAdapter, directory: string, docum
 }
 export function getCodeAdapter(projectType: string): CodeAdapter {
   if (projectType === 'roblox') return robloxCodeAdapter;
-  if (projectType === 'mini') return { ...robloxCodeAdapter, strategy: projectStrategy('mini') };
+  if (projectType === 'mini' || projectType === 'eggy') return { ...robloxCodeAdapter, strategy: projectStrategy(projectType) };
   throw new Error(`未注册 ${projectType} 的代码执行器。`);
 }

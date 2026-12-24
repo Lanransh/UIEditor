@@ -71,6 +71,7 @@ window.toolkit = {
 } as unknown as ToolkitAPI;
 
 const editor = {
+  strategy,
   projectPath: 'C:/Project',
   path: 'C:/Project/interfaces/FirstUI.rbxui.json',
   documentAssetRevision: 0,

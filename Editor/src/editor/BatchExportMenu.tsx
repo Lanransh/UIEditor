@@ -6,6 +6,14 @@ import { findUnconfiguredRobloxImages } from '../shared/robloxImport';
 import type { BatchExportItem, BatchExportStatus } from './batchExport';
 import { createBatchExportSnapshot, runSequentialExport } from './batchExport';
 import type { DocumentEditor } from './useDocumentEditor';
+import { prepareEggy, type EggyTarget, type EggyTask } from '../shared/eggyExport';
+import { connectEggy, sendEggy, taskMessage } from './eggyDelivery';
+import type { BatchTask } from './batchExport';
+
+function batchTask(task: EggyTask, name: string): BatchTask {
+  return { id: task.taskId, name, message: taskMessage(task),
+    status: task.state === 'success' ? 'succeeded' : task.state === 'saveFailed' ? 'failed' : task.state };
+}
 
 const statusText: Record<BatchExportStatus, string> = {
   queued: '等待导出', loading: '读取界面', submitting: '提交中', waiting: '等待 Studio', succeeded: '已完成', failed: '失败',
@@ -20,6 +28,9 @@ function StatusIcon({ status }: { status: BatchExportStatus }) {
 }
 
 export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
+  const eggy = editor.strategy.mode === 'eggy';
+  const original = useRef<EggyTarget | undefined>(undefined);
+  const known = useRef(new Map<string, string>());
   const menu = useRef<HTMLDetailsElement>(null);
   const running = useRef(false);
   const mounted = useRef(false);
@@ -89,8 +100,10 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
     if (mounted.current) setQueue(current => current.map(item => item.path === updated.path ? updated : item));
   }
 
-  async function start(resume = false) {
-    const batch: BatchExportItem[] = resume
+  async function start(resume = false, retry = false) {
+    const batch: BatchExportItem[] = retry
+      ? queue.filter(item => item.status === 'failed').map(item => ({ ...item, task: undefined }))
+      : resume
       ? queue.filter(item => ['stopped', 'uncertain', 'skipped'].includes(item.status))
       : chosen.map(asset => ({ ...asset, status: 'queued', message: '等待导出…' }));
     if (running.current || editor.busy || !batch.length || (!resume && pending)) return;
@@ -102,6 +115,27 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
     setError('');
     if (!resume) setQueue(batch);
     try {
+      if (eggy) {
+        if (!resume) { original.current = undefined; known.current.clear(); }
+        const target = await connectEggy(editor.projectPath, original.current);
+        original.current = target;
+        setTargetId(editor.projectName + ' · ' + target.mapName + ' · ' + target.mapId);
+        const images = await editor.refreshImages();
+        await runSequentialExport(batch, {
+          eggy: true, signal: operation.signal, onUpdate: updateItem,
+          load: async path => {
+            const result = await window.documents.previewAsset(path, 'project');
+            if (!result.ok) throw new Error(result.error);
+            const plan = await prepareEggy(editor.strategy.validate(result.value.document), images, editor.projectId, known.current);
+            if (plan.missing.length) throw new Error(`有 ${plan.missing.length} 张图片未配置地址，请先用单界面导出处理。\n${plan.warnings.join('\n')}`);
+            return { snapshot: plan.snapshot, warnings: plan.warnings };
+          },
+          validationError: () => '',
+          submit: async document => batchTask(await sendEggy({ target, taskId: crypto.randomUUID(), action: 'export', document }), document.name),
+          status: async task => batchTask(await sendEggy({ target, taskId: task.id, action: 'task' }), task.name),
+        });
+        return;
+      }
       const discovered = await window.toolkit.discover();
       if (operation.signal.aborted) throw new Error('队列已停止。');
       if (!discovered.ok) throw new Error(discovered.error);
@@ -137,6 +171,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
       if (!mounted.current) return;
       const message = cause instanceof Error ? cause.message : String(cause);
       if (!operation.signal.aborted) setError(message);
+      if (eggy && resume) return;
       setQueue(current => current.map(item => item.status === 'queued' || item.status === 'loading' || item.status === 'submitting'
         ? { ...item, status: operation.signal.aborted ? 'skipped' : 'failed', message } : item));
     } finally {
@@ -191,6 +226,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
         <div>
           <strong>多选导出</strong>
           <span>按顺序导出项目UI的已保存版本</span>
+          {eggy && targetId && <small>{targetId}</small>}
         </div>
         <button type="button" className="batch-export-refresh" title="刷新项目UI列表" aria-label="刷新项目UI列表"
           disabled={active || loading} onClick={() => { menu.current?.querySelector('summary')?.focus(); setRevision(value => value + 1); }}>
@@ -212,10 +248,12 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
             <span className="batch-export-copy">
               <strong>{asset.name}</strong>
               <small title={asset.path}>{location?.relativePath ?? asset.name}</small>
+              {eggy && item?.message && <small title={item.message}>{item.message}</small>}
+              {!!item?.warnings?.length && <small title={item.warnings.join('\n')}>警告（{item.warnings.length}）{item.warnings.join('、')}</small>}
             </span>
             {item ? <span className={`batch-export-status ${item.status}`} title={item.message}>
               <StatusIcon status={item.status} />
-              {statusText[item.status]}
+              {eggy && item.status === 'waiting' ? '等待回执' : statusText[item.status]}
             </span> : <span className={`batch-export-status ${checked ? 'queued' : 'muted'}`}><Circle size={10} aria-hidden="true" />{checked ? '已选择' : '未选择'}</span>}
           </label>;
         })}
@@ -235,11 +273,13 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
         </span>
       </div>}
       <footer className="batch-export-footer">
-        <span>已选 {chosen.length} 个</span>
+        <span>已选 {chosen.length} 个{eggy && !!queue.length && !active && ` · ${queue.filter(item => item.status === 'skipped').length} 跳过`}</span>
         <div className="batch-export-actions">
+          {eggy && !active && !pending && !!failed && <button type="button" disabled={busy} onClick={() => void start(true, true)}>重试失败项</button>}
+          {eggy && !active && !pending && queue.some(item => item.status === 'skipped') && <button type="button" disabled={busy} onClick={() => void start(true)}>继续队列</button>}
           {active ? <button type="button" disabled={stopping} onClick={stop}>{stopping ? '正在停止…' : '停止队列'}</button>
             : pending ? <>
-              {pending.task && <button type="button" disabled={busy} onClick={() => void cancelTask()}>取消当前任务</button>}
+              {!eggy && pending.task && <button type="button" disabled={busy} onClick={() => void cancelTask()}>取消当前任务</button>}
               <button type="button" className="batch-export-start" disabled={busy} onClick={() => void start(true)}>{pending.task ? '继续队列' : '重试当前项'}</button>
             </> : <button type="button" className="batch-export-start" disabled={busy || loading || chosen.length === 0} onClick={() => void start()}>
               {`开始导出${chosen.length ? `（${chosen.length}）` : ''}`}

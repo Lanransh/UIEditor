@@ -20,14 +20,17 @@ export const EggyRuntime: PlatformRuntime = {
 
 class EggySession extends LuaWorkerSession {
   private touch?: Touch;
+  private imageSources = new Map<string, UINode>();
 
   start() {
     const { root, scripts } = this.frame.document;
     const nodes: Preview['nodes'] = [];
-    function add({ children, ...node }: UINode, parent: number) {
+    const add = (source: UINode, parent: number) => {
+      const { children, eggyImages, ...node } = source;
+      if (eggyImages) this.imageSources.set(node.id, source);
       const index = nodes.push({ ...node, parent });
       children.forEach(child => add(child, index));
-    }
+    };
     add(root, 0);
     const defaults = Object.fromEntries(Object.keys(eggyNodes).map(type => [type, strategy.createNode(type).properties]));
     return this.request({ type: 'start', canvas: this.frame.document.canvas, nodes, defaults, ...scripts });
@@ -90,6 +93,12 @@ class EggySession extends LuaWorkerSession {
     for (const { parent, ...node } of result.nodes) {
       if (tree.length ? !tree[parent - 1] : parent !== 0 || node.id !== this.frame.document.root.id) throw new Error('EUI 父级无效。');
       const item: UINode = { ...node, children: [] };
+      const source = this.imageSources.get(node.id);
+      if (source?.eggyImages) {
+        for (const [field, binding] of Object.entries(source.eggyImages)) {
+          if (node.properties[field] === source.properties[field]) (item.eggyImages ??= {})[field] = binding;
+        }
+      }
       if (parent) tree[parent - 1].children.push(item);
       tree.push(item);
     }

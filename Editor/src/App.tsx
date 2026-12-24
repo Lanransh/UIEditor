@@ -10,6 +10,7 @@ import { ScriptPanel, RuntimeOutput } from './editor/ScriptPanel';
 import { NewInterfaceDialog } from './editor/NewInterfaceDialog';
 import { SaveDocumentDialog } from './editor/SaveDocumentDialog';
 import { NewProjectDialog } from './editor/NewProjectDialog';
+import { EggyExportDialog } from './editor/EggyDialogs';
 import { RobloxImportDialog } from './editor/RobloxImportDialog';
 import { McpSettings } from './editor/McpSettings';
 import { StyleLibraryDialog } from './editor/StyleLibraryDialog';
@@ -246,10 +247,11 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
           <button disabled={editor.busy || !history.canRedo} title={history.redoLabel ?? undefined} onClick={history.redo}>重做 <span>Ctrl+Y / Ctrl+Shift+Z</span></button>
         </div>
       </details>
-      {project.manifest.mode === 'roblox' && <BatchExportMenu editor={editor} />}
+      {project.manifest.mode !== 'mini' && <BatchExportMenu editor={editor} />}
     </header>
     {creatingInterface && <NewInterfaceDialog mini={project.manifest.mode !== 'roblox'} onCancel={() => setCreatingInterface(false)} onCreate={name => { setCreatingInterface(false); void editor.newDocument(name); }} />}
     {savingTemplate && <SaveDocumentDialog editor={editor} onClose={() => setSavingTemplate(false)} />}
+    {importing && !editor.runtime.active && project.manifest.mode === 'eggy' && <EggyExportDialog editor={editor} onClose={() => setImporting(false)} />}
     {importing && !editor.runtime.active && project.manifest.mode === 'roblox' && <RobloxImportDialog document={editor.document} imageAssets={editor.imageAssets}
       saveAssetId={async (id, robloxId) => { await editor.configureImageRobloxId(id, robloxId); }}
       onClose={() => setImporting(false)} />}
@@ -289,7 +291,7 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
                 return action ? { ...button, miniAction: action } : button;
               }, '绑定 Mini 点击动作');
             }} /></label>}
-          {project.manifest.mode !== 'eggy' && !editor.runtime.active && <button className="runtime-import" disabled={!editor.hasDocument || editor.busy} onClick={() => project.manifest.mode === 'mini' ? void editor.exportMini() : setImporting(true)}>导出</button>}
+          {!editor.runtime.active && <button className="runtime-import" disabled={!editor.hasDocument || editor.busy} onClick={() => project.manifest.mode === 'mini' ? void editor.exportMini() : setImporting(true)}>{project.manifest.mode === 'eggy' ? '导出到蛋仔' : '导出'}</button>}
         </div>
         {editor.location?.library === 'templates' && <div className="template-editing-banner" role="status" title={editor.path ?? undefined}>编辑模板 · {editor.location.relativePath}{editor.dirty ? ' · 未保存' : ''}</div>}
         <nav className="workspace-tabs" aria-label="工作区页签">{(['design', 'source', 'integration'] as const).map((tab, index) => <button key={tab} aria-pressed={workspaceTab === tab} disabled={!editor.hasDocument} onClick={() => setWorkspaceTab(tab)}>{['界面', '交互脚本', '接入脚本'][index]}</button>)}</nav>
@@ -307,7 +309,7 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
     <section className="panel assets" aria-label="底部面板">
       <nav className="bottom-tabs" aria-label="底部页签">
         <button aria-pressed={bottomTab === 'assets'} onClick={() => changeBottomTab('assets')}><FolderOpen size={16} />UI 资产</button>
-        {project.manifest.mode !== 'eggy' && <button aria-pressed={bottomTab === 'images'} onClick={() => changeBottomTab('images')}>图片资产</button>}
+        <button aria-pressed={bottomTab === 'images'} onClick={() => changeBottomTab('images')}>图片资产</button>
         <button aria-pressed={bottomTab === 'output'} onClick={() => changeBottomTab('output')}>输出</button>
         <span className="assets-location">{bottomTab !== 'output' ? assetLibrary : editor.runtime.active ? '运行中' : '已停止'}</span>
       </nav>

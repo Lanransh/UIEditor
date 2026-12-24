@@ -1,6 +1,27 @@
 # 制作 API
 
-蛋仔工程使用世界编辑器状态同步（SE）。本机官方技能 eggy-se-ui-dev 负责区分编辑态、客户端和试玩。App 使用 eggy-ui，不能通过 UIEditor MCP 修改蛋仔设计或直接导出原生节点。
+蛋仔工程使用世界编辑器状态同步（SE）。App 通过 UIEditor MCP 编辑 eggy-ui 设计，不直接导出原生节点。
+
+## 在 UIEditor 中绘制
+
+1. 用 `uie.editor.get_state` 核实工作区、`projectType: eggy` 和未保存状态。调用 `uie.editor.get_capabilities` 查看制作接口，按 className 查询属性与子节点限制。若 authoring.api 为空，检查正在运行的版本。
+2. 用 `uie.document.new` 新建或 `uie.document.open` 打开界面。写操作使用最新会话和修订号。
+3. 将以下制作代码作为 `uie.code.execute` 的 source，language 选 `luau`。先用 `dryRun: true` 验证，成功后正式执行一次。不要使用 Roblox 节点或资产工具。
+
+```lua
+local panel = ui.nodes.create("EUILayout", {name="PanelBox"})
+local button = ui.nodes.create("EUIButton", {
+    name="RebirthBtn", parentId=panel.id,
+    properties={Position=Vector2.new(200,150), TouchEnabled=true}
+})
+ui.nodes.setProperties(button.id, {ButtonText="重生", ButtonNormalColor=Color3.fromRGB(10,120,90)})
+```
+
+4. 用 `uie.debug.screenshot` 核对布局，按运行 API 预览 Lua 5.4 脚本。停止预览后用 `uie.document.save` 保存并重开核对。制作代码不写入运行脚本。
+
+## 在世界编辑器中制作原生节点
+
+本机官方技能 eggy-se-ui-dev 负责区分编辑态、客户端和试玩。以下 CLI 与 EUIService 仅用于原生地图操作。
 
 按 eggy-se-editor-cli 用 `editor-instances list` 核对地图。多实例时显式指定 `--editor-instance`，用 `status` 确认 `editor_mode` 为 `se`。地图、关卡或画布归属不明时先确认。
 按 eggy-editor-eui-ops-se 查当前版本的 editor-eui-api.md 和 eui-node-property.md。CLI 缺失时继续能独立完成的检查。
@@ -22,7 +43,16 @@
 
 ## 导入本地图片
 
+App 可在 `EUIImage.Image` 使用已获授权的小型 PNG 预览图（`data:image/png;base64,...`），
+保持比例居中显示。此值仅用于 App 预览，不传给原生 API。接入地图前逐项换成核实的蛋仔图片地址。
+
 缺少可用地址时保留可替换的图片节点，记录资源缺口。不要将本机路径或 `builtin:eggy:stud` 传给原生 API。App 的 Stud 使用小图平铺；地图中换用已核实的纹理，缺失时保留底色、高光和压边并说明差异。
+
+## 运行时测试列表
+
+- 在运行副本中查询列表 ID。用 `uie.runtime.drag` 模拟手指滑动，例如从 `{x:0.5,y:0.9}` 拖到 `{x:0.5,y:0.1}`。坐标以节点左上角为原点，向下为正。起点必须落在可见目标或其子节点上。
+- 用 `uie.runtime.scroll` 的 `to` 或 `delta` 直接定位已开启滚动的 EUIListView。纵向用 y，横向用 x，单位是内容像素。用返回的 position、range 或 `uie.debug.get_diagnostics` 的 `interaction.lists` 核对实际位置和范围。
+- `uie.runtime.click` 按 ID 触发逻辑。可见节点未开启 TouchEnabled 或已禁用时，返回 `dispatched=false` 和 `reason="disabled"`。验证玩家能否点到时，还需检查滚动后目标的位置、裁切和遮挡。
 
 ## 历史、文件与运行边界
 

@@ -3,19 +3,24 @@ import type { UIDocument } from '../shared/uiDocument';
 import { resolveImageAssets, type ImageAsset } from '../shared/imageAssets';
 
 export type BatchExportStatus = 'queued' | 'loading' | 'submitting' | 'waiting' | 'succeeded' | 'failed' | 'stopped' | 'uncertain' | 'skipped';
+export type BatchTask = RobloxImportTask | {
+  id: string; name: string; status: 'running' | 'unknown' | 'succeeded' | 'failed' | 'cancelled'; message: string;
+};
 export interface BatchExportItem {
   path: string;
   name: string;
   status: BatchExportStatus;
   message: string;
+  warnings?: string[];
   document?: UIDocument;
-  task?: RobloxImportTask;
+  task?: BatchTask;
 }
 interface BatchExportHooks {
-  load(path: string): Promise<UIDocument>;
+  load(path: string): Promise<UIDocument | { snapshot: UIDocument; warnings: string[] }>;
   validationError(document: UIDocument): string;
-  submit(document: UIDocument): Promise<RobloxImportTask>;
-  status(task: RobloxImportTask): Promise<RobloxImportTask>;
+  submit(document: UIDocument): Promise<BatchTask>;
+  status(task: BatchTask): Promise<BatchTask>;
+  eggy?: boolean;
   wait?(milliseconds: number): Promise<void>;
   onUpdate(item: BatchExportItem): void;
   signal?: AbortSignal;
@@ -32,7 +37,7 @@ export function createBatchExportSnapshot(document: UIDocument, assets: ImageAss
   return snapshot;
 }
 
-const terminal = new Set<RobloxImportTask['status']>(['succeeded', 'failed', 'cancelled']);
+const terminal = new Set<BatchTask['status']>(['succeeded', 'failed', 'cancelled']);
 function delay(milliseconds: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.resolve();
   return new Promise(resolve => {
@@ -42,11 +47,11 @@ function delay(milliseconds: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-export async function runSequentialExport(assets: Pick<BatchExportItem, 'path' | 'name' | 'document' | 'task'>[], hooks: BatchExportHooks): Promise<BatchExportItem[]> {
+export async function runSequentialExport(assets: Pick<BatchExportItem, 'path' | 'name' | 'document' | 'task' | 'warnings'>[], hooks: BatchExportHooks): Promise<BatchExportItem[]> {
   const results: BatchExportItem[] = [];
   function skipRemaining(index: number) {
     for (const asset of assets.slice(index)) {
-      const status = asset.task && !terminal.has(asset.task.status) ? 'stopped' : asset.document ? 'uncertain' : 'skipped';
+      const status = asset.task && !terminal.has(asset.task.status) ? 'stopped' : asset.document && !hooks.eggy ? 'uncertain' : 'skipped';
       const item: BatchExportItem = { ...asset, status, message: status === 'skipped' ? '队列已停止，尚未导出。'
         : '队列已停止，当前提交仍未确认结束。' };
       results.push(item); hooks.onUpdate(item);
@@ -64,16 +69,21 @@ export async function runSequentialExport(assets: Pick<BatchExportItem, 'path' |
     try {
       let task = asset.task;
       if (!task) {
-        const document = asset.document ?? await hooks.load(asset.path);
+        const loaded = asset.document ?? await hooks.load(asset.path);
         if (hooks.signal?.aborted) { skipRemaining(index); break; }
+        const document = 'snapshot' in loaded ? loaded.snapshot : loaded;
+        if ('snapshot' in loaded) item.warnings = loaded.warnings;
         const validationError = hooks.validationError(document);
         if (validationError) throw new Error(validationError);
         update({ status: 'submitting', message: '正在提交到 Toolkit…', document });
         task = await hooks.submit(document);
-        update({ task, document: undefined });
+        update({ task, document: hooks.eggy ? document : undefined });
+      } else if (hooks.eggy) {
+        task = await hooks.status(task);
+        update({ task });
       }
       update({ status: 'waiting', message: task.message || '等待 Studio 回执…' });
-      while (!terminal.has(task.status)) {
+      while (task.status !== 'unknown' && !terminal.has(task.status)) {
         await (hooks.wait ? hooks.wait(1800) : delay(1800, hooks.signal));
         if (hooks.signal?.aborted) break;
         try {
@@ -85,9 +95,10 @@ export async function runSequentialExport(assets: Pick<BatchExportItem, 'path' |
         }
         if (hooks.signal?.aborted) break;
       }
-      if (task.status === 'succeeded') update({ status: 'succeeded', message: task.message || '已导出到 Studio' });
+      if (task.status === 'unknown') update({ status: 'uncertain', message: '回执不明，队列已暂停。' + task.message });
+      else if (task.status === 'succeeded') update({ status: 'succeeded', document: undefined, message: task.message || '已导出到 Studio' });
       else if (terminal.has(task.status)) update({ status: 'failed', message: task.status === 'cancelled' ? '导出已取消' : task.message || '导出失败' });
-      else update({ status: 'stopped', message: '队列已停止，当前任务仍可能在 Studio 执行。' });
+      else update({ status: 'stopped', message: hooks.eggy ? '队列已停止，当前任务仍可能在蛋仔世界编辑器执行。' : '队列已停止，当前任务仍可能在 Studio 执行。' });
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
       update(item.status === 'submitting' || (asset.document && !asset.task)

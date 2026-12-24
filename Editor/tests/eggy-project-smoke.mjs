@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { _electron as electron } from 'playwright';
+import { callTool } from '../mcp-dist/server.mjs';
 
 await mkdir(resolve('test-results'), { recursive: true });
 const root = await mkdtemp(resolve('test-results/eggy-'));
@@ -20,7 +21,12 @@ try {
   await page.getByLabel('画风库工程类型').selectOption('eggy');
   await page.getByRole('button', { name: /多彩棋格风格/ }).click();
   await page.getByRole('button', { name: /小型窗口/ }).click();
-  await page.getByTestId('style-preview-artboard').getByText('小型窗口').waitFor();
+  const title = page.getByTestId('style-preview-artboard').getByText('小型窗口');
+  await title.waitFor();
+  assert.deepEqual(await title.evaluate(node => {
+    const style = getComputedStyle(node);
+    return [style.paintOrder.split(' ')[0], style.webkitTextStrokeWidth];
+  }), ['stroke', '4px']);
   const closeMark = page.getByTestId('style-preview-artboard').getByText('×', { exact: true });
   assert.deepEqual(await closeMark.evaluate(node => {
     const style = getComputedStyle(node);
@@ -124,7 +130,7 @@ try {
   await button('UI 资产 Trial').click({ button: 'right' });
   await page.getByRole('menuitem', { name: '打开', exact: true }).click();
   await text.waitFor();
-  assert.equal(await button('导出').count(), 0);
+  assert.equal(await button('导出到蛋仔').count(), 1);
   await field('蛋仔预览分辨率').selectOption({ label: '1280 × 720' });
   await button('运行').click();
   await button('选择节点 Block').waitFor();
@@ -137,9 +143,15 @@ try {
     await page.waitForFunction(names => document.querySelector('.script-logs').textContent.includes('触摸 · ' + names + ' ·'), names);
   }
   await button('停止').click();
+  await menu('新建界面');
+  await field('新界面名称').fill('Bag');
+  await button('创建').click();
+  await resolution.selectOption({ label: '1280 × 720' });
   await button('交互脚本').click();
-  page.once('dialog', dialog => dialog.accept());
-  await button('载入背包示例').click();
+  await page.getByRole('textbox', { name: '交互脚本', exact: true }).focus();
+  assert.equal(await button('载入背包示例').count(), 0);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText(await readFile('src/editor/eggyInventory.lua', 'utf8'));
   await button('运行').click();
   await button('选择节点 MineralBag').waitFor();
   const board = page.locator('.ui-artboard > [data-class-name="EUILayout"]');
@@ -167,13 +179,36 @@ try {
   await move(965,145,965,490);
   await page.waitForFunction(() => document.querySelector('.ui-artboard [data-eui-scroll]').scrollTop > 230);
   await shot('-scroll');
+  const call = async (name, args = {}) => JSON.parse((await callTool(name, args, join(env.UI_EDITOR_USER_DATA, 'ui-editor-automation.json'))).content[0].text);
+  const { sessionId, revision } = await call('uie.editor.get_state');
+  const list = board.locator('[data-eui-scroll]');
+  const id = await list.evaluate(element => element.parentElement.dataset.nodeId);
+  const manual = await list.evaluate(element => element.scrollTop);
+  const invalid = await call('uie.runtime.scroll', { sessionId, revision, id: await board.getAttribute('data-node-id'), to: { y: 0 } });
+  assert.equal(invalid.ok, false);
+  assert.match(invalid.error, /EUIListView/);
+  const reset = await call('uie.runtime.scroll', { sessionId, revision, id, to: { y: 0 } });
+  assert.ok(reset.runtimeSessionId);
+  assert.equal(reset.runtimeSessionId, invalid.runtimeSessionId);
+  assert.equal(reset.position.y, 0);
+  const autoDrag = await call('uie.runtime.drag', { sessionId, revision, id, from: { x: .5, y: .93 }, to: { x: .5, y: .05 } });
+  assert.equal(autoDrag.runtimeSessionId, reset.runtimeSessionId);
+  assert.equal(autoDrag.position.y, manual);
+  // scrollHeight/clientHeight are integers, but Chromium scrollTop can be fractional at non-integer DPI.
+  assert.ok(Math.abs(autoDrag.position.y - autoDrag.range.y) < 1);
+  assert.equal(await list.evaluate(element => element.scrollTop), manual);
+  const delta = await call('uie.runtime.scroll', { sessionId, revision, id, delta: { y: -50 } });
+  assert.ok(Math.abs(delta.position.y - (manual - 50)) < 1);
+  const diagnostics = await call('uie.debug.get_diagnostics');
+  assert.equal(diagnostics.interaction.lists.find(item => item.id === id).position.y, delta.position.y);
+  assert.equal(await list.evaluate(element => element.scrollTop), delta.position.y);
   await resolution.selectOption('3');
   await page.waitForFunction(() => document.querySelector('.ui-artboard').style.height === '2254px' && document.querySelector('.ui-artboard [data-class-name=EUIListView]'));
   await shot('-portrait');
   await button('停止').click();
   await menu('保存为项目UI');
   await page.getByText('界面已保存', { exact: true }).waitFor();
-  await writeFile(join(parent, 'UIEditorWorkspace', 'interfaces', 'Trial', 'Trial.view.luau'), await readFile('tests/eggy-adapt.lua'));
+  await writeFile(join(parent, 'UIEditorWorkspace', 'interfaces', 'Bag', 'Bag.view.luau'), await readFile('tests/eggy-adapt.lua'));
   await button('运行').click();
   const hud = page.locator('.ui-artboard');
   for (const [value, width, height] of [['3',1920,2254], ['0',1920,1080], ['1',2340,1080], ['4',1080,1920]]) {
@@ -189,5 +224,7 @@ try {
   }
   await button('停止').click();
 } finally {
+  // A failed assertion can leave the temporary test document unsaved.
+  await app.evaluate(({ app }) => app.exit(0)).catch(() => {});
   await app.close();
 }

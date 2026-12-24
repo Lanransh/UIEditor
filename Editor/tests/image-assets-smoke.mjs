@@ -13,7 +13,7 @@ const env = { ...process.env, UI_EDITOR_BACKGROUND: '1', UI_EDITOR_USER_DATA: ru
 const application = await electron.launch(process.argv.includes('--packaged') ? { executablePath: resolve(process.env.UI_EDITOR_PACKAGED_EXECUTABLE || '../ToolRuntime/UIEditor-win32-x64/UIEditor.exe'), args: [], env } : { args: ['.'], env });
 const page = await application.firstWindow(), errors = [];
 page.on('pageerror', error => errors.push(error.message)); page.setDefaultTimeout(10000);
-const file = join(parent, 'UIEditorWorkspace/interfaces/Assets.rbxui.json');
+const file = join(parent, 'UIEditorWorkspace/interfaces/ImageAssets/ImageAssets.json');
 async function dialogs(open) {
   await application.evaluate(({ dialog }, { open, file }) => {
     dialog.showOpenDialog = async () => ({ canceled: !open, filePaths: open ? [open] : [] });
@@ -89,7 +89,9 @@ try {
     const frame = element.getBoundingClientRect(), image = element.querySelector('img').getBoundingClientRect();
     return { width: frame.width, height: frame.height, contained: image.left >= frame.left && image.top >= frame.top && image.right <= frame.right && image.bottom <= frame.bottom };
   }));
-  assert.equal(previews.length, 2);
+  const builtins = JSON.parse(await readFile('src/assets/images/builtins.json', 'utf8'));
+  assert.equal(previews.length, builtins.length);
+  for (const asset of builtins) assert.equal(await page.getByRole('button', { name: '图片资产 ' + asset.name, exact: true }).count(), 1);
   for (const preview of previews) assert.deepEqual(preview, { width: 124, height: 76, contained: true });
   await stud.click();
   assert.equal(await page.getByRole('menu', { name: '图片资产操作', exact: true }).count(), 0);
@@ -160,6 +162,9 @@ try {
   for (let i = 0; i < 12; i++) await divider.press('ArrowUp');
   await page.screenshot({ path: resolve('test-results/image-assets-configuration.png') });
   await fileMenu('保存');
+  await page.getByText('界面已保存', { exact: true }).waitFor();
+  const edited = JSON.parse(await readFile(file, 'utf8'));
+  assert.equal(edited.root.children.find(node => node.name === 'McpStud').properties.Image, 'rbxassetid://654321');
   await dialogs(file); await fileMenu('打开界面');
   await page.getByRole('button', { name: '选择节点 McpStud', exact: true }).click();
   assert.equal(await page.getByLabel('Image', { exact: true }).inputValue(), 'rbxassetid://654321');
@@ -273,13 +278,14 @@ try {
   assert.equal((await tool('uie.code.execute', { sessionId: current.sessionId, revision: current.revision, language: 'luau', source })).success, true);
   const applied = (await tool('uie.editor.get_state', { detail: 'full' })).document.root.children.find(n => n.name === 'LocalAssetIcon');
   assert.equal(applied.imageAssetId, imported.asset.id); assert.equal(applied.properties.Image, '');
-  assert.equal(applied.previewImage.dataUrl, preview.dataUrl);
+  assert.equal(applied.previewImage, undefined);
+  assert.equal((await tool('uie.assets.get', { id: applied.imageAssetId })).asset.previewImage.dataUrl, preview.dataUrl);
   assert.deepEqual(applied.properties.Position, { x: { scale: 0, offset: 120 }, y: { scale: 0, offset: 140 } });
   assert.deepEqual(applied.properties.Size, { x: { scale: 0, offset: 80 }, y: { scale: 0, offset: 90 } });
   const beforeSave = await tool('uie.editor.get_state');
   await tool('uie.document.save', { sessionId: beforeSave.sessionId, revision: beforeSave.revision });
   const beforeOpen = await tool('uie.editor.get_state');
-  await tool('uie.document.open', { sessionId: beforeOpen.sessionId, revision: beforeOpen.revision, relativePath: 'Assets.rbxui.json' });
+  await tool('uie.document.open', { sessionId: beforeOpen.sessionId, revision: beforeOpen.revision, relativePath: 'ImageAssets/ImageAssets.json' });
   assert.deepEqual((await tool('uie.editor.get_state', { detail: 'full' })).document.root.children.find(n => n.name === applied.name), applied);
   await page.getByRole('button', { name: '项目图片', exact: true }).click();
   assert.equal(await page.getByRole('button', { name: '图片资产 LocalIcon', exact: true }).count(), 1);

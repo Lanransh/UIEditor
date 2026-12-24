@@ -1,5 +1,6 @@
 import { adaptedDocument, eggyCanvases, updateMargins } from './eggyAdapt';
 import { EggyPreview } from './EggyPreview';
+import { beginListDrag, eggyHits, moveListDrag } from './eggyInput';
 import { localDelta, layoutOwner, parentDelta } from './eggy';
 import { runtimeGeometry, localMousePoint, movedPointer } from './runtimeMouse';
 import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
@@ -33,7 +34,7 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
   const [capturing, setCapturing] = useState(false);
   const runtimeRef = useRef(editor.runtime); runtimeRef.current = editor.runtime;
   const editView = useRef<{ zoom: number; pan: { x: number; y: number } } | null>(null);
-  const mouseGesture = useRef<{ pointerId: number; buttonId: string | null; button: number; start: { x: number; y: number }; moved: boolean; list?: { element: HTMLElement; start: number; vertical: boolean; ratio: number }; scroll?: { id: string; axis: 'x' | 'y'; position: number; ratio: number; start: number; matrix: NonNullable<ReturnType<typeof runtimeGeometry>>['matrix'] } } | null>(null);
+  const mouseGesture = useRef<{ pointerId: number; buttonId: string | null; button: number; start: { x: number; y: number }; moved: boolean; list?: ReturnType<typeof beginListDrag>; scroll?: { id: string; axis: 'x' | 'y'; position: number; ratio: number; start: number; matrix: NonNullable<ReturnType<typeof runtimeGeometry>>['matrix'] } } | null>(null);
   const suppressClick = useRef(false);
   useEffect(() => {
     const active = mouseGesture.current;
@@ -99,10 +100,7 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
   }
   const eggy = editor.strategy.mode === 'eggy';
   function hitStack(event: PointerEvent) {
-    const nodes = document.elementsFromPoint(event.clientX, event.clientY)
-      .filter(element => viewport.current?.contains(element))
-      .map(element => element.getAttribute('data-eui-hit')).filter((id): id is string => !!id);
-    return nodes;
+    return eggyHits(editor.runtime.artboard.current!, event.clientX, event.clientY);
   }
   function runtimeDown(event: PointerEvent) {
     if (eggy && event.button !== 0) return;
@@ -117,12 +115,7 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
       active.scroll = { id, axis, matrix, start: localMousePoint(matrix, point(event))[axis], position: Number(bar.dataset.position), ratio: Number(bar.dataset.max) / Math.max(.001, Number(bar.dataset.travel)) };
     }
     if (eggy) {
-      const element = (event.target as HTMLElement).closest<HTMLElement>('[data-eui-scroll]');
-      if (element && !(event.target as HTMLElement).closest('[data-eui-drag]')) {
-        const vertical = element.dataset.euiScroll === 'y', rect = element.getBoundingClientRect();
-        active.list = { element, vertical, start: vertical ? element.scrollTop : element.scrollLeft,
-          ratio: vertical ? element.clientHeight / rect.height : element.clientWidth / rect.width };
-      }
+      active.list = beginListDrag(event.target as HTMLElement, editor.runtime.artboard.current!);
     }
     mouseGesture.current = active;
     viewport.current!.setPointerCapture(event.pointerId);
@@ -136,8 +129,7 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
       active.moved ||= movedPointer(active.start, point(event));
       suppressClick.current = active.moved;
       if (active.list && active.moved) {
-        const { element, vertical, start, ratio } = active.list;
-        element[vertical ? 'scrollTop' : 'scrollLeft'] = start - ratio * (vertical ? point(event).y - active.start.y : point(event).x - active.start.x) * zoom;
+        moveListDrag(active.list, active.start, point(event));
       }
       if (active.scroll) {
         const { id, axis, position, ratio, matrix, start } = active.scroll;
@@ -245,13 +237,14 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
       const next = Number(event.target.value), area = viewport.current!;
       setPan({ x: area.clientWidth / 2 - (area.clientWidth / 2 - pan.x) * zoomLevel / next, y: area.clientHeight / 2 - (area.clientHeight / 2 - pan.y) * zoomLevel / next }); setZoomLevel(next);
     }}><option value={zoomLevel}>{Math.round(zoomLevel * 100)}%</option>{[.1, .25, .5, .75, 1].filter(value => value !== zoomLevel).map(value => <option key={value} value={value}>{value * 100}%</option>)}</select></div></div>
-    <div ref={viewport} data-zoom={zoom} className={`canvas-viewport${space ? ' panning' : ''}`} onDragOver={event => { if (editor.strategy.mode !== 'eggy' && !editor.busy && event.dataTransfer.types.includes('application/x-uie-image-asset')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }} onDrop={event => {
-      if (editor.busy || editor.strategy.mode === 'eggy') return;
+    <div ref={viewport} data-zoom={zoom} className={`canvas-viewport${space ? ' panning' : ''}`} onDragOver={event => { if (!editor.busy && event.dataTransfer.types.includes('application/x-uie-image-asset')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }} onDrop={event => {
+      if (editor.busy) return;
       const asset = editor.imageAssets.find(asset => asset.id === event.dataTransfer.getData('application/x-uie-image-asset'));
       if (!asset) return;
       event.preventDefault();
-      const bounds = event.currentTarget.getBoundingClientRect(), node = applyImageAsset(editor.strategy.createNode('ImageLabel'), asset);
-      node.properties.Position = { x: { scale: 0, offset: Math.round((event.clientX - bounds.x - pan.x) / zoom) }, y: { scale: 0, offset: Math.round((event.clientY - bounds.y - pan.y) / zoom) } };
+      const bounds = event.currentTarget.getBoundingClientRect(), node = applyImageAsset(editor.strategy.createNode(eggy ? 'EUIImage' : 'ImageLabel'), asset);
+      node.properties.Position = eggy ? { x: Math.round((event.clientX - bounds.x - pan.x) / zoom), y: Math.round(ch - (event.clientY - bounds.y - pan.y) / zoom) }
+        : { x: { scale: 0, offset: Math.round((event.clientX - bounds.x - pan.x) / zoom) }, y: { scale: 0, offset: Math.round((event.clientY - bounds.y - pan.y) / zoom) } };
       editor.execute('拖入图片资产', document => insertNode(document, document.root.id, node, editor.strategy)); editor.select(node.id);
     }} onContextMenu={event => { if (editor.runtime.active) event.preventDefault(); }} onClickCapture={event => { if (editor.runtime.active && suppressClick.current) { event.preventDefault(); event.stopPropagation(); } }} onPointerLeave={() => { if (!eggy && editor.runtime.active && !mouseGesture.current) void editor.runtime.mouse({ action: 'hover', id: null }); }} onPointerDown={event => { if (editor.runtime.active) { runtimeDown(event); return; } if (event.button === 0 && !space) editor.select(shown.root.id); start(event, 'pan'); }} onPointerMove={event => editor.runtime.active ? runtimeMove(event) : move(event)} onPointerUp={event => editor.runtime.active ? runtimeUp(event) : finish(event)} onPointerCancel={event => editor.runtime.active ? runtimeUp(event, true) : finish(event, true)} onLostPointerCapture={event => editor.runtime.active ? runtimeUp(event, true) : finish(event, true)} onWheel={event => {
       if (editor.runtime.active) {
@@ -265,7 +258,7 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
       const bounds = viewport.current!.getBoundingClientRect(), x = event.clientX - bounds.left, y = event.clientY - bounds.top;
       setPan({ x: x - (x - pan.x) * zoomLevel / next, y: y - (y - pan.y) * zoomLevel / next }); setZoomLevel(next);
     }}>
-      <div className="ui-artboard" data-testid="ui-artboard" style={{ width: cw, height: ch, overflow: eggy ? 'hidden' : undefined, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
+      <div ref={editor.runtime.artboard} className="ui-artboard" data-testid="ui-artboard" style={{ width: cw, height: ch, overflow: eggy ? 'hidden' : undefined, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
         <DocumentPreview document={shown} strategy={editor.strategy} imageAssets={editor.imageAssets} selected={!capturing && !editor.runtime.active ? editor.selected : undefined} runtime={editor.runtime}
           onNodePointerDown={(event, node) => { if (editor.runtime.active) return; start(event, space || event.button === 1 ? 'pan' : 'move', space || event.button === 1 ? undefined : node); }}
           onResize={(event, node) => start(event, space || event.button === 1 ? 'pan' : 'resize', space || event.button === 1 ? undefined : node)} />

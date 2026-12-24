@@ -14,5 +14,12 @@
       },
       "robloxId": "rbxassetid://86795093617566"
     }
-  ]
+  ],
+  "stud": {
+    "name": "Stud 棋格",
+    "tags": "",
+    "bindings": {
+      "57fc6400-46c9-4b24-b1ad-6aa7601e073b:b94e19c4edcf5be30db125ac7e957cc225c00ac233d7505ec5de47468cce54ee": "custom://0h8XzOVhmsV8VmTSR"
+    }
+  }
 }

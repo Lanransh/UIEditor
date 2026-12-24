@@ -1,5 +1,6 @@
 import { dim, dim2, emptyScripts, type UIDocument, type UINode, type Vector2 } from '../shared/uiDocument';
 import { validateScripts } from '../shared/runtime';
+import { validateEggyImages } from '../shared/imageAssets';
 import type { NodeDefinition, PreviewRect, ProjectStrategy, PropertyDefinition } from './strategy';
 import { adaptFields, eggyCanvases } from './eggyAdapt';
 import { eggyNodes, eggyLayout } from './eggy';
@@ -88,8 +89,9 @@ export function defaultTextLimit(node: UINode) {
 class DocumentStrategy implements ProjectStrategy {
   get automation() {
     if (this.mode === 'eggy') return {
-      authoring: { ...miniAutomation.authoring, language: 'lua', version: '5.4', api: [], values: [] },
-      runtime: { ...miniAutomation.runtime, event: 'OnClicked', clickableNodeTypes: Object.keys(eggyNodes).slice(1), mouseCoordinates: 'EUI bottom-left', api: ['World:CreateUnit', 'EuiManager:GetRootNode'] },
+      authoring: { ...robloxAutomation.authoring, values: ['Vector2', 'Color3'] },
+      runtime: { ...miniAutomation.runtime, event: 'OnClicked', clickableNodeTypes: Object.keys(eggyNodes).slice(1), mouseTools: ['uie.runtime.scroll', 'uie.runtime.drag'],
+        mouseCoordinates: 'drag: normalized local 0–1 from top left, EUI events: bottom left; scroll: content pixels; interaction.lists: position and range', api: ['World:CreateUnit', 'EuiManager:GetRootNode'] },
     };
     return this.mode === 'mini' ? miniAutomation : robloxAutomation;
   }
@@ -133,7 +135,7 @@ class DocumentStrategy implements ProjectStrategy {
     let count = 0;
     const check = (value: unknown, depth: number): UINode => {
       if (++count > 5000 || depth > 64) throw new Error('界面最多支持 5000 个节点、64 层。');
-      if (!isRecord(value) || Object.keys(value).some(key => !['id', 'name', 'className', 'properties', 'children', 'imageAssetId', 'miniAction', 'limitToTextSize'].includes(key)) || typeof value.id !== 'string' || !value.id.trim() || ids.has(value.id) || typeof value.name !== 'string' || !value.name.trim() || typeof value.className !== 'string' || !Object.hasOwn(this.nodes, value.className) || !Array.isArray(value.children)) throw new Error('节点类型、名称、ID 或层级无效（ID 不可重复）。');
+      if (!isRecord(value) || Object.keys(value).some(key => !['id', 'name', 'className', 'properties', 'children', 'imageAssetId', ...(this.mode === 'eggy' ? ['eggyImages'] : []), 'miniAction', 'limitToTextSize'].includes(key)) || typeof value.id !== 'string' || !value.id.trim() || ids.has(value.id) || typeof value.name !== 'string' || !value.name.trim() || typeof value.className !== 'string' || !Object.hasOwn(this.nodes, value.className) || !Array.isArray(value.children)) throw new Error('节点类型、名称、ID 或层级无效（ID 不可重复）。');
       if (Object.hasOwn(value, 'limitToTextSize') && (!isDisplayText(value.className) || value.limitToTextSize !== true)) throw new Error('默认字号上限标记无效。');
       if (Object.hasOwn(value, 'miniAction') && (this.mode === 'eggy' || !value.className.endsWith('Button') || typeof value.miniAction !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(value.miniAction))) throw new Error('Mini 按钮动作需要有效的英文标识。');
       if (Object.hasOwn(value, 'imageAssetId') && (!value.className.startsWith('Image') || typeof value.imageAssetId !== 'string' || !value.imageAssetId.trim() || value.imageAssetId.length > 160)) throw new Error('图片资产引用无效。');
@@ -152,6 +154,7 @@ class DocumentStrategy implements ProjectStrategy {
         const detail = ['udim', 'udim2'].includes(property.kind) ? ' Scale 必须是有限数字，Offset 必须是整数。' : '';
         throw new Error(`${value.name}.${key} 属性值无效。${detail}`);
       }
+      if (Object.hasOwn(value, 'eggyImages')) validateEggyImages(value.eggyImages, value.properties);
       const p = value.properties;
       if (value.className === 'UISizeConstraint' && ((p.MinSize as Vector2).x > (p.MaxSize as Vector2).x || (p.MinSize as Vector2).y > (p.MaxSize as Vector2).y)) throw new Error('最小尺寸不能大于最大尺寸。');
       if (value.className === 'UITextSizeConstraint' && (p.MinTextSize as number) > (p.MaxTextSize as number)) throw new Error('最小字号不能大于最大字号。');

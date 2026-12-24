@@ -29,7 +29,8 @@
 - 操作前读取目标工作区自己的 AGENTS.LOCAL.md；有 styles/Game-DESIGN.md 时读取风格和
   其链接的参考资料。项目约束和用户授权仍须遵守，不因本工具文档改变优先级。
 - 核对 project.json 的 mode 和工程路径，不盲信当前窗口。操作原生地图前核对 SE 实例和画布。
-  UIEditor MCP 可读平台文档，当前不支持蛋仔自动化编辑。
+  UIEditor MCP 支持蛋仔设计的自动绘制、预览、保存和重开。先用 `uie.editor.get_capabilities`
+  确认制作 API，按 [制作 API](editor-api.md) 用 Luau 绘制，运行脚本使用 Lua 5.4。
 - 制作按 Docs/ui-authoring.md 完成模板检查、能力确认、编辑、运行验证、保存和重开。
   不直接编辑 UI JSON。已保存的 view/example Lua 可用文件工具按契约编辑。
 - 只有用户明确要求或同意，才可编辑或保存模板原件；制作新界面、参考模板不构成授权。

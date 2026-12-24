@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ImageUploadSource, ImageUploadTask, ToolkitTarget } from '../shared/toolkit';
 
+export function UploadModal({ dialog, platform, busy, onClose, children }: {
+  dialog: React.RefObject<HTMLDialogElement | null>; platform: 'Roblox' | '蛋仔'; busy: boolean; onClose(): void; children: React.ReactNode;
+}) {
+  return <dialog ref={dialog} className="new-interface-dialog" aria-labelledby="image-upload-title"
+    onCancel={event => { event.stopPropagation(); if (busy) event.preventDefault(); else onClose(); }}>
+    <h2 id="image-upload-title">上传图片到 {platform}</h2>
+    {children}
+  </dialog>;
+}
+
 export function ImageUploadDialog({ image, saveId, onClose, initialTargetId = '', onTargetSelected, onUploaded, batchProgress }: {
   image: ImageUploadSource; saveId(id: string): Promise<void>; onClose(): void;
   initialTargetId?: string; onTargetSelected?(id: string): void; onUploaded?(): void; batchProgress?: { current: number; total: number };
@@ -73,9 +83,7 @@ export function ImageUploadDialog({ image, saveId, onClose, initialTargetId = ''
     return () => clearTimeout(timer);
   }, [task, targetId, error]);
   const waiting = !!task && ['processing', 'waiting_review'].includes(task.status);
-  return <dialog ref={dialog} className="new-interface-dialog" aria-labelledby="image-upload-title"
-    onCancel={event => { event.stopPropagation(); if (busy) event.preventDefault(); else onClose(); }}>
-    <h2 id="image-upload-title">上传图片到 Roblox</h2>
+  return <UploadModal dialog={dialog} platform="Roblox" busy={busy} onClose={onClose}>
     <p>图片：{image.name}。使用 Toolkit 工程的上传配置，单张最多 8 MiB；动画只上传第一帧。</p>
     {batchProgress && <p>批量上传 {batchProgress.current}/{batchProgress.total}</p>}
     {needsSelection && !task ? <label>目标游戏工程<select aria-label="图片上传目标工程" value={targetId}
@@ -95,5 +103,5 @@ export function ImageUploadDialog({ image, saveId, onClose, initialTargetId = ''
         onClick={() => void run(() => persist(task.robloxId!))}>重试保存 ID</button>}
       <button type="button" disabled={busy} onClick={onClose}>关闭</button>
     </div>
-  </dialog>;
+  </UploadModal>;
 }

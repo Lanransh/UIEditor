@@ -12,7 +12,7 @@ import { useRuntime } from './useRuntime';
 import { mergeSavedDocument } from './reloadDocument';
 import { useAutomation } from './useAutomation';
 import { convertToBakedImage, type BakedNodeClass } from './imageBake';
-import { applyImageAsset, resolveImageAssets, type ImageAsset, type ImageAssetUpdate, type ImageLibrary } from '../shared/imageAssets';
+import { eggyFields, applyImageAsset, resolveImageAssets, type ImageAsset, type ImageAssetUpdate, type ImageLibrary } from '../shared/imageAssets';
 
 declare global { interface Window { documents: DocumentAPI } }
 
@@ -40,7 +40,11 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
   const clipboard = useRef<UINode | null>(null);
   const [imageAssets, setImageAssets] = useState<ImageAsset[]>([]);
   const liveImageAssets = useRef<ImageAsset[]>([]);
-  function replaceImages(assets: ImageAsset[]) { liveImageAssets.current = assets; setImageAssets(assets); }
+  function replaceImages(assets: ImageAsset[]) {
+    if (strategy.mode === 'eggy') history.refreshResources(value => resolveImageAssets(value, assets));
+    liveImageAssets.current = assets;
+    setImageAssets(assets);
+  }
   const [assetsLoading, setAssetsLoading] = useState(true);
   const [imageAssetRevision, setImageAssetRevision] = useState(0);
   const [documentAssetRevision, setDocumentAssetRevision] = useState(0);
@@ -91,6 +95,12 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
         setError('');
         void runtime.setProperty(id, property, value);
       } catch (cause) { setError(cause instanceof Error ? cause.message : '编辑失败'); }
+    } else if (strategy.mode === 'eggy' && eggyFields.includes(property)) {
+      editNode(id, node => {
+        const eggyImages = { ...node.eggyImages };
+        delete eggyImages[property];
+        return { ...node, eggyImages, properties: { ...node.properties, [property]: value } };
+      });
     } else if (strategy.mode === 'eggy' && (property === 'Position' || property === 'Size')) {
       const current = findNode(preview.root, id)!;
       editNode(id, node => ({ ...node, properties: updateMargins(preview, { ...current, properties: { ...current.properties, [property]: value } }).properties }));
@@ -116,7 +126,10 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
     if (!result.ok) throw new Error(result.error);
     if (!result.value || result.value.path !== file.path || revision !== history.inspect().revision) throw new Error('编辑会话已变化，请重试。');
     const disk = resolveImageAssets(strategy.validate(result.value.document), liveImageAssets.current);
-    const merged = strategy.validate(mergeSavedDocument(JSON.parse(file.saved), current, disk));
+    // Compare all three versions against the same library revision. An ID update
+    // alone is not an independent edit of the UI on disk.
+    const baseline = resolveImageAssets(JSON.parse(file.saved), liveImageAssets.current);
+    const merged = strategy.validate(mergeSavedDocument(baseline, current, disk));
     if (JSON.stringify(merged) !== JSON.stringify(current)) history.reset(merged);
     fileState.current = { path: file.path, saved: JSON.stringify(disk) };
     setSaved(fileState.current.saved); setError('');
@@ -145,7 +158,7 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
   function reset(value: UIDocument, file: string | null) {
     fileState.current = { path: file, saved: JSON.stringify(resolveImageAssets(value, imageAssets)) };
     setResolution(undefined); setHasDocument(true);
-    history.reset(value); setSaved(JSON.stringify(resolveImageAssets(value, imageAssets))); setPath(file); setInspectedAssetId(null); setAssetConfigurationDirty(false); setSelectedId(value.root.id); setError('');
+    history.reset(strategy.mode === 'eggy' ? resolveImageAssets(value, imageAssets) : value); setSaved(JSON.stringify(resolveImageAssets(value, imageAssets))); setPath(file); setInspectedAssetId(null); setAssetConfigurationDirty(false); setSelectedId(value.root.id); setError('');
   }
   const newDocument = (name: string) => run(async () => {
     const value = strategy.createDocument(name);
@@ -281,13 +294,13 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
       return result.value;
     } finally { operating.current = false; setBusy(false); }
   }
-  function useImage(asset: ImageAsset, create = false) {
+  function useImage(asset: ImageAsset, create = false, field?: string) {
     if (!hasDocument) return;
-    if (create || !selected.className.startsWith('Image')) {
-      const node = applyImageAsset(strategy.createNode('ImageLabel'), asset);
+    if (create || (strategy.mode !== 'eggy' && !selected.className.startsWith('Image'))) {
+      const node = applyImageAsset(strategy.createNode(strategy.mode === 'eggy' ? 'EUIImage' : 'ImageLabel'), asset);
       const parent = strategy.canParent(selected, node) ? selected : document.root;
       execute('插入图片资产', value => insertNode(value, parent.id, node, strategy)); select(node.id);
-    } else editNode(selected.id, node => applyImageAsset(node, asset), '应用图片资产');
+    } else editNode(selected.id, node => applyImageAsset(node, asset, true, field), '应用图片资产');
   }
   async function bakeImage(id: string, name: string, width: number, height: number, className: BakedNodeClass) {
     if (!hasDocument || operating.current || runtime.active) throw new Error('请停止运行后烘焙图片。');

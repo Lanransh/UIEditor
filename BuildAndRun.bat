@@ -16,9 +16,18 @@ where npm >nul 2>nul
 if errorlevel 1 goto :missing_node
 cd /d "%EDITOR_DIR%"
 if errorlevel 1 goto :error
-echo Installing dependencies from package-lock.json...
-call npm ci --no-audit
+if not exist node_modules\.ui-editor-install goto :install
+node scripts\dependency-cache.mjs
+if not "%ERRORLEVEL%"=="0" goto :install
+echo Reusing installed dependencies.
+goto :electron
+:install
+echo Installing dependencies from package-lock.json... Extracting large packages may take a minute.
+call npm ci --include=dev --no-audit --prefer-offline --timing
 if not "%ERRORLEVEL%"=="0" goto :error
+node scripts\dependency-cache.mjs --record
+if not "%ERRORLEVEL%"=="0" goto :error
+:electron
 echo Preparing Electron runtime...
 call node node_modules\electron\install.js
 if errorlevel 1 goto :error
