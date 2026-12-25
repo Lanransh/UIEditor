@@ -241,21 +241,66 @@ world:CreateUnit("EUIButton", {
   console.log('PASS skin authoring, edit, save, reopen, runtime and copy/undo');
   // Replace the main-process transport before opening any delivery controls.
   await app.evaluate(() => {
-    const state = globalThis as typeof globalThis & { uploads: number; exports: unknown[] };
+    const state = globalThis as typeof globalThis & { uploads: number; exports: unknown[]; releasePlan?: () => void };
     state.uploads = 0; state.exports = [];
+    const uris: Record<string, string> = {};
+    const prior = crypto.randomUUID();
+    let recover = true, disconnect = true, rejected = 0;
+    let batch: any;
     globalThis.fetch = async (url, options) => {
       const body = JSON.parse(String(options!.body));
-      const { taskId, sha256 } = body;
-      if (String(url).endsWith('/target')) return Response.json({ projectId: 'mock', mapId: 'map', mapName: '模拟地图', pid: 12, skinAttributes: 1 });
-      if (String(url).endsWith('/image')) return Response.json({ taskId, state: 'success', receipt: { uri: 'custom://' + ++state.uploads, sha256, assetType: 'Image' } });
-      if (!String(url).endsWith('/export')) throw Error('Unexpected action');
-      state.exports.push(body);
-      return Response.json({ taskId, state: 'success', attributes: body.attributes });
+      const { taskId } = body;
+      if (String(url).endsWith('/target')) return Response.json({ projectId: 'mock', mapId: 'map', mapName: '模拟地图', pid: disconnect ? 12 : 13, skinAttributes: 1, overwrite: 1,
+        saveVerification: 'reopen', deletion: false, deletionReason: '缺少独占证据' });
+      if (String(url).endsWith('/verify-save')) return Response.json({ taskId, state: 'success', phase: 'verified', message: '重开核验通过' });
+      if (String(url).endsWith('/plan')) {
+        if (recover) return Response.json({ taskId, state: 'failed', resumeId: prior });
+        if (state.exports.length && rejected++ < 2)
+          return Response.json({ detail: '模拟预检失败 ' + rejected }, { status: 409 });
+        if (rejected === 3) await new Promise<void>(resolve => { state.releasePlan = resolve; });
+        batch = body;
+        return Response.json({ taskId, state: 'success', planId: 'test', digest: 'test', plan: { changes: [], blocked: {}, protected: {} } });
+      }
+      if (String(url).endsWith('/resume') && taskId === prior) {
+        recover = false;
+        return Response.json({ taskId, state: 'running' });
+      }
+      if (String(url).endsWith('/progress')) {
+        if (taskId === prior) return Response.json({ taskId, state: 'success', phase: 'waitingSave', uris,
+          results: { other: { attributes: [] } }, plan: { changes: [], blocked: {}, protected: {} } });
+        if (body.pid !== 13) throw Error('未使用重开后的 SE 窗口');
+        return Response.json({ detail: '没有对应任务或计划已过期，请重新预检' }, { status: 409 });
+      }
+      if (!String(url).endsWith('/apply') || batch.taskId !== taskId) throw Error('Unexpected action');
+      if (disconnect) { disconnect = false; throw Error('offline'); }
+      for (const hash of Object.keys(batch.images)) uris[hash] ??= 'custom://' + ++state.uploads;
+      const [doc] = batch.documents;
+      const changes: unknown[] = [];
+      for (const row of doc.attributes) for (const key of Object.keys(row.attributes)) {
+        const sha256 = row.attributes[key];
+        changes.push({ nodeId: row.nodeId, documentId: doc.documentId, key, sha256, old: '' });
+        row.attributes[key] = uris[sha256];
+      }
+      state.exports.push(doc);
+      return Response.json({ taskId, state: 'success', phase: 'waitingSave', uris, results: { [doc.documentId]: doc },
+        plan: { changes, blocked: {}, protected: {} } });
     };
   });
   await button('导出到蛋仔').click();
-  await button('全部上传（4）').click();
+  await page.getByText(/真实回收未启用，旧图保留。缺少独占证据/).waitFor();
+  await button('核验重开地图').click();
+  await page.getByText('重开核验通过').waitFor();
+  assert.equal(await page.getByText(/全部上传/).count(), 0);
   await button('导出 UI 和脚本').click();
+  await button('恢复原任务').click();
+  await page.getByText(/当前界面尚未导出/).waitFor();
+  assert.equal(await page.getByText('请在蛋仔世界编辑器保存地图。').count(), 0);
+  await button('导出 UI 和脚本').click();
+  await button('取消等待').click();
+  await button('导出到蛋仔').click();
+  await button('继续查询').click();
+  await page.getByText(/没有对应任务或计划已过期/).waitFor();
+  await button('重新投递 UI').click();
   await page.getByText('请在蛋仔世界编辑器保存地图。').waitFor();
   await button('关闭').click();
   await button('批量导出').click();
@@ -263,6 +308,18 @@ world:CreateUnit("EUIButton", {
   await page.getByText('未发现旧图片或读取问题').waitFor();
   await button('全选').click();
   await button('开始导出（1）').click();
+  await page.locator('.batch-export-error').filter({ hasText: '模拟预检失败 1' }).waitFor();
+  await button('重试失败项').click();
+  await page.locator('.batch-export-error').filter({ hasText: '模拟预检失败 2' }).waitFor();
+  await button('重试失败项').click();
+  const deadline = Date.now() + 15000;
+  while (!await app.evaluate(() => 'releasePlan' in globalThis)) {
+    assert.ok(Date.now() < deadline, '未进入批量预检');
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  await button('停止队列').click();
+  await app.evaluate(() => (globalThis as typeof globalThis & { releasePlan: () => void }).releasePlan());
+  await button('继续队列').click();
   await page.getByText(/本轮完成 · 1 成功/).waitFor();
   const sent = await app.evaluate(() => {
     const state = globalThis as typeof globalThis & { uploads: number; exports: any[] };

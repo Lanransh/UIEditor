@@ -1,15 +1,17 @@
-import { prepareEggy, type EggyTarget, type EggyRequest, type EggyTask, type ImageGroup } from '../shared/eggyExport';
+import { eggyBatch, prepareEggy, type EggyTarget, type EggyRequest, type EggyTask, type ImageGroup } from '../shared/eggyExport';
 import { eggyUri, resolveImageAssets, type ImageAsset } from '../shared/imageAssets';
 import { allNodes, findNode, type UIDocument } from '../shared/uiDocument';
 import type { SkinRender } from '../shared/skinBinding';
 import type { DocumentEditor } from './useDocumentEditor';
 import { documentCommand } from './commands';
 
-export async function connectEggy(workspace: string, original?: EggyTarget) {
+export async function connectEggy(workspace: string, original?: EggyTarget, recoverBatch = false) {
   const result = await window.eggyKit.target();
   if (!result.ok) throw new Error(result.error);
   const target = result.value;
-  if (target.workspace !== workspace || (original && (original.projectId !== target.projectId || original.mapId !== target.mapId || original.pid !== target.pid)))
+  const durable = recoverBatch && original?.overwrite === 1 && target.overwrite === 1;
+  if (target.workspace !== workspace || (original && (original.workspace !== workspace || original.projectId !== target.projectId
+    || original.mapId !== target.mapId || (!durable && original.pid !== target.pid))))
     throw new Error('原工程、地图或窗口已切换，请恢复原连接后继续。');
   return target;
 }
@@ -32,6 +34,7 @@ export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], p
     const result = await window.imageAssets.skinImages(document);
     if (!result.ok) throw Error(result.error);
     renders = result.value;
+    if (target.overwrite) return prepareEggy(document, assets, project, new Map(), renders);
     const receipts = await window.eggyKit.receipts(target);
     if (!receipts.ok) throw Error(receipts.error);
     for (const [hash, uri] of receipts.value) known.set(hash, uri);
@@ -39,9 +42,20 @@ export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], p
   return prepareEggy(document, assets, project, known, renders);
 }
 
+export async function planBatch(target: EggyTarget, plans: Awaited<ReturnType<typeof deliveryPlan>>[], signal?: AbortSignal) {
+  const taskId = crypto.randomUUID();
+  signal?.throwIfAborted();
+  const result = await sendEggy({ action: 'plan', target, taskId, batch: eggyBatch(plans) });
+  signal?.throwIfAborted();
+  if (result.resumeId) return { preview: result, request: { action: 'resume', target, taskId: result.resumeId } as EggyRequest };
+  if (result.state !== 'success' || !result.planId || !result.digest || !result.plan) throw Error(result.message || 'Kit 预检失败');
+  return { preview: result, request: { action: 'apply', target, taskId, planId: result.planId, digest: result.digest } as EggyRequest };
+}
+
 export function imageRequest(target: EggyTarget, group: ImageGroup): EggyRequest {
   if (group.blocked) throw new Error('原图缺失，请重新绑定。');
   const generated = group.uses.some(use => use.key !== undefined);
+  if (target.overwrite && generated) throw Error('请通过整批预检导出皮肤。');
   const source = !generated && group.assets.find(asset => asset.eggy?.path);
   return { target, taskId: crypto.randomUUID(), action: 'image', sha256: group.sha256,
     generated, replace: !generated && group.assets.some(asset => !!asset.eggy?.uri),
@@ -110,8 +124,27 @@ export class EggyBatchDelivery {
   }
 }
 
+export function retirementMessage(target: EggyTarget) {
+  if (!target.overwrite) return '当前 Kit 使用旧协议，请升级以支持整批预检。不会回收旧图。';
+  if (target.deletion) return '自动回收已开启。仅回收已获授权且核实独占的托管图片。';
+  return '真实回收未启用，旧图保留。' + (target.deletionReason ?? '');
+}
+
+export async function verifyReopened(target: EggyTarget) {
+  const current = await connectEggy(target.workspace);
+  if (current.projectId !== target.projectId || current.mapId !== target.mapId || current.saveVerification !== 'reopen')
+    throw Error('请重开原工程绑定的地图并检查 Kit 版本。');
+  const result = await sendEggy({ action: 'verify-save', target: current, taskId: crypto.randomUUID() });
+  if (result.state !== 'success') throw Error(result.message || '未确认重开结果。');
+  return { target: current, message: result.message };
+}
+
 export function taskMessage(task: EggyTask) {
   const message = task.message || ({ running: '等待蛋仔世界编辑器写入…', failed: '导出失败', saveFailed: '保存地址失败',
     unknown: '结果未知，请继续查询原任务。', success: '已写入' })[task.state];
-  return [message, task.canvasName && '画布 ' + task.canvasName, task.scriptPath && '脚本 ' + task.scriptPath].filter(Boolean).join(' · ');
+  const s = task.plan?.stats;
+  return [message, task.step, task.canvasName && '画布 ' + task.canvasName, task.scriptPath && '脚本 ' + task.scriptPath,
+    s && `预计收集 ${s.collected} · 去重 ${s.unique} · 复用 ${s.reused} · 新增 ${s.added} · 替换 ${s.replaced} · 可回收 ${s.recyclable} · 写入 ${s.writes} · 解绑 ${s.unbinds}`,
+    task.uploaded !== undefined && '已获上传回执 ' + task.uploaded,
+    task.deleted && '已确认回收 ' + task.deleted.length, ...Object.values(task.warnings ?? {})].filter(Boolean).join(' · ');
 }

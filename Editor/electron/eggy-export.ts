@@ -11,15 +11,19 @@ import type { ImageAssetStore } from './image-assets';
 import type { UINode } from '../src/shared/uiDocument';
 
 class Rejected extends Error {}
+class MissingTask extends Rejected {}
 
 async function post(workspace: string, action: string, fields: object) {
   const response = await fetch('http://127.0.0.1:34872/ui/' + action, {
     method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ root: dirname(workspace), ...fields }), signal: AbortSignal.timeout(15000),
+    body: JSON.stringify({ root: dirname(workspace), ...fields }), signal: AbortSignal.timeout(['plan', 'apply'].includes(action) ? 120000 : 15000),
   }).catch(() => { throw new Error('无法连接 Kit，请打开 Kit、绑定地图并检查 SE 编辑窗口。'); });
   const value = await response.json();
   if (!response.ok) {
     const message = value.detail || 'Kit 请求失败 ' + response.status;
+    // Kit shares this 409 with expired plans. A progress query carries only a task ID.
+    if (action === 'progress' && response.status === 409 && value.detail === '没有对应任务或计划已过期，请重新预检')
+      throw new MissingTask(message);
     if (response.status >= 500 || response.status === 408) throw new Error(message);
     throw new Rejected(message);
   }
@@ -27,15 +31,19 @@ async function post(workspace: string, action: string, fields: object) {
 }
 
 export async function eggyTarget(workspace: string): Promise<EggyTarget> {
-  const { projectId, mapId, mapName, pid, skinAttributes } = await post(workspace, 'target', {});
+  const { projectId, mapId, mapName, pid, skinAttributes, overwrite, deletion, deletionReason, saveVerification } = await post(workspace, 'target', {});
   if (!projectId || !mapId || !Number.isSafeInteger(pid) || pid <= 0) throw new Error('Kit 未返回唯一地图窗口，请检查工程绑定。');
-  return { workspace, projectId, mapId, mapName, pid, ...(skinAttributes === 1 && { skinAttributes }) };
+  return { workspace, projectId, mapId, mapName, pid, ...(skinAttributes === 1 && { skinAttributes }),
+    ...(skinAttributes === 1 && overwrite === 1 && { overwrite, deletion: deletion === true,
+      deletionReason: typeof deletionReason === 'string' ? deletionReason : undefined,
+      saveVerification: saveVerification === 'reopen' ? saveVerification : undefined }) };
 }
 
 function receiptFolder(runtime: string, target: EggyTarget) {
   return join(runtime, 'skin-uploads', createHash('sha256').update(JSON.stringify([target.workspace, target.projectId])).digest('hex'));
 }
 export async function skinReceipts(runtime: string, workspace: string, target: EggyTarget) {
+  if (target.overwrite) return [];
   if (workspace !== target.workspace || !target.projectId) throw Error('工程已切换。');
   const dir = receiptFolder(runtime, target);
   const files = await readdir(dir).catch(error => { if (error.code !== 'ENOENT') throw error; return []; });
@@ -66,13 +74,40 @@ function attributeMap(rows: AttributeRow[], nodes?: UINode[]) {
   return result;
 }
 const pending = new Map<string, { sha256?: string; attributes?: AttributeRow[] }>();
+const batches = new Map<string, { id: string; attributes: AttributeRow[] }[]>();
 export async function eggySend(workspace: string, store: ImageAssetStore, request: EggyRequest, runtime?: string): Promise<EggyTask> {
   const { action, target, taskId } = request;
   if (!target || workspace !== target.workspace || !/^[\da-f-]{36}$/i.test(taskId)
-    || !['task', 'retry-save', 'image', 'export'].includes(action)) throw new Error('工程或任务无效，请重新连接。');
+    || !['task', 'retry-save', 'image', 'export', 'plan', 'apply', 'progress', 'resume', 'restore', 'verify-save'].includes(action)) throw new Error('工程或任务无效，请重新连接。');
   const { projectId, mapId, pid } = target;
   const payload = { projectId, mapId, pid, taskId };
   const key = JSON.stringify([workspace, projectId, mapId, pid, taskId]);
+  const batchKey = JSON.stringify([workspace, projectId, mapId, taskId]);
+  if (['plan', 'apply', 'progress', 'resume', 'restore', 'verify-save'].includes(action)) {
+    if (!target.overwrite) throw Error('请升级 Kit 后重试覆盖导出。');
+    const { id, mode } = JSON.parse(await readFile(join(workspace, 'project.json'), 'utf8'));
+    if (!id || mode !== 'eggy') throw Error('工程标识无效。');
+    Object.assign(payload, { editorId: id });
+    if (action === 'plan') {
+      const { images } = request.batch;
+      for (const [hash, data] of Object.entries(images)) {
+        const bytes = Buffer.from(data, 'base64');
+        if (!data.startsWith('iVBORw0KGgo') || bytes.length > 8 * 1024 * 1024 || bytes.toString('base64') !== data
+          || createHash('sha256').update(bytes).digest('hex') !== hash) throw Error('PNG 或摘要无效。');
+      }
+      const documents = request.batch.documents.map(({ document, attributes }) => {
+        const { name, canvas, root, scripts } = projectStrategy('eggy').validate(document);
+        const nodes = allNodes(root);
+        if (nodes.some(n => n.skinBinding || n.eggyImages || eggyFields.some(k => n.properties[k] && !/^custom:\/\/[A-Za-z0-9_-]+$/.test(String(n.properties[k])))))
+          throw Error('请先解析图片和皮肤。');
+        attributeMap(attributes.map(row => ({ nodeId: row.nodeId, attributes: Object.fromEntries(
+          Object.entries(row.attributes).map(([k, h]) => [k, Object.hasOwn(images, h) ? 'custom://' + h : ''])) })), nodes);
+        return { name, canvas, tree: root, source: scripts.source, documentId: document.id, attributes };
+      });
+      Object.assign(payload, { images, documents });
+    }
+    if (action === 'apply') Object.assign(payload, { planId: request.planId, digest: request.digest });
+  }
   if ((request.action === 'image' && request.generated) || (request.action === 'export' && request.attributes !== undefined)) {
     const actual = await eggyTarget(workspace);
     if (actual.skinAttributes !== 1 || actual.projectId !== projectId || actual.mapId !== mapId || actual.pid !== pid)
@@ -91,6 +126,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
       Object.assign(payload, { data, sha256, replace });
     }
     if (request.generated) {
+      if (target.overwrite) throw Error('皮肤必须通过整批预检上传。');
       if (id || replace || !data?.startsWith('iVBORw0KGgo') || Buffer.from(data, 'base64').length > 8 * 1024 * 1024) throw Error('皮肤必须使用独立 PNG 上传。');
       pending.set(key, { sha256 });
     }
@@ -126,7 +162,37 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
     if (task.taskId !== taskId || !['running','unknown','success','failed','saveFailed'].includes(task.state))
       throw new Error('Kit 任务回执不匹配。');
     const expected = pending.get(key);
-    if (task.state === 'failed') pending.delete(key);
+    if (task.state === 'success' && action === 'verify-save' && task.phase !== 'verified')
+      throw Error('缺少地图重开核验结果。');
+    if (request.action === 'plan' && task.state === 'success') {
+      if (!task.plan?.blocked || !Array.isArray(task.plan.changes)) throw Error('缺少整批预检结果。');
+      const blocked = task.plan.blocked;
+      batches.clear();
+      batches.set(batchKey, request.batch.documents.filter(d => !Object.hasOwn(blocked, d.document.id))
+        .map(({ document, attributes }) => ({ id: document.id, attributes })));
+    }
+    if (task.state === 'success' && ['apply','progress','resume'].includes(action)) {
+      if (!task.plan || !task.uris || !task.results || !['waitingSave','saved'].includes(task.phase ?? ''))
+        throw Error('缺少覆盖任务读回。');
+      const actual = new Map(Object.entries(task.results).map(([id, result]) => [id, attributeMap(result.attributes)]));
+      const frozen = batches.get(batchKey);
+      if (!actual.size || (frozen && actual.size !== frozen.length)) throw Error('界面读回数量不匹配。');
+      for (const doc of frozen ?? []) {
+        const rows = doc.attributes.map(row => ({ nodeId: row.nodeId, attributes: Object.fromEntries(
+          Object.entries(row.attributes).map(([k, h]) => [k, task.uris![h]])) }));
+        if (!isDeepStrictEqual(attributeMap(rows), actual.get(doc.id))) throw Error(doc.id + ' 与原快照不一致。');
+      }
+      for (const row of task.plan.changes) {
+        const uri = row.sha256 ? task.uris[row.sha256] : undefined;
+        if (!actual.has(row.documentId) || (row.sha256 && !uri) || actual.get(row.documentId)?.get(row.nodeId)?.[row.key] !== uri)
+          throw Error(`${row.documentId} / ${row.nodeId} / ${row.key} 读回不一致。`);
+      }
+      batches.delete(batchKey);
+    }
+    if (task.state === 'failed') {
+      pending.delete(key);
+      batches.delete(batchKey);
+    }
     if (expected && task.state === 'success') {
       if (expected.attributes) {
         if (!isDeepStrictEqual(attributeMap(expected.attributes), attributeMap(task.attributes!)))
@@ -147,8 +213,12 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
     if (task.state === 'success') pending.delete(key);
     return task;
   } catch (error) {
+    if (error instanceof MissingTask) {
+      batches.delete(batchKey);
+      return { taskId, state: 'failed', message: error.message };
+    }
     if (error instanceof Rejected && (action === 'image' || action === 'export')) pending.delete(key);
-    return { taskId, state: error instanceof Rejected && (action === 'image' || action === 'export') ? 'failed' : 'unknown',
+    return { taskId, state: error instanceof Rejected && ['image','export','plan','apply','resume'].includes(action) ? 'failed' : 'unknown',
       message: error instanceof Error ? error.message : String(error) };
   }
 }

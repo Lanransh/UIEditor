@@ -81,6 +81,7 @@ try {
   await button('图片资产 Stud 棋格').click({ button: 'right' });
   await page.getByRole('menuitem', { name: '插入图片节点' }).click();
   await button('导出到蛋仔').click();
+  await page.getByText(/当前 Kit 使用旧协议/).waitFor();
   await button('全部上传（1）').click();
   await button('重试保存地址').click();
   await button('导出 UI 和脚本').click();

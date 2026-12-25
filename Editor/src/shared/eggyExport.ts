@@ -4,8 +4,25 @@ import type { Result } from './project';
 
 import type { SkinRender } from './skinBinding';
 export interface AttributeRow { nodeId: string; attributes: Record<string, string> }
-export interface EggyTarget { projectId: string; mapId: string; mapName: string; pid: number; workspace: string; skinAttributes?: 1 }
+export interface EggyTarget {
+  projectId: string; mapId: string; mapName: string; pid: number; workspace: string; skinAttributes?: 1; overwrite?: 1;
+  deletion?: boolean; deletionReason?: string; saveVerification?: 'reopen';
+}
+export interface EggyBatch {
+  documents: { document: UIDocument; attributes: AttributeRow[] }[];
+  images: Record<string, string>;
+}
+export interface EggyPlan {
+  stats: { collected: number; unique: number; reused: number; added: number; replaced: number; recyclable: number; writes: number; unbinds: number };
+  protected: Record<string, string>;
+  blocked: Record<string, string>;
+  changes: { documentId: string; nodeId: string; key: string; kind: string; old: string; sha256: string }[];
+}
 export interface EggyTask {
+  plan?: EggyPlan; planId?: string; digest?: string; phase?: string; resumeId?: string;
+  uploaded?: number; warnings?: Record<string, string>; step?: string;
+  deleted?: string[]; canRestore?: boolean;
+  uris?: Record<string, string>; results?: Record<string, { attributes: AttributeRow[] }>;
   attributes?: AttributeRow[];
   taskId: string;
   state: 'running' | 'success' | 'failed' | 'unknown' | 'saveFailed';
@@ -13,6 +30,9 @@ export interface EggyTask {
   receipt?: { assetId: string; uri: string; sha256: string; uploadedAt: string; assetType: string };
 }
 export type EggyRequest = { target: EggyTarget; taskId: string } & (
+  { action: 'plan'; batch: EggyBatch } |
+  { action: 'apply'; planId: string; digest: string } |
+  { action: 'progress' | 'resume' | 'restore' | 'verify-save' } |
   { action: 'task' | 'retry-save' } |
   { action: 'export'; document: UIDocument; attributes?: AttributeRow[] } |
   { action: 'image'; sha256: string; id?: string; data?: string; replace?: boolean; generated?: boolean }
@@ -138,11 +158,28 @@ export async function prepareEggy(document: UIDocument, assets: ImageAsset[], pr
     const index = missing.indexOf(group);
     if (index >= 0) missing.splice(index, 1);
   }
-  return { snapshot, missing, warnings, reused, known, resolveGroup,
+  return { snapshot, missing, warnings, reused, known, resolveGroup, groups: [...groups.values()],
     get attributes() {
       if (!renders) return undefined;
       if (missing.length) throw Error('图片上传尚未完成。');
       return Array.from(values, ([nodeId, attrs]) => ({ nodeId, attributes: Object.fromEntries(attrs) }));
     },
   };
+}
+
+export function eggyBatch(plans: Awaited<ReturnType<typeof prepareEggy>>[]): EggyBatch {
+  const images: Record<string, string> = {};
+  const documents = plans.map(plan => {
+    if (plan.missing.some(g => g.uses.some(u => u.field !== undefined)))
+      throw Error(plan.snapshot.name + ' 请先配置原生图片地址。');
+    const rows = new Map<string, Map<string, string>>();
+    for (const group of plan.groups) for (const use of group.uses) {
+      if (use.key === undefined) continue;
+      if (!rows.has(use.node)) rows.set(use.node, new Map());
+      rows.get(use.node)!.set(use.key, group.sha256);
+      images[group.sha256] = group.preview.split(',')[1];
+    }
+    return { document: plan.snapshot, attributes: [...rows].map(([nodeId, values]) => ({ nodeId, attributes: Object.fromEntries(values) })) };
+  });
+  return { documents, images };
 }

@@ -4,9 +4,9 @@ import { mkdtemp, mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { ImageAssetStore } from '../electron/image-assets';
 import { eggySend, eggyTarget, skinReceipts } from '../electron/eggy-export';
-import { imageRequest } from '../src/editor/eggyDelivery';
+import { imageRequest, planBatch, retirementMessage } from '../src/editor/eggyDelivery';
 import { applyImageAsset, resolveImageAssets, studId, type ImageAsset } from '../src/shared/imageAssets';
-import { prepareEggy } from '../src/shared/eggyExport';
+import { eggyBatch, prepareEggy } from '../src/shared/eggyExport';
 import { projectStrategy } from '../src/editor/roblox';
 import { eggyNodes } from '../src/editor/eggy';
 import { runSequentialExport } from '../src/editor/batchExport';
@@ -214,6 +214,81 @@ test('皮肤按最终字节去重，跨节点回填，校验 Kit 能力和读回
   assert.equal((await deliver()).state, 'unknown');
   supported = false;
   await assert.rejects(deliver(), /Kit/);
+});
+
+test('整批快照保留四状态键，按成图字节跨页合并，忽略本地过期回执', async () => {
+  const { workspace, root, preview } = await fixture();
+  const target = { workspace, projectId: 'kit', mapId: 'map', mapName: '测试', pid: 1, overwrite: 1 as const };
+  await mkdir(join(root, 'skin-uploads'), { recursive: true });
+  assert.deepEqual(await skinReceipts(root, workspace, target), []);
+  const keys = ['正常', '按下', '禁用', '领取'];
+  async function page(name: string, first: string) {
+    const doc = strategy.createDocument(name);
+    const node = strategy.createNode('EUIButton');
+    node.skinBinding = { skinId: 'skin', images: keys.map(key => ({ key, imageId: key })) };
+    doc.root.children.push(node);
+    return prepareEggy(doc, [], 'p', new Map(), keys.map((key, i) => ({ node: node.id, key, png: i ? preview.dataUrl : first })));
+  }
+  const shop = await page('Shop', preview.dataUrl);
+  const bag = await page('Bag', 'data:image/png;base64,' + (await readFile('src/assets/roblox-node-icons/Frame.png')).toString('base64'));
+  const batch = eggyBatch([shop, bag]);
+  assert.equal(Object.keys(batch.images).length, 2);
+  const [a,b] = batch.documents.map(d => d.attributes[0].attributes);
+  assert.deepEqual(Object.keys(a), keys);
+  assert.deepEqual(keys.filter(k => a[k] !== b[k]), ['正常']);
+  assert.throws(() => imageRequest(target, shop.missing[0]), /整批预检/);
+  assert.deepEqual(eggyBatch([shop]).documents[0], batch.documents[0]);
+});
+
+test('取消整批预检不会投递，缺失界面读回不能标为成功', async t => {
+  const { workspace, store } = await fixture();
+  const target = { workspace, projectId: 'kit', mapId: 'map', mapName: '测试', pid: 1, overwrite: 1 as const };
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(planBatch(target, [], controller.signal), /abort/i);
+  await writeFile(join(workspace, 'project.json'), JSON.stringify({ id: 'p', mode: 'eggy' }));
+  const taskId = crypto.randomUUID();
+  const page = await prepareEggy(strategy.createDocument('Test'), [], 'p', new Map(), []);
+  const plan = { changes: [], blocked: {} };
+  t.mock.method(globalThis, 'fetch', async (url: string) => Response.json(url.endsWith('/plan')
+    ? { taskId, plan, state: 'success', planId: 'id', digest: 'digest' }
+    : { taskId, plan, state: 'success', phase: 'waitingSave', uris: {}, results: { wrong: { attributes: [] } } }));
+  const first = await eggySend(workspace, store(), { action: 'plan', taskId, target, batch: eggyBatch([page]) });
+  assert.equal(first.state, 'success');
+  const result = await eggySend(workspace, store(), { action: 'apply', taskId, target, planId: 'id', digest: 'digest' });
+  assert.equal(result.state, 'unknown');
+  assert.match(result.message!, /原快照/);
+});
+
+test('自动回收状态跟随 Kit，未声明能力时保留旧图', async t => {
+  let enabled: boolean | undefined = true;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    projectId: 'kit', mapId: 'map', mapName: '测试', pid: 1, skinAttributes: 1, overwrite: 1, deletion: enabled,
+  }));
+  assert.match(retirementMessage(await eggyTarget('workspace')), /自动回收已开启/);
+  enabled = undefined;
+  assert.match(retirementMessage(await eggyTarget('workspace')), /旧图保留/);
+});
+
+test('首次投递断连后仅在 Kit 明确查无任务时允许重新预检', async t => {
+  const { workspace, store } = await fixture();
+  await writeFile(join(workspace, 'project.json'), JSON.stringify({ id: 'p', mode: 'eggy' }));
+  const target = { workspace, projectId: 'kit', mapId: 'map', mapName: '测试', pid: 1, overwrite: 1 as const };
+  const taskId = crypto.randomUUID();
+  const images = store();
+  let detail = '';
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (!detail) throw Error('offline');
+    return Response.json({ detail }, { status: 409 });
+  });
+  const progress = () => eggySend(workspace, images, { action: 'progress', taskId, target });
+  const applied = await eggySend(workspace, images, { action: 'apply', taskId, target, planId: 'id', digest: 'digest' });
+  assert.equal(applied.state, 'unknown');
+  assert.equal((await progress()).state, 'unknown');
+  detail = '任务目标已变化';
+  assert.equal((await progress()).state, 'unknown');
+  detail = '没有对应任务或计划已过期，请重新预检';
+  assert.equal((await progress()).state, 'failed');
 });
 
 test('批量遇到缺图继续，断连暂停，恢复查询后仅提交剩余项', async () => {
