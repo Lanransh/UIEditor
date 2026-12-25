@@ -35,12 +35,13 @@ export function getCapabilities(strategy: ProjectStrategy, args: Record<string, 
   const base = { projectType: strategy.mode, ...strategy.automation, imageAssets, ...(strategy.mode === 'eggy' && {
     skins: { nodeTypes: skinClasses, preview: 'uie.skins.preview', assets: ['uie.assets.search', 'uie.assets.get'],
       workflow: [
-        '先读风格规范并对照工程同类界面，根据用途、主题和信息层级确定布局、配色与外观。默认用可编辑皮肤承载静态装饰，文字、布局和交互保留原生节点，内容图用自有图片。禁止新增官方图片。',
-        'ui.skins.list / ui.skins.get 查候选。外观合适直接复用，局部变化用 ui.skins.duplicate 和返回的图片 ID 映射，造型不适用则 ui.skins.create、skin.nodes.create、skin.setSource。仅用户要求统一修改时先用 ui.skins.getBindings 核对共享范围再改源。builtin:eggy:stud 只在皮肤内平铺。',
+        '按 Docs/ui-authoring.md 选择流程。局部改色先查状态染色、脚本和 ui.skins.getBindings。仅改一个引用时可用 ui.skins.duplicate 派生重绑。',
+        '新页面按风格自主设计。装饰默认用可编辑皮肤，复用或新建，builtin:eggy:stud 只在皮肤内平铺。内容图用自有图片，禁止新增官方图片。',
+        '同批创建、设置与绑定合并到一段 uie.code.execute，预演后正式执行。用 uie.runtime.batch 分场景验证。',
         '清空对应直接图片后 ui.skins.bind 到 EUIImage.Image 或 EUIButton 所需字段。普通按钮只需 NormalImage，有视觉差异才增加状态。',
         '交互脚本用 GetAttribute 读取实际绑定键并赋给对应字段，保留点击与禁用逻辑。',
         'ui.skins.getBinding 核对引用，uie.skins.preview 按目标尺寸检查，uie.debug.get_diagnostics 查看 authoringIssues。能力缺失时报告平台或版本问题。',
-        '模拟主要操作并预览整页，检查主次、配色、长文案、留白对齐和遮挡，调整后用相同尺寸、数据和状态复查。制作与预览不上传、不写地图。',
+        '按影响范围复查。整页制作时模拟主要操作并预览整页，检查主次、配色、长文案、留白对齐和遮挡，调整后用相同尺寸、数据和状态复查。制作与预览不上传、不写地图。',
       ],
       ...(args.detail !== 'summary' && { nodes: Object.fromEntries(skinClasses.map(c => [c, nodeDefinitions[c]])) }) },
   }) };

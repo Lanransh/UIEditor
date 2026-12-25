@@ -27,6 +27,7 @@ export function AutomationPreview() {
   useEffect(() => {
     if (!document) return;
     let alive = true;
+    let viewport: HTMLDivElement | undefined;
     const images = new Set<string>();
     const previewFor = imagePreviewResolver(assets);
     function collect(node: UINode) {
@@ -62,18 +63,24 @@ export function AutomationPreview() {
         // replacement keeps its own rotation and UIScale, so neither is baked.
         // CSS outlines extend beyond the box; fit them into the output as well.
         Object.assign(clone.style, { left: '0px', top: '0px', transform: `translate(${padding * scaleX}px, ${padding * scaleY}px) scale(${scaleX}, ${scaleY})`, transformOrigin: '0 0' });
-        const viewport = window.document.createElement('div');
+        viewport = window.document.createElement('div');
         Object.assign(viewport.style, { position: 'fixed', inset: '0', width: `${bake.width}px`, height: `${bake.height}px`, overflow: 'hidden', background: 'transparent' });
         viewport.append(clone);
-        window.document.getElementById('root')!.replaceChildren();
+        window.document.getElementById('root')!.style.visibility = 'hidden';
         window.document.documentElement.style.background = 'transparent';
         window.document.body.style.background = 'transparent';
         window.document.body.append(viewport);
         await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       }
-      if (alive) await window.automation.invoke('preview:ready');
+      if (!alive) return;
+      const next = await window.automation.invoke('preview:ready', bake?.nodeId);
+      if (alive && next) {
+        viewport?.remove();
+        window.document.getElementById('root')!.style.visibility = '';
+        setAssets(next.assets); setBake(next.bake); setDocument(next.document);
+      }
     })().catch(error => { if (alive) void window.automation.invoke('preview:error', error instanceof Error ? error.message : String(error)); });
-    return () => { alive = false; };
+    return () => { alive = false; viewport?.remove(); };
   }, [document, bake, assets]);
   return <div style={{ position: 'fixed', inset: 0, width: 1280, height: 720, overflow: 'hidden', background: '#fff' }}>
     {document?.format === 'eggy-ui' ? <div style={{ ...document.canvas, transformOrigin: 'top left',

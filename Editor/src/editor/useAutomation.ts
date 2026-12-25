@@ -55,20 +55,7 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
         switch (request.name) {
           case 'uie.skins.preview': {
             if (e.strategy.mode !== 'eggy') throw Error('请先打开蛋仔工程。');
-            const result = await window.imageAssets.skins(h.state.skinDrafts);
-            if (!result.ok) throw Error(result.error);
-            const skin = result.value.entries.find(entry => entry.skin.id === a.skinId)?.skin;
-            if (!skin) throw Error('皮肤 ID 不存在。');
-            const width = Number(a.width ?? skin.size.width), height = Number(a.height ?? skin.size.height);
-            const previews = [];
-            for (const image of skin.images) {
-              if (a.imageId !== undefined && a.imageId !== image.id) continue;
-              const output = await window.imageAssets.renderSkin(image.root, width, height);
-              if (!output.ok) throw Error(image.name + '：' + output.error);
-              previews.push({ imageId: image.id, name: image.name, width, height, png: output.value.split(',')[1] });
-            }
-            if (!previews.length) throw Error('没有对应的命名图片。');
-            return { skinId: skin.id, previews };
+            return await window.automation.invoke('skins:preview', { ...a, drafts: h.state.skinDrafts });
           }
           case 'uie.runtime.batch': return { ...await executeRuntimeBatch(a, handle, () => current.current.editor.runtime.inspect().frame, verify, () => current.current.editor.runtime.inspect().interaction), ...state() };
           case 'uie.editor.get_state': return { ...state(), ...(a.detail === 'full' ? { document: e.hasDocument ? resolved() : null } : { nodeCount: e.hasDocument ? allNodes(h.state.root).length : 0 }) };

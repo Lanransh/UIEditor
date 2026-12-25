@@ -17,7 +17,7 @@ test('蛋仔指南按业务状态控制领取，未收到回执时仍可操作',
   t.after(() => runtime.abort());
   const guide = await readFile('../ProjectTypes/Eggy/Docs/script-contract-example.md', 'utf8');
   const scripts = [...guide.matchAll(/```lua\r?\n([\s\S]*?)```/g)].map(match => match[1]);
-  assert.equal(scripts.length, 4);
+  assert.equal(scripts.length, 3);
   const doc = se.createDocument('在线奖励');
   const panel = se.createNode('EUILayout');
   panel.name = 'Panel';
@@ -76,7 +76,8 @@ test('蛋仔指南按业务状态控制领取，未收到回执时仍可操作',
 
 test('蛋仔 SE 接入支持销毁、初始化失败回滚和重新挂载', async t => {
   const guide = await readFile('../ProjectTypes/Eggy/Docs/script-contract-example.md', 'utf8');
-  const [source, , client] = [...guide.matchAll(/```lua\r?\n([\s\S]*?)```/g)].map(match => match[1]);
+  const [source] = [...guide.matchAll(/```lua\r?\n([\s\S]*?)```/g)].map(match => match[1]);
+  const client = await readFile('tests/fixtures/eggy-reward-client.lua', 'utf8');
   const lua = await new LuaFactory().createEngine();
   t.after(() => lua.global.close());
   await lua.doString(`
@@ -93,6 +94,10 @@ test('蛋仔 SE 接入支持销毁、初始化失败回滚和重新挂载', asyn
     local click
     local clickConnections = 0
     local button = { OnClicked = {} }
+    function button:GetAttribute(key)
+        assert(key == "正常图片")
+        return "reward-image"
+    end
     function button.OnClicked:Connect(callback)
         click = callback
         clickConnections = clickConnections + 1
@@ -139,6 +144,7 @@ test('蛋仔 SE 接入支持销毁、初始化失败回滚和重新挂载', asyn
 
     rewardClient.state = { status = "Claimable" }
     RewardUI.Init(root, rewardClient, "online_5")
+    assert(button.NormalImage == "reward-image")
     local previousNotify = rewardClient.notify
     local previousClick = click
     rewardClient.notify({ status = "Claimed" })

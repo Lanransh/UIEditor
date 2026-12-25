@@ -201,26 +201,53 @@
               "Position": {
                 "x": {
                   "scale": 0,
-                  "offset": 6
+                  "offset": 0
                 },
                 "y": {
                   "scale": 1,
-                  "offset": -6
+                  "offset": -12
                 }
               },
               "Size": {
                 "x": {
                   "scale": 1,
-                  "offset": -12
+                  "offset": 0
                 },
                 "y": {
                   "scale": 0,
-                  "offset": 6
+                  "offset": 12
                 }
               },
-              "BackgroundTransparency": 0.2
+              "BackgroundTransparency": 0.35
             },
-            "children": []
+            "children": [
+              {
+                "id": "edgeCurve",
+                "className": "UICorner",
+                "name": "压边圆角",
+                "properties": {
+                  "CornerRadius": {
+                    "scale": 0,
+                    "offset": 6
+                  }
+                },
+                "children": []
+              },
+              {
+                "id": "edgeGradient",
+                "className": "UIGradient",
+                "name": "下沿渐变",
+                "properties": {
+                  "ColorStart": "#ffffff",
+                  "ColorEnd": "#ffffff",
+                  "TransparencyStart": 1,
+                  "TransparencyEnd": 0,
+                  "Rotation": 90,
+                  "Enabled": true
+                },
+                "children": []
+              }
+            ]
           }
         ]
       }

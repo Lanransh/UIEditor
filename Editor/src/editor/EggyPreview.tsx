@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { channels } from './appearance';
 import { allNodes, type UIDocument } from '../shared/uiDocument';
 import type { SkinRender } from '../shared/skinBinding';
 import type { ImageAsset } from '../shared/imageAssets';
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export function EggyPreview({ canvas, root, selected, running, onDown, onResize, design, assets, pressed, renderLayer }: Props) {
+  const prefix = useId();
   const [images, setImages] = useState<SkinRender[]>([]);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -48,6 +50,11 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
       const raw = p[field];
       const png = (!running ? images.find(img => img.node === node.id && img.field === field)?.png : undefined)
         ?? node.eggyImages?.[field]?.preview ?? (typeof raw === 'string' && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(raw) ? raw : undefined);
+      const color = button ? (p.Disabled ? p.ButtonDisableColor : pressed === node.id ? p.ButtonPressColor : p.ButtonNormalColor)
+        : type === 'EUIImage' ? p.Color : undefined;
+      const tint = (png || layer) && typeof color === 'string' && color.toLowerCase() !== '#ffffff' ? channels(color) : null;
+      const filterId = `${prefix}-tint-${node.id}`;
+      const flip = `scale(${p.FlippedX ? -1 : 1}, ${p.FlippedY ? -1 : 1})`;
       const fill = png ? '#000' : p.Color;
       const progress = bar ? `linear-gradient(to ${p.Direction ? 'left' : 'right'}, ${fill} ${p.Percent}%, ${png ? 'transparent' : '#0002'} 0%)`
         : ring ? p.Direction ? `conic-gradient(transparent ${100 - Number(p.Percent)}%, ${fill} 0%)`
@@ -64,15 +71,23 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
           cursor: running ? p.TouchDragEnabled ? 'grab' : p.TouchEnabled ? 'pointer' : 'default' : undefined,
           outline: !running && !renderLayer && !text && !bar && !ring && !png && type !== 'EUIImage' ? '1px dashed #54778b88' : undefined,
         }}>
-        <div data-eui-hit={node.id} data-eui-drag={p.TouchEnabled && p.TouchDragEnabled ? 'true' : undefined} style={{ position: 'absolute', inset: 0, display: 'grid', overflow: 'hidden',
-          transform: `scale(${p.FlippedX ? -1 : 1}, ${p.FlippedY ? -1 : 1})`,
-          background: layer ? undefined : button && !png ? String(p.Disabled ? p.ButtonDisableColor : p.ButtonNormalColor)
+        {tint && <svg width="0" height="0" aria-hidden="true" style={{ position: 'absolute' }}><defs>
+          <filter id={filterId} colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%">
+            <feColorMatrix values={`${tint[0]} 0 0 0 0 0 ${tint[1]} 0 0 0 0 0 ${tint[2]} 0 0 0 0 0 1 0`} />
+          </filter>
+        </defs></svg>}
+        <div data-eui-hit={node.id} data-eui-drag={p.TouchEnabled && p.TouchDragEnabled ? 'true' : undefined} style={{ position: 'absolute', inset: 0, overflow: 'hidden',
+          transform: flip, filter: tint ? `url("#${filterId}")` : undefined,
+          background: layer ? undefined : button && !png ? String(color)
             : studs ? `url("${studTile}") repeat 0 0 / 40px 40px`
             : png ? `url("${png}") center / contain no-repeat`
             : type === 'EUIImage' ? String(p.Color) : type === 'EUIInputField' ? '#fff'
             : progress,
           maskImage: png ? progress : undefined,
           borderRadius: ring ? '50%' : button && !png && !layer ? 10 : 0,
+        }}>{layer}</div>
+        {/* Keep captions and child nodes outside the image filter. */}
+        {!!text && <div style={{ position: 'absolute', inset: 0, display: 'grid', overflow: 'hidden', pointerEvents: 'none', transform: flip,
           color: String(p.ButtonTextColor ?? (!p.Text && p.PlaceHolderTextColor || p.TextColor || '#233755')),
           fontSize: Number(p.ButtonTextFontSize ?? p.FontSize ?? 16), fontStyle: p.ItalicEnabled ? 'italic' : undefined,
           textShadow: p.ShadowEnabled ? `${shadow.x}px ${-shadow.y}px ${p.ShadowColor}` : undefined,
@@ -82,13 +97,13 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
           justifyItems: ['start', 'center', 'end'][Number(p.TextHorizontalAlignment ?? 1)],
           alignItems: ['start', 'center', 'end'][Number(p.TextVerticalAlignment ?? 1)],
           fontWeight: p.FontSize ? 700 : undefined,
-        }}>{layer}{p.GradientEnabled ? <>
+        }}>{p.GradientEnabled ? <>
           {p.OutlineEnabled && <span aria-hidden style={{ gridArea: '1 / 1', color: 'transparent' }}>{text}</span>}
           <span style={{
           gridArea: '1 / 1', WebkitTextStroke: '0',
           backgroundImage: `linear-gradient(${180 - Number(p.GradientAngle)}deg, ${(p.GradientColors as string[]).join(',')})`,
           backgroundClip: 'text', color: 'transparent',
-        }}>{text}</span></> : text}</div>
+        }}>{text}</span></> : text}</div>}
         {(!!node.children.length || !!scroll) && <div data-eui-scroll={scroll ? p.ScrollDirection === 1 ? 'y' : 'x' : undefined} style={{ position: 'absolute', inset: 0, scrollbarWidth: 'none', overflow: scroll ? 'auto' : p.ClippingEnabled ? 'hidden' : 'visible' }}>
           {children(node, rect.width, rect.height, !table && parent.className === 'EUITableLayout' && parent.properties.AutoLayout ? rects : undefined)}
         </div>}

@@ -97,7 +97,7 @@ test('蛋仔空白和棋格工程安装通用入口与 SE 平台规范，重开�
     const instructions = await readFile(entry, 'utf8');
     assert.match(common, /uie\.docs\.read\(\{files:\["AGENTS\.PROJECT\.md"\]\}\)/);
     assert.doesNotMatch(common, /roblox-ui-authoring|eggy-se-ui-dev|uie\.docs\.read\(\{files:\["AGENTS\.md"\]\}\)/);
-    for (const skill of ['eggy-se-ui-dev', 'eggy-se-lua-coding', 'eggy-se-editor-cli', 'eggy-editor-eui-ops-se', 'eggy-se-eui-dev', 'eggy-se-eui-playtest']) assert.ok(instructions.includes(skill));
+    assert.doesNotMatch(instructions, /eggy-se-|eggy-editor-eui-ops-se/);
     assert.doesNotMatch(instructions, /roblox-ui-authoring|uie\.docs\.read/);
     assert.match(instructions, /直接写简体中文.*不翻译/);
     assert.match(instructions, /默认使用可编辑皮肤/);
@@ -108,9 +108,9 @@ test('蛋仔空白和棋格工程安装通用入口与 SE 平台规范，重开�
       'runtime-api.md', 'script-contract-example.md', 'ui-authoring.md'];
     assert.deepEqual((await readdir(join(project.path, 'Docs'))).sort(), files);
     for (const file of files) {
+      assert.ok(instructions.includes('Docs/' + file));
       assert.equal(await readFile(join(project.path, 'Docs', file), 'utf8'), await readFile('../ProjectTypes/Eggy/Docs/' + file, 'utf8'));
     }
-    for (const file of ['Eggy.md', 'coding-standards.md', 'ui-authoring.md', 'chinese-copy.md']) assert.ok(instructions.includes('Docs/' + file));
     assert.equal((await listDocumentAssets(project.path, 'templates')).length, style ? 7 : 0);
     await writeFile(entry, '# 自定义蛋仔指令');
     const local = [join(project.path, 'styles', 'Game-DESIGN.md'), join(project.path, 'skins', 'checker-title.json'),

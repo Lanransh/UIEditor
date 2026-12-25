@@ -166,20 +166,25 @@ test('real package discovers skills and all Markdown links resolve inside the sa
   await checkPackageLinks(docs);
 });
 
-test('蛋仔项目规范沿用 Roblox 制作步骤和接入契约结构，只引用本机官方技能', async () => {
+test('蛋仔项目按任务分流，保留展示契约结构，无外部技能和地图接入依赖', async () => {
   const docs = await loadDocumentation(resolve('../ProjectTypes/Eggy'), undefined, 'eggy', resolve('../ai-docs'));
   const entry = docs.read({ files: ['AGENTS.PROJECT.md'] }).documents[0];
   assert.deepEqual(entry.skills?.map(skill => skill.name), ['roblox-localization', 'roblox-luau-standards', 'roblox-ui-authoring']);
   assert.match(entry.content, /\]\(Docs\/editor-api\.md\)/);
   assert.doesNotMatch(entry.content, /\]\(editor-api\.md\)/);
   await checkPackageLinks(docs);
+  assert.equal((await docs.search({ pattern: 'eggy-se-|eggy-editor-eui-ops-se' })).files.length, 0);
+  const [flow, api, runtime] = docs.read({ files: ['Docs/ui-authoring.md', 'Docs/editor-api.md', 'Docs/runtime-api.md'] }).documents;
+  assert.match(flow.content, /修改一个按钮颜色.*getBindings.*原引用/);
+  assert.match(flow.content, /完整页面[\s\S]*设计[\s\S]*制作[\s\S]*交互[\s\S]*验证[\s\S]*保存/);
+  assert.match(api.content, /批量制作[\s\S]*ui\.skins\.bind/);
+  assert.match(runtime.content, /uie\.runtime\.batch/);
   const reference = resolve('../ai-docs/skills/roblox-ui-authoring');
-  for (const name of ['ui-authoring.md', 'presentation-contract.md', 'script-contract-example.md']) {
+  for (const name of ['presentation-contract.md', 'script-contract-example.md']) {
     const original = await readFile(join(reference, name === 'ui-authoring.md' ? 'SKILL.md' : 'references/' + name), 'utf8');
     const content = docs.read({ files: ['Docs/' + name] }).documents[0].content;
     const sections = (text: string) => text.match(/^##+ .+|^\d+\. \*\*.+?\*\*|^- \*\*.+?\*\*/gm);
-    const expected = original.replace('随 View 导出', '随 View 交付')
-      .replace('## 字典字段示例', '## SE 客户端接入\n\n## 字典字段示例');
+    const expected = original.replace('随 View 导出', '随 View 交付').replace(/^- \*\*服务端处理。.*$/m, '');
     assert.deepEqual(sections(content), sections(expected), name);
   }
 });

@@ -2,7 +2,7 @@
 
 ## 节点和类
 
-在 OnReady 中从传入的 root 用 FindFirstChild 逐层查找子节点。地图客户端从 `game:GetService("Players").LocalPlayer.PlayerGui.EuiManager:GetRootNode()` 取得根节点，按实际画布层级调整路径。必需节点缺失时报告完整路径。
+在 OnReady 中从传入的 root 用 FindFirstChild 逐层查找子节点。必需节点缺失时报告完整路径。
 App 调用 source 时传入 root，调用 integration 时传入 root 和 source 的返回值。示例中的 View、生命周期与连接托管由项目 Lua 定义。显隐、适配、Render 和接入层的职责见[展示与业务接入](presentation-contract.md)。
 
 ## 控制与诊断
@@ -26,4 +26,11 @@ App 调用 source 时传入 root，调用 integration 时传入 root 和 source 
 - 点击：用真实命中区域验证主操作、关闭和禁用。透明节点也可能挡住下层输入，分别检查遮挡和穿透。
 - 滚动：检查首尾、增删、重排及刷新后的滚动位置，滚动后再点选，核对业务 ID。
 - 拖动：检查按下、移动、抬起、取消和区域外释放。核对拖动后不误触点击，屏幕坐标与 UI 坐标按实际画布转换。
-- 试玩：按 eggy-se-eui-playtest 准备场景，启动目标地图，检查日志断言和截图，停止本次启动的试玩。按 App、原生画布、试玩、真机和真实业务分别记录结果，标明未执行项。
+- 用 `uie.runtime.batch` 顺序执行 1–32 步。示例参数中的 ID 换成实际稳定节点 ID：
+  `{"compact":true,"steps":[{"action":"run"},{"action":"click","id":"按钮ID","dispatched":true},{"action":"stop"}]}`。按场景追加 assert 检查状态，需截图时先停在目标状态，截图后再 stop。失败查看 results 中的 index、error、skipped 数和 diagnostics，后续 stop 可能被跳过。
+
+## 展示脚本常用值
+
+- 运行时用 Vector2.New(x, y) 表示位置与尺寸，用 Color.New(r, g, b, 255) 表示不透明颜色，通道为 0–255。不要传普通表。Position 表示锚点在父节点局部空间的位置，左下为原点，Y 向上。自动化手势坐标另按[制作 API](editor-api.md)处理。
+- 文本用 Text 或 ButtonText。EUIImage 的 Image、按钮的 NormalImage、PressImage、DisableImage 使用对应图片值。颜色用 Color 或 ButtonNormalColor、ButtonPressColor、ButtonDisableColor，白色保持原图。运行时先按设计键 GetAttribute 取图，详细示例见[制作 API](editor-api.md)。
+- OnClicked:Connect 返回连接，销毁时 Disconnect。TrackConnection、Render 和 EmitUIAction 由项目提供。App 仅模拟已支持的节点、属性和事件，不假定其他接口可用。

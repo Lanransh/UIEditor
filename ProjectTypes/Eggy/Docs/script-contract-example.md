@@ -1,6 +1,6 @@
 # 脚本数据契约示例
 
-根节点下已有 Panel（EUILayout），内含 TitleTxt、StatusTxt（EUITextLabel）和 ClaimBtn（EUIButton）。下例展示同一份 View 契约在 App 模拟与 SE 客户端中的接入。制作时替换为实际节点、字段和动作。
+根节点下已有 Panel（EUILayout），内含 TitleTxt、StatusTxt（EUITextLabel）和 ClaimBtn（EUIButton）。下例展示同一份 View 契约在 App 中的模拟。制作时替换为实际节点、字段和动作。
 
 ## source
 
@@ -110,6 +110,11 @@ function CRewardView:OnReady()
     self.TitleTxt = assert(self.Panel:FindFirstChild("TitleTxt"), "缺少 Panel.TitleTxt")
     self.StatusTxt = assert(self.Panel:FindFirstChild("StatusTxt"), "缺少 Panel.StatusTxt")
     self.ClaimBtn = assert(self.Panel:FindFirstChild("ClaimBtn"), "缺少 Panel.ClaimBtn")
+    -- 单图示例。绑定了其他图键时按实际键名读取。
+    local normal = self.ClaimBtn:GetAttribute("正常图片")
+    if normal then
+        self.ClaimBtn.NormalImage = normal
+    end
     local connections = {}
     self._connections = connections
     -- 点击时读取当前条目 ID，交给接入层处理。
@@ -223,66 +228,6 @@ return CRewardPreview
 ```
 
 运行示例并点击 Claim，检查状态从 Claimable 变为 Claimed。再分别提供 Locked 和带 error 的状态，核对按钮与提示。模拟只接收动作、暂不更新状态时，验证 Claim 仍可点击。
-
-## SE 客户端接入
-
-将 source 保存为 `client/RewardView.lua`，下例保存为 `client/RewardUI.lua`。画布就绪后，用 `game:GetService("Players").LocalPlayer.PlayerGui.EuiManager:GetRootNode()` 取得屏幕根节点，再沿实际画布层级找到包含 Panel 的页面根节点。从客户端入口调用 `RewardUI.Init(root, rewardClient, entryId)`，卸载页面或切换画布时调用 `RewardUI.Destroy()`。
-
-`rewardClient` 由项目业务层提供。GetConfig 和 GetState 读取本地已同步的完整数据，Subscribe 注册状态通知并返回可 Disconnect 的连接，RequestClaim 发送请求。四者使用同一个稳定条目 ID。由服务端校验、结算并同步状态。
-
-```lua
-local CRewardView = require("client.RewardView")
-local RewardUI = {}
-local activeView
-
--- 绑定一个页面，订阅权威状态，并在画布就绪后首次显示。
--- @param root EUINodeBase 页面根节点
--- @param rewardClient table 项目提供的奖励客户端接口
--- @param entryId string 稳定奖励条目 ID
-function RewardUI.Init(root, rewardClient, entryId)
-    assert(not activeView, "奖励界面已经初始化")
-    local view = setmetatable({}, { __index = CRewardView })
-    view:Ctor(root, rewardClient:GetConfig(entryId), rewardClient:GetState(entryId))
-
-    -- 注册一次订阅，再取最新完整数据。
-    function view:BindUIData()
-        self:TrackConnection(rewardClient:Subscribe(entryId, function(state)
-            if activeView == self then
-                self.State = state
-                self:RefreshUI()
-            end
-        end))
-        self.State = rewardClient:GetState(entryId)
-        self:RefreshUI()
-    end
-
-    -- 仅把领取意图发给业务层。
-    -- @param action string 本页面仅发送 Claim
-    -- @param payload table { entryId: string }，稳定条目 ID
-    function view:OnUIAction(action, payload)
-        assert(action == "Claim", "不支持的奖励动作: " .. tostring(action))
-        rewardClient:RequestClaim(payload.entryId)
-    end
-
-    activeView = view
-    local ok, reason = pcall(view.OnReady, view)
-    if not ok then
-        RewardUI.Destroy()
-        error(reason, 0)
-    end
-end
-
--- 解除当前页面的订阅和点击连接。
-function RewardUI.Destroy()
-    local view = activeView
-    activeView = nil
-    if view then
-        view:Dtor()
-    end
-end
-
-return RewardUI
-```
 
 ## 字典字段示例
 

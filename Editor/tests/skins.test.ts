@@ -174,6 +174,28 @@ test('多彩棋格按名称复用、派生渐变与新建徽章可同时保存�
   assert.deepEqual(await readFile(title), original);
 });
 
+test('蛋仔制作指南批量创建并绑定同一皮肤，失败不留下部分节点', async () => {
+  const guide = await readFile('../ProjectTypes/Eggy/Docs/editor-api.md', 'utf8');
+  const [, create, append] = [...guide.matchAll(/```lua\r?\n([\s\S]*?)```/g)].map(match => match[1]);
+  const blank = strategy.createDocument('Batch');
+  const execute = (source: string) => executeCode(getCodeAdapter('eggy'), resolve('native-bin'), blank, 'luau', source, [],
+    { entries: [], uses: [], errors: [] });
+  for (const count of [1, 3, 10, 30]) {
+    const labels = Array.from({ length: count - 1 }, (_, i) => '操作' + i);
+    const source = create + '\n' + (count === 3 ? append : append.replace('{"装备", "确认"}', '{' + labels.map(s => JSON.stringify(s)).join(',') + '}'));
+    const { document } = await execute(source);
+    assert.equal(document.root.children.length, count);
+    assert.equal(document.skinDrafts?.length, 1);
+    for (const button of document.root.children) {
+      assert.equal(button.skinBinding?.skinId, document.skinDrafts![0].skin.id);
+      assert.equal(button.properties.ButtonNormalColor, '#ffffff', button.name + ' 应保留皮肤原色');
+    }
+  }
+  await assert.rejects(execute(create + '\n' + append.replace('ui.skins.bind(item.id', 'ui.skins.bind("missing"')));
+  assert.equal(blank.root.children.length, 0);
+  assert.equal(blank.skinDrafts, undefined);
+});
+
 test('Luau 图层作用域隔离、重复绑定无变化、落盘引用不能删', async () => {
   const { skin, doc, button } = fixture();
   const run = (source: string) => executeCode(getCodeAdapter('eggy'), resolve('native-bin'), doc, 'luau', source, [],

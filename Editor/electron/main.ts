@@ -106,7 +106,13 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     function stopAssetWatchers() { assetWatchers.forEach(stop => stop()); assetWatchers = []; }
     window.on('closed', stopAssetWatchers);
     const reader = new AutomationReader(runtime, recent, () => automationReady ? activeProject : null, permanentImages);
-    const previews = new Map<Electron.WebContents, { document: UIDocument; assets: ImageAsset[]; bake?: BakePreviewConfig; ready(): void; fail?(error: Error): void }>();
+    type BakeFrame = { document: UIDocument; assets: ImageAsset[]; bake: BakePreviewConfig };
+    type SkinBatch = { preview?: BrowserWindow; next?: (frame: BakeFrame | null) => void };
+    const previews = new Map<Electron.WebContents, { document: UIDocument; assets: ImageAsset[]; bake?: BakePreviewConfig; batch?: SkinBatch; ready(): void; fail?(error: Error): void }>();
+    function closeBatch(batch: SkinBatch) {
+      batch.next?.(null);
+      if (batch.preview && !batch.preview.isDestroyed()) batch.preview.destroy();
+    }
     async function savedScreenshot(document: UIDocument, target: object, assets: ImageAsset[]) {
       const preview = new BrowserWindow({ width: 1280, height: 720, useContentSize: true, show: false, skipTaskbar: true, focusable: false,
         webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
@@ -126,24 +132,42 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         return { png: image.toPNG().toString('base64'), metadata: { width: image.getSize().width, height: image.getSize().height, zoom: 1, target, view: 'saved-design' } };
       } finally { if (timer) clearTimeout(timer); previews.delete(preview.webContents); preview.destroy(); }
     }
-    async function bakeScreenshot(document: UIDocument, bake: BakePreviewConfig, snapshotAssets?: ImageAsset[]): Promise<Buffer> {
+    async function bakeScreenshot(document: UIDocument, bake: BakePreviewConfig, snapshotAssets?: ImageAsset[], batch?: SkinBatch): Promise<Buffer> {
       const assets = snapshotAssets ?? await imageStore().list();
-      const preview = new BrowserWindow({ width: bake.width, height: bake.height, useContentSize: true, transparent: true, backgroundColor: '#00000000', show: false, skipTaskbar: true, focusable: false,
+      const preview = batch?.preview ?? new BrowserWindow({ width: bake.width, height: bake.height, useContentSize: true, transparent: true, backgroundColor: '#00000000', show: false, skipTaskbar: true, focusable: false,
         webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
-      preview.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-      preview.webContents.on('will-navigate', event => event.preventDefault());
+      if (!batch?.preview) {
+        preview.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        preview.webContents.on('will-navigate', event => event.preventDefault());
+        if (batch) batch.preview = preview;
+      }
+      const contents = preview.webContents;
+      const failed = () => previews.get(contents)?.fail?.(new Error('图片烘焙窗口已关闭。'));
+      contents.once('render-process-gone', failed);
+      preview.once('closed', failed);
       const url = new URL(source); url.searchParams.set('uiePreview', '1');
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const ready = new Promise<void>((resolve, reject) => {
           timer = setTimeout(() => reject(new Error('图片烘焙渲染超时。')), 15000);
-          previews.set(preview.webContents, { document, assets, bake, ready: resolve, fail: reject });
+          previews.set(contents, { document, assets, bake, batch, ready: resolve, fail: reject });
         });
-        await Promise.all([preview.loadURL(url.href), ready]);
+        if (batch?.next) {
+          preview.setContentSize(bake.width, bake.height);
+          batch.next({ document, assets, bake });
+          batch.next = undefined;
+          await ready;
+        } else await Promise.all([preview.loadURL(url.href), ready]);
         const captured = await preview.webContents.capturePage({ x: 0, y: 0, width: bake.width, height: bake.height });
         const size = captured.getSize();
         return (size.width === bake.width && size.height === bake.height ? captured : captured.resize({ width: bake.width, height: bake.height, quality: 'best' })).toPNG();
-      } finally { if (timer) clearTimeout(timer); previews.delete(preview.webContents); preview.destroy(); }
+      } finally {
+        if (timer) clearTimeout(timer);
+        contents.off('render-process-gone', failed);
+        preview.off('closed', failed);
+        previews.delete(contents);
+        if (!batch && !preview.isDestroyed()) preview.destroy();
+      }
     }
     let documentPath: string | null = null;
     let templateVersion: { path: string; version: string } | null = null;
@@ -324,7 +348,14 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         if (input?.operation === 'preview:document') return preview.document;
         if (input?.operation === 'preview:assets') return preview.assets;
         if (input?.operation === 'preview:config') return preview.bake ?? null;
-        if (input?.operation === 'preview:ready') { preview.ready(); return null; }
+        if (input?.operation === 'preview:ready') {
+          if (preview.bake && input.argument !== preview.bake.nodeId) throw Error('图片烘焙任务已过期。');
+          // The renderer waits here while the main process captures this frame.
+          const batch = preview.batch;
+          const next = batch ? new Promise<BakeFrame | null>(resolve => { batch.next = resolve; }) : null;
+          preview.ready();
+          return next;
+        }
         if (input?.operation === 'preview:error') { preview.fail?.(new Error(String(input.argument))); return null; }
         throw new Error('截图窗口只允许读取预览。');
       }
@@ -341,6 +372,26 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         case 'settings:set': return mcpSettings.setEnabled(argument);
         case 'settings:cursor:get': return cursorMcpSettings.getStatus();
         case 'settings:cursor:set': return cursorMcpSettings.setEnabled(argument);
+        case 'skins:preview': {
+          const workspace = eggyWorkspace();
+          const { entries } = await skinLibrary(workspace, argument.drafts);
+          const skin = entries.find(entry => entry.skin.id === argument.skinId)?.skin;
+          if (!skin) throw Error('皮肤 ID 不存在。');
+          const images = skin.images.filter(image => argument.imageId === undefined || argument.imageId === image.id);
+          if (!images.length) throw Error('没有对应的命名图片。');
+          const width = Number(argument.width ?? skin.size.width), height = Number(argument.height ?? skin.size.height);
+          const assets = await imageStore().list();
+          const batch: SkinBatch = {}, previews = [];
+          try {
+            for (const image of images) {
+              try {
+                const png = await renderSkin(workspace, image.root, width, height, assets, batch);
+                previews.push({ imageId: image.id, name: image.name, width, height, png: png.split(',')[1] });
+              } catch (error) { throw Error(image.name + '：' + describeError(error)); }
+            }
+            return { skinId: skin.id, previews };
+          } finally { closeBatch(batch); }
+        }
         case 'code': {
           if (!activeProject || !automationReady) throw new Error('请先打开工程。');
           const adapter = getCodeAdapter(activeProject.manifest.mode);
@@ -694,6 +745,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       const { entries } = await skinLibrary(workspace, document.skinDrafts);
       checkReferences(document.root, entries.map(e => e.skin));
       const assets = await imageStore().list();
+      const batch: SkinBatch = {};
+      const sources = new Map(entries.map(({ skin }) => [skin.id, new Map(skin.images.map(image => [image.id, image.root]))]));
       const cache = new Map<string, string>();
       async function visit(parent: UINode, w: number, h: number, path: string) {
         const rects = eggyLayout(parent, w, h);
@@ -702,12 +755,12 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           const label = path + ' / ' + node.name;
           const binding = node.skinBinding;
           if (binding) for (const item of binding.images) {
-            const key = JSON.stringify([binding.skinId, item.imageId, width, height]);
+            const px = Math.round(width), py = Math.round(height);
+            const key = JSON.stringify([binding.skinId, item.imageId, px, py]);
             let png = cache.get(key);
             if (!png) {
-              const skin = entries.find(e => e.skin.id === binding.skinId)!.skin;
-              const image = skin.images.find(i => i.id === item.imageId)!;
-              try { png = await renderSkin(workspace, image.root, Math.round(width), Math.round(height), assets); }
+              const root = sources.get(binding.skinId)!.get(item.imageId)!;
+              try { png = await renderSkin(workspace, root, px, py, assets, batch); }
               catch (error) { throw Error(`${label} / ${item.key} (${width}×${height})：${error}`); }
               cache.set(key, png);
             }
@@ -716,8 +769,10 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           if (node.children.length) await visit(node, width, height, label);
         }
       }
-      await visit(document.root, document.canvas.width, document.canvas.height, document.name);
-      return result;
+      try {
+        await visit(document.root, document.canvas.width, document.canvas.height, document.name);
+        return result;
+      } finally { closeBatch(batch); }
     }
     handle('images:skin-images', renderBindings);
     handle('images:skin', async input => {
@@ -728,7 +783,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     const rendered = new Map<string, string>();
     const baking = new Map<string, Promise<Buffer>>();
     let renderedBytes = 0;
-    async function renderSkin(workspace: string, root: UINode, width: number, height: number, assets: ImageAsset[]) {
+    async function renderSkin(workspace: string, root: UINode, width: number, height: number, assets: ImageAsset[], batch?: SkinBatch) {
       const frame = skinFrame(root, width, height, assets);
       const byName = allNodes(frame.source).some(n => n.properties.SortOrder === 'Name');
       const digest = createHash('sha256').update(JSON.stringify([workspace, width, height, frame.source],
@@ -740,7 +795,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       if (hit) return hit;
       let pending = baking.get(key);
       if (!pending) {
-        pending = bakeScreenshot(frame.document, frame.config, frame.assets).finally(() => baking.delete(key));
+        pending = bakeScreenshot(frame.document, frame.config, frame.assets, batch).finally(() => baking.delete(key));
         baking.set(key, pending);
       }
       const png = await pending;

@@ -11,7 +11,7 @@
 每次读取或搜索通过本机桥接查询活动平台，建立本次 Markdown 快照。共享层直接读取完整的 ai-docs 目录，不按平台过滤，以后迁入的 Markdown 文档和技能会自动可读可搜；活动平台只叠加各自的 AGENTS.PROJECT.md 与 Docs。切换工程或重连后重新读取，不跨请求缓存。编辑器未运行或停在 Hub 时叠加默认 Roblox 平台规则，ai-docs 仍完整可用。
 共享目录或当前平台缺少必要资料时明确报错；平台自己的 Docs 仍禁止跨平台查找。拒绝根目录链接，跳过子链接和非 Markdown 文件，不执行包内脚本。
 
-AGENTS.PROJECT.md 返回当前平台规范，并附上对应的 Docs/Roblox.md 或 Docs/Eggy.md；附加指南中的相对链接按 Docs/ 路径重写。两份指南也可在各自平台按原路径读取。所有平台都可读取 ai-docs/AGENTS.md 通用规则及 ai-docs/skills/ 中的 Roblox 公共技能，技能摘要随 AGENTS.PROJECT.md 返回，不因活动工程过滤。蛋仔规范仍指向本机 SE 技能，Mini 使用自己的平台规范；不把 Roblox 技能安装到蛋仔或 Mini 工作区。
+AGENTS.PROJECT.md 返回当前平台规范，并附上对应的 Docs/Roblox.md 或 Docs/Eggy.md；附加指南中的相对链接按 Docs/ 路径重写。两份指南也可在各自平台按原路径读取。所有平台都可读取 ai-docs/AGENTS.md 通用规则及 ai-docs/skills/ 中的 Roblox 公共技能，技能摘要随 AGENTS.PROJECT.md 返回，不因活动工程过滤。蛋仔按任务读取自带的制作、脚本和文案资料，Mini 使用自己的平台规范；不把 Roblox 技能安装到蛋仔或 Mini 工作区。
 切换工程后应重新读取入口。工程根目录的通用 AGENTS.md 是共享入口的安装副本，styles/ 中的项目资产不属于随包 MCP 文档。
 
 `uie.docs.read({files:["AGENTS.PROJECT.md"]})` 显式读取入口；只接受必填非空字符串数组 files，

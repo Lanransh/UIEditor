@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { _electron as electron } from 'playwright';
-import { robloxStrategy as strategy } from '../src/editor/roblox';
+import { projectStrategy, robloxStrategy as strategy } from '../src/editor/roblox';
 import { dim2 } from '../src/shared/uiDocument';
 import { studId } from '../src/shared/imageAssets';
 
@@ -19,7 +19,7 @@ try {
   await app.evaluate(({ dialog }, dir) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] }); }, path);
   await button('创建工程').click();
   await page.getByLabel('工程类型').selectOption({ label: '蛋仔派对' });
-  await page.getByRole('radio', { name: /多彩棋格风格/ }).waitFor();
+  await page.getByRole('radio', { name: /多彩棋格风格/ }).click();
   await button('下一步').click();
   await button('文件').waitFor();
   const root = strategy.createNode('ImageLabel');
@@ -30,6 +30,50 @@ try {
   const original = structuredClone(root);
   const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
   const before = await windows();
+  const eggy = projectStrategy('eggy');
+  const sample = eggy.createDocument('SkinBatch');
+  const colors = ['green', 'gold', 'red', 'muted', 'title', 'tab', 'reward', 'track'];
+  for (let i = 0; i < 30; i++) {
+    const node = eggy.createNode('EUIButton');
+    node.name = 'Button' + i;
+    node.properties.Size = { x: 160 + (i % colors.length) * 12, y: 60 };
+    node.skinBinding = { skinId: 'checker-' + colors[i % colors.length], images: [{ imageId: 'normal', key: '正常图片', field: 'NormalImage' }] };
+    sample.root.children.push(node);
+  }
+  const render = async () => {
+    const start = performance.now();
+    const output = await page.evaluate(doc => window.imageAssets.skinImages(doc), sample);
+    if (!output.ok) throw Error(output.error);
+    assert.deepEqual(output.value.map(item => item.node), sample.root.children.map(node => node.id));
+    return { elapsed: Math.round(performance.now() - start), images: output.value.map(item => item.png) };
+  };
+  let createdWindows = 0;
+  const countWindow = () => { createdWindows++; };
+  app.on('window', countWindow);
+  const cold = await render();
+  assert.equal(new Set(cold.images).size, colors.length);
+  const warm = [];
+  for (let i = 0; i < (process.env.UIE_BENCH ? 20 : 1); i++) {
+    const cached = await render();
+    assert.deepEqual(cached.images, cold.images);
+    warm.push(cached.elapsed);
+  }
+  for (const [i, color] of colors.entries()) {
+    const png = Buffer.from(cold.images[i].split(',')[1], 'base64');
+    assert.equal(png.readUInt32BE(16), 160 + i * 12);
+    await writeFile(join(path, color + '.png'), png);
+  }
+  console.log('Batch ms', cold.elapsed, warm.join(','), path);
+  assert.equal(await windows(), before);
+  app.off('window', countWindow);
+  assert.equal(createdWindows, 1, 'one hidden window for all misses, none for warm hits');
+  const edge = await app.evaluate(({ nativeImage }, url) => {
+    const img = nativeImage.createFromDataURL(url);
+    const pixels = img.toBitmap();
+    return [[4, 55], [15, 54], [80, 54], [80, 49]].map(([x, y]) => pixels[(y * img.getSize().width + x) * 4 + 1]);
+  }, cold.images[0]);
+  const [corner, left, middle, above] = edge;
+  assert.ok(corner < 40 && middle > 150 && Math.abs(left - middle) < 30 && Math.abs(above - middle) < 30, JSON.stringify(edge));
   for (const width of [80, 180, 1320]) {
     const result = await page.evaluate(({ root, width }) => window.imageAssets.renderSkin(root, width, 40), { root, width });
     if (!result.ok) throw Error(result.error);
@@ -85,6 +129,8 @@ function CSkinTestView:Ctor(root)
     local disabled = assert(b:GetAttribute("禁用图片"), "禁用图片")
     local claimed = assert(b:GetAttribute("已领取图片"), "已领取图片")
     b.NormalImage, b.PressImage = normal, press
+    b.ButtonNormalColor = Color.New(255, 128, 0, 255)
+    b.ButtonPressColor = Color.New(0, 255, 255, 255)
     self.Render = function(_, state)
         b.DisableImage = state == "Claimed" and claimed or disabled
         b.Disabled = state ~= "Claimable"
@@ -95,7 +141,18 @@ ui.scripts.set("integration", [[local root, view = ...
 view:Ctor(root)
 view:Render("Claimed")
 view:Render("Locked")
-view:Render("Claimable")]])
+view:Render("Claimable")
+local world = game:GetService("World")
+local normal = root:FindFirstChild("ClaimButton").NormalImage
+world:CreateUnit("EUIImage", {
+    Parent = root, Name = "Face", Image = normal, Color = Color.New(0, 255, 128, 255),
+    Position = Vector2.New(400, 300), Size = Vector2.New(300, 80)
+})
+world:CreateUnit("EUIButton", {
+    Parent = root, Name = "Locked", NormalImage = normal, Disabled = true,
+    ButtonDisableColor = Color.New(255, 0, 255, 255), ButtonText = "",
+    Position = Vector2.New(400, 500), Size = Vector2.New(300, 80)
+})]])
 `;
   const code = (source: string, dryRun = false) => mutate('uie.code.execute', { source, language: 'luau', dryRun });
   const dry = await code(source, true);
@@ -118,6 +175,10 @@ view:Render("Claimable")]])
   const originalSkin = await readFile(skinPath, 'utf8');
   const shot = await call('uie.skins.preview', { skinId, imageId: images[0].imageId, width: 400, height: 80 });
   assert.equal(Buffer.from(shot.previews[0].png, 'base64').readUInt32BE(16), 400);
+  const all = await call('uie.skins.preview', { skinId, width: 400, height: 80 });
+  assert.deepEqual(all.previews.map((item: { imageId: string }) => item.imageId), images.map((item: { imageId: string }) => item.imageId));
+  assert.equal(all.previews[0].png, shot.previews[0].png);
+  assert.equal(new Set(all.previews.map((item: { png: string }) => item.png)).size, 4);
   const edit = await code(`local src=ui.skins.get("${skinId}").getSource("${images[0].imageId}")
     local result=src.nodes.find({className="UICorner",name="底板圆角"})
     assert(result.total==1)
@@ -144,9 +205,25 @@ view:Render("Claimable")]])
   const hit = page.getByTestId('ui-artboard').locator(`[data-eui-hit="${btn.id}"]`);
   const bounds = (await hit.boundingBox())!;
   const background = () => hit.evaluate(element => element.style.backgroundImage);
+  // Sample the skin away from its rounded edge and the button caption.
+  async function checkTint(expected: number[], target = hit) {
+    const png = await target.screenshot();
+    const rgb = await app.evaluate(({ nativeImage }, data) => {
+      const img = nativeImage.createFromBuffer(Buffer.from(data, 'base64'));
+      const { width, height } = img.getSize();
+      const offset = (Math.floor(height / 2) * width + Math.floor(width / 4)) * 4;
+      return [...img.toBitmap().subarray(offset, offset + 3)].reverse();
+    }, png.toString('base64'));
+    assert.ok(rgb.every((v, i) => Math.abs(v - expected[i]) <= 2), `expected ${expected}, got ${rgb}`);
+  }
+  await checkTint([82, 107, 0]);
+  const board = page.getByTestId('ui-artboard');
+  await checkTint([0, 214, 28], board.locator('[data-class-name="EUIImage"] > [data-eui-hit]'));
+  await checkTint([82, 0, 56], board.locator('[data-class-name="EUIButton"] > [data-eui-hit]').last());
   await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   await page.mouse.down();
   assert.ok((await background()).includes(live.properties.PressImage));
+  await checkTint([0, 155, 37]);
   await page.mouse.move(bounds.x - 8, bounds.y - 8);
   assert.ok((await background()).includes(live.properties.NormalImage));
   await page.mouse.up();

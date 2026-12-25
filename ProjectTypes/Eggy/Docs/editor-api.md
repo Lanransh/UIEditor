@@ -27,7 +27,8 @@ EUI 节点用 `ui.nodes`。皮肤图层只用 `skin.nodes`，支持类型见 `ui
 
 ```lua
 local button = ui.nodes.create("EUIButton", {
-    name="ClaimButton", properties={Size=Vector2.new(300,80), ButtonText="领取", TouchEnabled=true}
+    name="ClaimButton", properties={Size=Vector2.new(300,80), ButtonText="领取",
+        ButtonNormalColor=Color3.fromRGB(255,255,255), TouchEnabled=true}
 })
 local skin = ui.skins.create({name="领取", width=300, height=80})
 local box = skin.nodes.create("Frame", {properties={
@@ -39,26 +40,30 @@ ui.skins.bind(button.id, skin.id, {{imageId=imageId, key="正常图片", field="
 print(button.id, skin.id, imageId)
 ```
 
+按钮会把当前状态颜色与底图逐通道相乘。上例用白色保留正常态原色，按下和禁用时保留默认染色作为反馈。即使共用正常图片，这两个状态也会分别使用 `ButtonPressColor` 和 `ButtonDisableColor`。如需保留对应图片原色，将相应颜色也设为白色。
+
 用 `uie.skins.preview({skinId,imageId,width:300,height:80})` 只读查看，省略 imageId 返回全部图片。纹理用 `uie.assets.search` 查询本地资产，创建 ImageLabel 后调用 `skin.assets.apply(layer.id,assetId)`，显式设置 BackgroundTransparency、ScaleType 和 TileSize。凸点可选 `builtin:eggy:stud`、`Tile`、`UDim2.fromOffset(40,40)`。
 
 通过 `ui.skins.list({name,offset,limit}).skins` 查找。用 `ui.skins.getBinding(nodeId)` 反查，`ui.skins.getBindings(skinId)` 返回 uses、complete 和 errors。修改前确认共享范围，使用 `ui.skins.get(skinId).getSource(imageId).nodes` 的 find、get 和 setProperties 精确定位。只改一个节点时，`local copy, ids = ui.skins.duplicate(skinId,newName)`，用 `ids[原图片ID]` 逐项重绑，保留 key 和 field。解除绑定用 `ui.skins.unbind(nodeId)`。保存解除引用后才可用 `skin.removeSource(imageId)` 或 `ui.skins.remove(skinId)`。修改随界面保存。
 
 在已有 View 初始化处合并 `button.NormalImage = assert(button:GetAttribute("正常图片"), "领取按钮缺少正常图片")`。动态按钮从指定模板读取。三态及已领取图分别绑定后再使用，列表复用时每次刷新都重设 DisableImage。保留原返回值和事件清理。导出不会自动注入初始化代码。
 
-## 在世界编辑器中制作原生节点
+## 批量制作
 
-本机官方技能 eggy-se-ui-dev 负责区分编辑态、客户端和试玩。以下 CLI 与 EUIService 仅用于原生地图操作。
+同一次设计变更用一段 Luau 完成，按创建顺序传递 ID。以下片段复用上例已有的 skin 和 imageId，在同一 source 中追加同类按钮。
 
-按 eggy-se-editor-cli 用 `editor-instances list` 核对地图。多实例时显式指定 `--editor-instance`，用 `status` 确认 `editor_mode` 为 `se`。地图、关卡或画布归属不明时先确认。
-按 eggy-editor-eui-ops-se 查当前版本的 editor-eui-api.md 和 eui-node-property.md。CLI 缺失时继续能独立完成的检查。
+```lua
+for i, title in ipairs({"装备", "确认"}) do
+    local item = ui.nodes.create("EUIButton", {
+        name="Action" .. i, properties={Position=Vector2.new(200 + 320*i, 300),
+        Size=Vector2.new(300,80), ButtonText=title, ButtonNormalColor=Color3.fromRGB(255,255,255), TouchEnabled=true}
+    })
+    ui.skins.bind(item.id, skin.id, {{imageId=imageId, key="正常图片", field="NormalImage"}})
+end
+```
 
-## 节点与源码
+先预演再提交同一源码。正式执行后取实际 ID，检查 success、changed、operationCount 和日志。修订冲突时重读目标再预演，超时先查结果，避免重复创建。两份脚本都要更新时可一起传给 uie.scripts.set，只改一份时省略另一份。设计、脚本和保存分别核对结果。
 
-- `editor:GetService("EUIService")`：先检查 IsInEUIEditMode，必要时调用 OpenEUIEditor 并检查结果。编辑器未打开时 GetDescendants 可能返回空表。
-- `eui:GetDescendants()`：核对 GetFullPath、GetParent、GetName 和 GetUnitType。同名时逐层消歧，不能仅凭 FindFirstChild 的首个结果写入。
-- `eui:SwitchCanvas(canvas)`：传入已核实的普通画布节点，检查返回值。场景画布按官方流程单独处理。
-- `eui:CreateEUINode(unitType, parent, pos, size, name)`：父节点先于子节点，位置与尺寸用 Vector2.New。创建返回 nil 时停止该分支。再次执行先查已有节点，匹配归属和类型后就地更新。
-- `node:GetEditableProperties()`：核对可编辑属性名。按属性表设置，例如 `node:SetProperty("Position", {100.0, 200.0})`，检查返回值并用 GetProperty 读回。Position 表示锚点在父节点局部空间的位置，左下为原点，Y 向上。
 - `EUILayout` 用于分组，`EUIImage` 用于底板。设计时检查 Anchor、Size、适配边距、LocalZOrder、触摸和吞触。分辨率切换后检查窄屏碰撞、长屏分散和文字裁切。
 - App 交互脚本与接入脚本分别保存在同目录的 .view.luau 和 .example.luau。后缀沿用文件协议，内容按 Lua 5.4 执行。先确认编辑器未保存内容，避免互相覆盖。
 
@@ -83,4 +88,4 @@ App 可在 `EUIImage.Image` 使用已获授权的小型 PNG 预览图（`data:im
 ## 历史、文件与运行边界
 
 - 模板原件默认只读。保留现有节点 ID 和任务外属性，运行时节点不写回设计。
-- 停止预览后保存，重开检查节点、图片与两份脚本。原生操作另行读回、截图和试玩，保留其他地图节点与业务脚本。
+- 停止预览后保存，重开检查节点、图片与两份脚本。
