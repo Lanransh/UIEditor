@@ -5,7 +5,7 @@ description: 在 UIEditor 的 Roblox 工程中制作、修改和验证可编辑 
 
 # Roblox UI 制作
 
-1. **确认工程与风格。** 用 `uie.editor.get_state`、`uie.project.list` 核对目标工程及 workspacePath。读取工程的 AGENTS.LOCAL.md，以及 gameDesignPath 指向的风格规范和专项技能。
+1. **确认工程与风格。** 用 `uie.editor.get_state`、`uie.project.list` 核对目标工程及 workspacePath。读取工程的 AGENTS.PROJECT.md，以及 gameDesignPath 指向的风格规范和专项技能。
 2. **选模板。** 用 `uie.document.list({library:"templates"})` 分页查看模板，通过 target 读取截图、节点和脚本。选用匹配的模板，新界面使用副本或新建设计。编辑模板原件须获用户明确授权。
 3. **编辑设计。** 查 `get_capabilities({detail:"summary"})`，再按 className 查属性和父子约束。从浅层树定位目标，保留已有节点 ID 和任务外属性。将布局、样式和条目原型保存为设计节点。图片优先复用资产库，缺图保留可替换的图片节点。查询、写入、资产导入及保存参数见[制作 API](references/editor-api.md)。
    **动态列表。** 图鉴、背包、商店、任务、排行榜等界面的条目数量随数据变化时，优先使用 `ScrollingFrame` 实现滚动浏览，按条目原型动态生成内容，并根据布局选用 `UIListLayout`、`UIGridLayout` 或动态分组布局。除非需求明确要求分页，否则不得用固定数量的卡槽配合翻页按钮替代滚动列表。

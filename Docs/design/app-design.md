@@ -41,10 +41,10 @@ React 通过 `useEditorHistory(initialState)` 获取 `state`、`execute`、`undo
 | `createdAt` | 创建时保存 ISO 时间戳 |
 
 工程元数据不包含节点或业务数据；界面在独立同名目录内另存为 `.json` 与同名 `.view.luau`、`.example.luau`。创建工程目录和元数据采用非覆盖操作；失败时仅清理本次创建的文件及空目录。
-所有新工程都有 `interfaces/` 和按平台选择的 AGENTS.md；模板位于 `styles/templates/`。实际打开时按平台同步入口、规范及随附技能，补回缺失的 AGENTS.md，保留本地修改和其他文件的删除状态，冲突按路径提示。项目风格只在新建时复制，重开不更新 styles。不增加全局来源路径到 project.json。
+所有新工程都有 `interfaces/`、通用规则 `AGENTS.md` 和按平台选择的 `AGENTS.PROJECT.md`；模板位于 `styles/templates/`。实际打开时同步通用入口、平台规范、Docs 及随附技能，补回缺失的受管文件，保留本地修改，冲突按路径提示。项目风格只在新建时复制，重开不更新 styles。不增加全局来源路径到 project.json。
 工程不依赖最近列表，可独立移动后重新打开。
 每次创建或成功打开工程时生成本地 `Run.bat`，指向当前编辑器并通过 `UI_EDITOR_OPEN_WORKSPACE` 打开批处理所在工程；普通启动仍进入 Hub。已有编辑器实例时恢复并显示主窗口，再将工程交给该实例；当前界面未保存或工程操作未完成时提示用户先完成操作。仅更新带 UIEditor 生成标记的启动文件，不覆盖用户自建 Run.bat。
-工作区 `.gitignore` 追加 `/Run.bat`、`/AGENTS.md` 并保留已有规则，不再为公共 Docs/skills 增加忽略项。AGENTS.LOCAL.md 与 styles/ 由项目维护并提交。工程元数据、`interfaces` 中的 UI 文件、模板参考 `styles/templates` 及 Roblox 项目图片所在同级 `ArtSource/UI` 的原图与 `.meta` 均应提交到 Git；启动文件含本机路径，不提交。永久图片及其 Roblox ID 保存于编辑器仓库的 `SharedAssets/image-assets/catalog.json`，随 UIEditor 提交并跨电脑复用；Runtime 不作为永久图片的权威来源，存储与旧数据迁移边界见 [图片资产](image-assets.md)。
+工作区 `.gitignore` 追加 `/Run.bat`、`/AGENTS.md`、`/AGENTS.PROJECT.md`、`/Docs/`、`/.agents/skills/` 并保留已有规则。通用入口、平台规范、Docs 与随附技能由当前编辑器维护和安装，不提交到工程 Git，检出缺失时由编辑器补回。`.uieditor/sync-manifest.json` 与 styles/ 随工程提交，供同步识别受管基线和保留项目自有画风。工程元数据、`interfaces` 中的 UI 文件、模板参考 `styles/templates` 及 Roblox 项目图片所在同级 `ArtSource/UI` 的原图与 `.meta` 均应提交到 Git；启动文件含本机路径，不提交。永久图片及其 Roblox ID 保存于编辑器仓库的 `SharedAssets/image-assets/catalog.json`，随 UIEditor 提交并跨电脑复用；Runtime 不作为永久图片的权威来源，存储与旧数据迁移边界见 [图片资产](image-assets.md)。
 
 仓库根目录保留启动批处理与说明；`Editor/` 集中源码、依赖、开发脚本、测试和构建产物；`Docs/design/` 保存设计文档。
 `ToolRuntime/UIEditor-win32-x64/` 保存打包应用；开发模式与打包应用均使用根目录的 `ToolRuntime/Runtime/` 保存历史、Electron 用户数据、会话、日志和缓存。

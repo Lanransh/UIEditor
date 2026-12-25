@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile, unlink, rmdir, rename, realpath, lstat } from 'node:fs/promises';
 import { basename, dirname, join, resolve, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { AGENT_IGNORE_RULES, LOCAL_INSTRUCTIONS, workspaceFiles } from './agent-workspace';
+import { AGENT_IGNORE_RULES, workspaceFiles } from './agent-workspace';
 import { WORKSPACE_DIRECTORY, type Project, type ProjectManifest, type RecentProject } from '../src/shared/project';
 import { listDocumentAssets, readDocument, documentAssetDirectory, documentFiles, documentStem, documentScriptPaths, documentBundlePath } from './documents';
 import { relocateStyleFile, projectStylePath, readTemplateStyle } from './template-styles';
@@ -59,7 +59,6 @@ export async function createProject(parent: string, templateSource?: string, sty
   const templateDirectories = new Set<string>();
   try {
     const templates = await workspaceFiles(mode, docsRoot);
-    templates.push({ path: 'AGENTS.LOCAL.md', content: LOCAL_INSTRUCTIONS });
     templates.push({ path: '.gitignore', content: AGENT_IGNORE_RULES.join('\n') + '\n' });
     await mkdir(join(directory, 'interfaces'));
     templateDirectories.add(join(directory, 'interfaces'));

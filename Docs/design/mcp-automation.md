@@ -8,19 +8,17 @@
 
 ## 随包指南与文档定位
 
-每次读取或搜索通过本机桥接独立查询活动平台，按 mode 从 ProjectTypes 建立本次 Markdown 快照。
-切换工程或重连后重新读取，不跨请求缓存。编辑器未运行或停在 Hub 时保留独立 Roblox 查询。
-平台缺少资料时明确报错，禁止跨平台查找。拒绝根目录链接，跳过子链接和非 Markdown 文件，不执行包内脚本。
+每次读取或搜索通过本机桥接查询活动平台，建立本次 Markdown 快照。共享层直接读取完整的 ai-docs 目录，不按平台过滤，以后迁入的 Markdown 文档和技能会自动可读可搜；活动平台只叠加各自的 AGENTS.PROJECT.md 与 Docs。切换工程或重连后重新读取，不跨请求缓存。编辑器未运行或停在 Hub 时叠加默认 Roblox 平台规则，ai-docs 仍完整可用。
+共享目录或当前平台缺少必要资料时明确报错；平台自己的 Docs 仍禁止跨平台查找。拒绝根目录链接，跳过子链接和非 Markdown 文件，不执行包内脚本。
 
-AGENTS.md 返回平台入口，并附上对应的 Docs/Roblox.md 或 Docs/Eggy.md。两份指南也可在各自平台按原路径读取。
-Roblox 的 Skills/ 以兼容路径 skills/ 发布。蛋仔入口指向本机 SE 技能，Mini 保留原 MCP 入口，两者均不发布 Roblox 技能。
-切换工程后应重新读取入口。工程样式和本地补充要求不属于公共文档包。
+AGENTS.PROJECT.md 返回当前平台规范，并附上对应的 Docs/Roblox.md 或 Docs/Eggy.md；附加指南中的相对链接按 Docs/ 路径重写。两份指南也可在各自平台按原路径读取。所有平台都可读取 ai-docs/AGENTS.md 通用规则及 ai-docs/skills/ 中的 Roblox 公共技能，技能摘要随 AGENTS.PROJECT.md 返回，不因活动工程过滤。蛋仔规范仍指向本机 SE 技能，Mini 使用自己的平台规范；不把 Roblox 技能安装到蛋仔或 Mini 工作区。
+切换工程后应重新读取入口。工程根目录的通用 AGENTS.md 是共享入口的安装副本，styles/ 中的项目资产不属于随包 MCP 文档。
 
-`uie.docs.read({files:["AGENTS.md"]})` 显式读取入口；只接受必填非空字符串数组 files，
+`uie.docs.read({files:["AGENTS.PROJECT.md"]})` 显式读取入口；只接受必填非空字符串数组 files，
 不接受旧 file 参数。单文件和多文件统一返回 `{documents:[{file,content,skills?}]}`。
 完整结果只放在 `structuredContent`；文本块按请求顺序每行返回 `读取了 <文件路径> 文件`，
 保留重复项，不显示数量、版本或其他提示，也不重复正文。
-每个 documents 对象保留完整 Markdown；仅 AGENTS.md 对象额外带自动发现的 skills 摘要
+每个 documents 对象保留完整 Markdown；仅 AGENTS.PROJECT.md 对象额外带自动发现的 skills 摘要
 （name、description、file）。按输入顺序返回，重复路径保留；任一文件无效则整次报错，不部分成功。
 不接受空值、绝对路径、路径穿越、未登记文件或额外参数，也不自动展开链接。
 技能入口位于 `skills/<name>/SKILL.md`；服务解析 YAML frontmatter，校验
@@ -53,7 +51,7 @@ stdio 仅让 docs.read/search 绕过原串行队列：读取可越过未完成�
 本会话首次使用 UIEditor MCP 时显式读取入口，再读任务所需技能。
 同平台已有必要说明时复用，切换工程或工具更新后重读入口与任务依赖。
 已知路径直接 read，不知道位置才 search。文档读取不切换工程、改变授权或执行任务。
-项目 LOCAL、风格和项目自有资料仍使用受授权的文件读取。
+工程根目录的通用 AGENTS.md、styles/ 和项目自有资料仍使用受授权的文件读取。
 
 验证入口为 `npm run test:docs`：涵盖参数、路径/链接边界、YAML 发现、参考链接、
 一致快照、搜索语法/超时/输出预算，以及无 App 的真实 stdio 和重定位资源目录。
@@ -163,11 +161,11 @@ project/templates 或全局 permanent 库 UI；不接受跨工程删除。模板
 
 Hub 右上角“设置”提供 Codex 与 Cursor MCP 配置，不提供 AI 工作区打开按钮。配置管理 CODEX_HOME/config.toml（未设置时为用户 .codex/config.toml）中的 ui-editor command/args/enabled，保留其他配置并验证 TOML。启动路径包含显式发现文件地址，不依赖 Codex 工作目录；写入前检查配置是否变化，再原子替换。Cursor 提供独立启用/禁用开关及启动路径修复，固定读写用户主目录 `~/.cursor/mcp.json`，不写工程目录。启用时添加或更新 `mcpServers.ui-editor` 的 Node 启动命令与绝对路径参数，禁用时移除该服务；保留其他服务及顶层字段。JSON 或配置结构无效时拒绝写入；同样检查外部修改并原子替换。Cursor 开关表示全局文件中是否注册该服务，不读取客户端内部的连接或工具开关状态。
 
-开发构建输出 Editor/mcp-dist/server.mjs，打包到 resources/mcp-dist，由 Node 在 ASAR 外启动。主进程与 MCP 共用仓库 ProjectTypes 或打包版 resources/ProjectTypes。原生宿主位于 resources/native-bin。Hub 检查服务文件与 Node。资料分发与同步流程见 [模板风格与项目 AI 工作区](template-styles.md)。
+开发构建输出 Editor/mcp-dist/server.mjs，打包到 resources/mcp-dist，由 Node 在 ASAR 外启动。主进程与 MCP 共用仓库的 ai-docs、ProjectTypes，或打包版的 resources/ai-docs、resources/ProjectTypes；MCP 对所有平台公开完整的 ai-docs，工作区的 .agents/skills 由同步逻辑从同一源的 skills/ 安装，目前只装到 Roblox 工程。原生宿主位于 resources/native-bin。Hub 检查服务文件与 Node。资料分发与同步流程见 [模板风格与项目 AI 工作区](template-styles.md)。
 
 ## 验证
 
-`npm run test:docs` 验证 files-only 批量读取、白名单与快照、正则限制、迁移后的工作区入口，
+`npm run test:docs` 验证 files-only 批量读取、白名单与快照、正则限制、入口附加指南的相对链接、ai-docs 共享内容对所有平台公开、两套 AGENTS 入口的创建及 Roblox 技能同步，
 并通过真实 stdio 与可控 worker/桥接 gate 验证 docs 并发、业务串行、EOF 排空和错误恢复；
 测试不依赖耗时阈值判断并发。`npm run test:project-opening` 构建并验证真实 stdio 冷启动、默认/可选最小化、同工程复用、未保存/运行保护、工程切换与保存重开；只有窗口状态专项验证使用隔离的真实窗口，其余检查保持后台隐藏。`npm run build:runtime` 构建原生宿主与编辑入口；`npm run build` 包含 MCP bundle。`tests/automation-reader.test.ts` 检查 UUID 来源、默认工程、全局库、文件重命名、重复身份、图片来源、树截断与校验；`tests/automation.test.ts` 检查真实 Luau、事务、查询、文件、配置及桥接；`npm run test:mcp` 使用真实 stdio 与隔离 Electron 工程检查制作、历史、运行、点击、日志、截图及保存重开；导出使用隔离 Toolkit IPC 替身验证无参数导出最新未保存快照、空白/运行态、缺失图片、唯一连接、提交错误、慢提交回执与文档/历史不变，不向真实 Studio 投递；并验证空白/脏画布下读取模板和跨工程查询不改变会话、独立截图的像素/尺寸及窗口清理。`npx tsx tests/template-editing-smoke.ts` 验证模板卡片直接打开、人工与 MCP 混合编辑及撤销重做、原件保存重开、外部冲突、副本隔离和风格文件重开保留。先 package 后执行 `npm run test:mcp:packaged` 验证打包路径。所有 App 测试不能替代 Studio 或设备验收。
 

@@ -2,22 +2,21 @@
 
 ## 随包文档与风格边界
 
-MCP 随包文档维护平台节点、脚本语言、展示与业务接入合同、MCP 制作及验证流程。
-风格包维护视觉规范、模板、资源和可选专项技能；不再提供项目 AGENTS.md。
+MCP 随包文档由 ai-docs/ 的通用规则、公共技能，以及 ProjectTypes/<平台>/ 的平台规范、指南共同维护，覆盖平台节点、脚本语言、展示与业务接入合同、MCP 制作及验证流程。
+风格包维护视觉规范、模板、资源和可选专项技能；不提供工程规则文件。
 模板风格选择适用于 Roblox 和蛋仔派对 SE 工程。Mini 工程从空白工作区开始。
 
-所有新工程，包括空白和历史模板克隆工程，都拥有工作区根目录。
-Roblox 安装 Docs/Roblox.md 和完整 Skills 目录，工程内技能位于 .agents/skills/，保留参考文件的相对路径。
-蛋仔安装平台入口与 [Docs/Eggy.md](../../ProjectTypes/Eggy/Docs/Eggy.md) 及其配套的制作、编码、展示接入和中文文案规范，直接调用本机已安装的 SE 界面、编辑器 CLI、客户端 Lua 和试玩技能。Mini 沿用原 MCP 入口。
-平台指南决定制作和验证流程，styles/ 只提供外观、组件参考和视觉检查。选择画风不改变平台入口。
+所有新工程，包括空白和历史模板克隆工程，都拥有工作区根目录：`AGENTS.md` 保存通用规则，`AGENTS.PROJECT.md` 保存当前工程类型的平台规范。规则只分这两层，不再生成按具体工程维护的补充入口文件。
+Roblox 的平台规范指向 Docs/Roblox.md 和来自 ai-docs/skills/ 的技能；工程将技能安装到 .agents/skills/，保留参考文件的相对路径。
+蛋仔的平台规范指向 [Docs/Eggy.md](../../ProjectTypes/Eggy/Docs/Eggy.md) 及其配套的制作、编码、展示接入和中文文案规范，直接调用本机已安装的 SE 界面、编辑器 CLI、客户端 Lua 和试玩技能。Mini 的平台规范记录空白工程、运行预览和导出边界，不安装 Roblox 或蛋仔规则。
+平台指南决定制作和验证流程，styles/ 只提供外观、组件参考和视觉检查。选择画风不改变平台规范。
 
 ## 维护源与分发路径
 
-- 开发版和 MCP 共用仓库 `ProjectTypes/<平台>/`，打包版共用 `resources/ProjectTypes/<平台>/`，与 app.asar 分开分发。
-  平台目录含 ProjectType.json、AGENTS.md 及适用的 Docs/、Skills/ 和 TemplateStyles/。名称从配置读取，节点、脚本和导出能力由代码提供。
+- 开发版和 MCP 共用仓库 `ai-docs/` 与 `ProjectTypes/<平台>/`，打包版共用 `resources/ai-docs/` 与 `resources/ProjectTypes/<平台>/`，与 app.asar 分开分发。
+  ai-docs/ 含通用规则 `AGENTS.md` 和 Roblox 公共技能 `skills/`；各平台目录含 ProjectType.json、AGENTS.PROJECT.md 及适用的 Docs/ 和 TemplateStyles/。名称从配置读取，节点、脚本和导出能力由代码提供。开发版读取仓库目录，打包版读取分发资源。
 - 可直接修改打包副本。重启并打开工程即可同步，无需重新构建。仓库改动不会自动传播到已安装的副本，长期修改应保存在仓库以免重新打包时丢失。
-- 风格只在新建时复制到 styles/，之后归项目维护，打开和重开不读取或更新 styles/。
-  AGENTS.LOCAL.md 仅缺失时创建，已有内容保留。工程移动后继续使用相对引用。
+- 风格只在新建时复制到 styles/，之后归项目维护，打开和重开不读取或更新 styles/。工程移动后继续使用相对引用。
 - ToolRuntime/AgentWorkspace 已退役。旧 Stud 资源、来源与视觉示例保存在
   Docs/references/legacy-roblox-ui，仅作历史参考，不分发为当前项目规范。
 - UI_EDITOR_USER_DATA 只重定向运行数据，不改变资源包读取位置。
@@ -49,12 +48,12 @@ TemplatePage 展示页；没有修改来源工程原件。
 
 ## 制作包协议
 
-随包文档必需非空 AGENTS.md，其发现和读取规则见 [MCP 自动化](mcp-automation.md)。
+每个平台的随包文档必需非空 AGENTS.PROJECT.md，其发现和读取规则见 [MCP 自动化](mcp-automation.md)。
 风格包必需非空 Game-DESIGN.md 和至少一份
 有效 `template-references/**/*.json`（兼容 .rbxui.json）。按平台校验 roblox-ui 或 eggy-ui，混用时拒绝整包。风格根 AGENTS.md 不复制到工程。
 风格可选根 Markdown、assets/、references/、examples/ 和 .agents/skills/，保留子目录。
-平台源包使用 AGENTS.md、Docs/ 与 Skills/。
-技能 SKILL.md 声明有效 name；专项技能从 Game-DESIGN.md 链接，公共技能由 MCP 自动发现。
+平台源包使用 AGENTS.PROJECT.md 与 Docs/；通用规则和公共技能只在 ai-docs/ 维护，Roblox 工程同步 `ai-docs/skills/` 到 `.agents/skills/`，蛋仔和 Mini 不安装公共 Roblox 技能。
+技能 SKILL.md 声明有效 name；专项技能从 Game-DESIGN.md 链接，公共技能由 MCP 从 ai-docs/skills/ 自动发现并对所有平台公开；工作区安装仍只给 Roblox 工程。
 
 只在风格包内部校验重复技能 name；不再将公共文档包与风格文件合并或校验跨包技能身份。
 包内 Markdown 相对链接独立闭合；不允许绝对本机链接、越界或遗漏资源。
@@ -65,13 +64,13 @@ HTTP 链接仅作补充资料；App 不下载。复制忽略 node_modules、Git�
 ```text
 UIEditorWorkspace/
 ├─ project.json
-├─ .uieditor/sync-manifest.json # 平台标识与受管文件的上次成功哈希
+├─ .uieditor/sync-manifest.json # 平台标识与受管文件的上次成功哈希，随工程提交
 ├─ interfaces/XXUI/             # XXUI.json、XXUI.view.luau、XXUI.example.luau
-├─ AGENTS.md                    # 按工程类型生成的平台入口
-├─ Docs/                        # Roblox.md 或 Eggy.md 及其配套项目规范
-├─ .agents/skills/              # 仅 Roblox，含各技能的参考资料
-├─ AGENTS.LOCAL.md              # 项目维护，提交
-└─ styles/                     # 项目风格，新建时复制，以后不自动更新
+├─ AGENTS.md                    # 通用规则，编辑器维护，Git 忽略
+├─ AGENTS.PROJECT.md            # 按工程类型复制的平台规范，编辑器维护，Git 忽略
+├─ Docs/                        # Roblox.md 或 Eggy.md 及其配套项目规范，编辑器维护，Git 忽略
+├─ .agents/skills/              # 仅 Roblox，从 ai-docs/skills 安装，编辑器维护，Git 忽略
+└─ styles/                     # 项目风格，新建时复制，以后不自动更新，随工程提交
    ├─ Game-DESIGN.md
    ├─ templates/XXUI/          # 同样使用 UI JSON 与两份 Luau 文件
    ├─ assets/、references/
@@ -131,23 +130,23 @@ Roblox 有历史时可选兼容的历史模板克隆。单选来源互斥，
 
 ### 打开工程时同步
 
-仅实际打开时同步，最近列表和只读校验不触发写入。编辑器保留现有 Git 忽略规则并补齐 Run.bat 和 AGENTS.md 的规则。
-新建时把平台文件相对路径、SHA-256 和 mode 写入清单。整个 styles/ 不纳入清单，平台同步不访问它，公共风格更新、改名或下架都不影响旧工程。
+仅实际打开时同步，最近列表和只读校验不触发写入。编辑器保留现有 Git 忽略规则，并补齐 Run.bat、通用与平台入口、Docs 和随附技能的忽略规则；这些文件由当前编辑器维护，不提交到工程 Git。
+新建时把通用入口、平台规范和随附文档的相对路径、SHA-256 与 mode 写入清单。整个 styles/ 不纳入清单，平台同步不访问它，公共风格更新、改名或下架都不影响旧工程。同步清单随工程提交，Git 检出后可识别受管基线。
 
 - 无清单时补齐缺失资料，仅接管匹配当前来源、已知旧版哈希或明确入口管理标记的文件。
 - 有清单时跳过相同内容，更新未改动的文件，补充新增文件。公共包移除文件时只清理仍匹配清单哈希的副本。
-- Git 忽略 AGENTS.md，但检出后可能已有同步清单。打开工程时始终补回缺失的 AGENTS.md，已有的自定义入口仍受保护。
-- 本地修改、其他文件的删除或归属不明时保留现状，列出路径和原因，继续更新其他资料。冲突与失败不推进相应哈希。入口冲突可将项目要求移至 AGENTS.LOCAL.md，恢复平台入口后重开。
+- 受管文件缺失时由编辑器重新安装，不把本地删除当成项目定制。同一份清单可用于恢复新检出中尚未安装的入口、平台规范、Docs 和技能。
+- 本地修改或归属不明时保留现状，列出路径和原因，继续更新其他资料。冲突与失败不推进相应哈希。AGENTS.md 或 AGENTS.PROJECT.md 冲突时提示将项目差异写入 styles/Game-DESIGN.md 或项目自有文档，恢复受管文件后重开。
+- 旧工程遗留的 AGENTS.LOCAL.md 不属于受管文件，同步不读取、不覆盖也不自动删除；其通用约定已并入 AGENTS.md，具体画风继续由 styles/Game-DESIGN.md 表达。
 - 同步前检查平台资料、清单和路径。缺少必要资料、读取异常或清单损坏时停止清理并提示。拒绝通过目录联接或文件链接写入。平台资料警告不阻止打开有效工程。
 
 project.json 保持既有版本和字段，不保存源工程本机路径。
 
 ## 项目 AI 工作入口
 
-AGENTS.md 是编辑器维护的入口，明确要求读取 AGENTS.LOCAL.md。
-Roblox 入口指向本地技能与完整参考，使用 MCP 时另见 [MCP 自动化](mcp-automation.md)。
-蛋仔入口指向项目指南和本机已安装的官方技能，区分 App 设计、世界编辑器原生节点、客户端 Lua 和试玩。
-存在 styles/Game-DESIGN.md 时读取风格规范及其明确链接的专项技能，不依赖 styles/skills 自动发现。
+AGENTS.md 是编辑器维护的通用入口，适用于所有工程类型，规定读取顺序、MCP 文档读取、项目资产归属、权限与验证边界，并明确要求开始工作前读取 @AGENTS.PROJECT.md。
+AGENTS.PROJECT.md 是编辑器维护的平台规范，随工程类型复制并纳入同步清单。Roblox 规范指向本地制作、Luau 和本地化技能；蛋仔规范指向项目指南与本机已安装的官方 SE 技能；Mini 规范说明空白工程、制作与预览语言和导出边界。全部平台的制作流程均见 [MCP 自动化](mcp-automation.md)。
+存在 styles/Game-DESIGN.md 时读取风格规范及其明确链接的专项技能，不依赖 styles/skills 自动发现。工程自己的画风、模板和业务说明保存在 styles/ 或项目自有文档，不再由单独的 LOCAL 入口维护。
 没有选定风格也能使用平台能力，不强制套用默认蓝色窗口、签到示例或多彩棋格主题。
 
 Roblox 制作技能指导通过 MCP 读取工程模板结构与截图，确认当前工程身份、节点能力和运行限制，
@@ -166,7 +165,7 @@ UIEditor 模拟状态不能作为真实资格、支付或发奖依据；App 检�
 `tests/template-styles.test.ts` 覆盖发现、损坏、访问受限、平台资料与风格分别安装及风格独立复制、风格内部技能冲突、空白工程工作区、
 独立性、移动、已有目标保护、相对引用、链接拒绝、复制失败回滚、
 开发/打包的单一读取路径、外置旧副本隔离，以及更新后新工程使用新版、
-已有工程风格保留原快照。agent-workspace.test.ts 和 project-types.test.ts 验证类型发现、首次迁移、增量同步、冲突与链接保护、Git 忽略及画风独立性。
+已有工程风格保留原快照。agent-workspace.test.ts 和 project-types.test.ts 验证类型发现、首次迁移、增量同步、冲突与链接保护、Git 忽略、Roblox 共享技能从 ai-docs 安装到工作区及画风独立性。
 构建后在 Editor 运行 `node tests/project-types-smoke.mjs`，打包后追加 `--packaged`，验证三平台切换、MCP 隔离与打包资料独立修改。
 `npm run test:styles` 构建后运行相关单元测试、真实风格选择与历史克隆冒烟；
 `npm run test:styles:packaged` 验证已打包应用的同一流程。

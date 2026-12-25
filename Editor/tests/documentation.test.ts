@@ -17,7 +17,7 @@ async function fixture(t: TestContext) {
     await mkdir(dirname(join(root, file)), { recursive: true });
     await writeFile(join(root, file), content, 'utf8');
   };
-  await put('AGENTS.md', '# Entry\nentry keyword');
+  await put('AGENTS.PROJECT.md', '# Entry\nentry keyword');
   await put('skills/author/SKILL.md', '---\nname: author\ndescription: >-\n  Make UI.\n  Use when editing.\n---\n# Author\nkeyword\n[Reference](references/nodes.md)');
   await put('skills/author/references/nodes.md', '# Nodes\nkeyword keyword\nonClick\nonHover\nliteral a.b\nfirst\nsecond');
   await put('skills/author-extra/SKILL.md', '---\nname: author-extra\ndescription: Extra UI task.\n---\nkeyword');
@@ -30,27 +30,27 @@ async function fixture(t: TestContext) {
 test('read explicitly selects a Markdown file; entry alone includes parsed skills; snapshot is immutable', async t => {
   const { root, put } = await fixture(t);
   const docs = await loadDocumentation(root);
-  const entry = docs.read({ files: ['AGENTS.md'] }).documents[0];
+  const entry = docs.read({ files: ['AGENTS.PROJECT.md'] }).documents[0];
   assert.deepEqual(entry.skills?.map(skill => skill.name), ['author', 'author-extra']);
   assert.equal(entry.skills?.[0].description, 'Make UI. Use when editing.');
   const skill = docs.read({ files: [entry.skills![0].file] }).documents[0];
   assert.ok(skill.content.startsWith('---\n'));
   assert.equal('skills' in skill, false);
   assert.equal('documentRevision' in skill, false);
-  await put('AGENTS.md', 'changed');
-  assert.equal(docs.read({ files: ['AGENTS.md'] }).documents[0].content, entry.content);
-  assert.deepEqual((await docs.search({ pattern: 'entry' })).files, ['AGENTS.md']);
-  assert.equal((await loadDocumentation(root)).read({ files: ['AGENTS.md'] }).documents[0].content, 'changed');
+  await put('AGENTS.PROJECT.md', 'changed');
+  assert.equal(docs.read({ files: ['AGENTS.PROJECT.md'] }).documents[0].content, entry.content);
+  assert.deepEqual((await docs.search({ pattern: 'entry' })).files, ['AGENTS.PROJECT.md']);
+  assert.equal((await loadDocumentation(root)).read({ files: ['AGENTS.PROJECT.md'] }).documents[0].content, 'changed');
   await put('skills/author/references/new.md', 'new reference');
   assert.equal((await loadDocumentation(root)).read({ files: ['skills/author/references/new.md'] }).documents[0].content, 'new reference');
   await put('skills/new-skill/SKILL.md', '---\nname: new-skill\ndescription: New editing task.\n---\n# New skill');
-  assert.equal(docs.read({ files: ['AGENTS.md'] }).documents[0].skills?.length, 2);
-  assert.equal((await loadDocumentation(root)).read({ files: ['AGENTS.md'] }).documents[0].skills?.length, 3);
+  assert.equal(docs.read({ files: ['AGENTS.PROJECT.md'] }).documents[0].skills?.length, 2);
+  assert.equal((await loadDocumentation(root)).read({ files: ['AGENTS.PROJECT.md'] }).documents[0].skills?.length, 3);
 });
 
 test('files-only read preserves order, duplicates, entry metadata and atomic failure', async t => {
   const { root } = await fixture(t), docs = await loadDocumentation(root);
-  const files = ['skills/author/SKILL.md', 'AGENTS.md', 'skills/author/SKILL.md'];
+  const files = ['skills/author/SKILL.md', 'AGENTS.PROJECT.md', 'skills/author/SKILL.md'];
   const result = docs.read({ files });
   assert.deepEqual(Object.keys(result).sort(), ['documents']);
   assert.deepEqual(result.documents.map(document => document.file), files);
@@ -58,8 +58,8 @@ test('files-only read preserves order, duplicates, entry metadata and atomic fai
   assert.ok(result.documents.every(document => !('documentRevision' in document)));
   assert.equal('skills' in result.documents[0], false);
   assert.equal(result.documents[1].skills?.length, 2);
-  for (const args of [{ files: [] }, { files: ['AGENTS.md', null] }, { files: ['AGENTS.md'], file: 'AGENTS.md' },
-    { file: 'AGENTS.md' }, { files: ['AGENTS.md', '../escape.md'] }, { files: ['AGENTS.md', 'private.txt'] }]) {
+  for (const args of [{ files: [] }, { files: ['AGENTS.PROJECT.md', null] }, { files: ['AGENTS.PROJECT.md'], file: 'AGENTS.PROJECT.md' },
+    { file: 'AGENTS.PROJECT.md' }, { files: ['AGENTS.PROJECT.md', '../escape.md'] }, { files: ['AGENTS.PROJECT.md', 'private.txt'] }]) {
     assert.throws(() => docs.read(args), /DOCS_/);
   }
   const schema = definitions.find(tool => tool.name === 'uie.docs.read')!.inputSchema;
@@ -86,7 +86,7 @@ test('literal/regex search returns only sorted unique paths; line matching and c
   assert.deepEqual((await docs.search({ pattern: 'keyword', path: 'skills/author/' })).files, [
     'skills/author/SKILL.md', 'skills/author/references/nodes.md',
   ]);
-  assert.deepEqual((await docs.search({ pattern: 'keyword', path: 'AGENTS.md' })).files, ['AGENTS.md']);
+  assert.deepEqual((await docs.search({ pattern: 'keyword', path: 'AGENTS.PROJECT.md' })).files, ['AGENTS.PROJECT.md']);
   assert.deepEqual((await docs.search({ pattern: 'nothing' })), { files: [], truncated: false });
   for (const file of result.files) assert.equal(docs.read({ files: [file] }).documents[0].file, file);
 });
@@ -112,10 +112,10 @@ test('parameters, path escapes, regex errors and resource exhaustion are identif
   const { root, put } = await fixture(t);
   await put('skills/author/references/pathological.md', 'a'.repeat(30000) + '!');
   const docs = await loadDocumentation(root);
-  for (const args of [{}, { files: [] }, { files: '' }, { files: [4] }, { file: 'AGENTS.md' }, { files: ['AGENTS.md'], extra: true }]) {
+  for (const args of [{}, { files: [] }, { files: '' }, { files: [4] }, { file: 'AGENTS.PROJECT.md' }, { files: ['AGENTS.PROJECT.md'], extra: true }]) {
     assert.throws(() => validateTool('uie.docs.read', args), /DOCS_/);
   }
-  for (const path of ['../AGENTS.md', '/AGENTS.md', 'C:/AGENTS.md', '\\\\server\\a', 'Docs/../AGENTS.md', 'Docs//a.md', 'AGENTS.md:stream', 'Docs/./a.md', 'Docs /a.md']) {
+  for (const path of ['../AGENTS.PROJECT.md', '/AGENTS.PROJECT.md', 'C:/AGENTS.PROJECT.md', '\\\\server\\a', 'Docs/../AGENTS.PROJECT.md', 'Docs//a.md', 'AGENTS.PROJECT.md:stream', 'Docs/./a.md', 'Docs /a.md']) {
     assert.throws(() => docs.read({ files: [path] }).documents[0], /DOCS_INVALID_PATH/);
     await assert.rejects(docs.search({ pattern: 'a', path }), /DOCS_INVALID_PATH/);
   }
@@ -128,7 +128,7 @@ test('parameters, path escapes, regex errors and resource exhaustion are identif
     await assert.rejects(docs.search({ pattern, mode: 'regex' }), /DOCS_INVALID_REGEX/);
   }
   await assert.rejects(docs.search({ pattern: '(a+)+$', mode: 'regex', path: 'skills/author/references/pathological.md' }), /DOCS_SEARCH_LIMIT/);
-  assert.equal(docs.read({ files: ['AGENTS.md'] }).documents[0].file, 'AGENTS.md', 'service remains usable after timeout');
+  assert.equal(docs.read({ files: ['AGENTS.PROJECT.md'] }).documents[0].file, 'AGENTS.PROJECT.md', 'service remains usable after timeout');
   assert.throws(() => docs.read({ files: ['private.txt'] }).documents[0], /DOCS_NOT_FOUND/);
   await assert.rejects(docs.search({ pattern: 'secret', path: 'private.txt' }), /DOCS_NOT_FOUND/);
 });
@@ -145,7 +145,7 @@ test('invalid skills and linked documents/junctions cannot enter either read or 
   await writeFile(join(outside, 'escape.md'), 'secret');
   await symlink(outside, join(root, 'skills/author/linked'), 'junction');
   const docs = await loadDocumentation(root, message => diagnostics.push(message));
-  assert.deepEqual(docs.read({ files: ['AGENTS.md'] }).documents[0].skills?.map(skill => skill.name), ['author', 'author-extra']);
+  assert.deepEqual(docs.read({ files: ['AGENTS.PROJECT.md'] }).documents[0].skills?.map(skill => skill.name), ['author', 'author-extra']);
   assert.equal(diagnostics.length, 4);
   assert.deepEqual((await docs.search({ pattern: 'secret' })).files, []);
   for (const file of ['Docs/legacy.md', '.agents/skills/old/SKILL.md', 'skills/author/linked/escape.md', 'skills/bad/SKILL.md', 'skills/bad/references/secret.md']) assert.throws(() => docs.read({ files: [file] }).documents[0], /DOCS_NOT_FOUND/);
@@ -153,8 +153,12 @@ test('invalid skills and linked documents/junctions cannot enter either read or 
 });
 
 test('real package discovers skills and all Markdown links resolve inside the same whitelist', async () => {
-  const docs = await loadDocumentation(resolve('../ProjectTypes/Roblox'), undefined, 'roblox');
-  assert.equal(docs.read({ files: ['AGENTS.md'] }).documents[0].skills?.length, 3);
+  const shared = resolve('../ai-docs');
+  const docs = await loadDocumentation(resolve('../ProjectTypes/Roblox'), undefined, 'roblox', shared);
+  assert.equal(docs.read({ files: ['AGENTS.PROJECT.md'] }).documents[0].skills?.length, 3);
+  const common = docs.read({ files: ['AGENTS.md'] }).documents[0];
+  assert.equal(common.content, await readFile(join(shared, 'AGENTS.md'), 'utf8'));
+  assert.equal('skills' in common, false);
   const path = 'roblox-ui-authoring/SKILL.md';
   const [original, alias] = docs.read({ files: ['Skills/' + path, 'skills/' + path] }).documents;
   assert.equal(original.content, alias.content);
@@ -163,10 +167,13 @@ test('real package discovers skills and all Markdown links resolve inside the sa
 });
 
 test('蛋仔项目规范沿用 Roblox 制作步骤和接入契约结构，只引用本机官方技能', async () => {
-  const docs = await loadDocumentation(resolve('../ProjectTypes/Eggy'), undefined, 'eggy');
-  assert.deepEqual(docs.read({ files: ['AGENTS.md'] }).documents[0].skills, []);
+  const docs = await loadDocumentation(resolve('../ProjectTypes/Eggy'), undefined, 'eggy', resolve('../ai-docs'));
+  const entry = docs.read({ files: ['AGENTS.PROJECT.md'] }).documents[0];
+  assert.deepEqual(entry.skills?.map(skill => skill.name), ['roblox-localization', 'roblox-luau-standards', 'roblox-ui-authoring']);
+  assert.match(entry.content, /\]\(Docs\/editor-api\.md\)/);
+  assert.doesNotMatch(entry.content, /\]\(editor-api\.md\)/);
   await checkPackageLinks(docs);
-  const reference = resolve('../ProjectTypes/Roblox/Skills/roblox-ui-authoring');
+  const reference = resolve('../ai-docs/skills/roblox-ui-authoring');
   for (const name of ['ui-authoring.md', 'presentation-contract.md', 'script-contract-example.md']) {
     const original = await readFile(join(reference, name === 'ui-authoring.md' ? 'SKILL.md' : 'references/' + name), 'utf8');
     const content = docs.read({ files: ['Docs/' + name] }).documents[0].content;
@@ -175,6 +182,27 @@ test('蛋仔项目规范沿用 Roblox 制作步骤和接入契约结构，只引
       .replace('## 字典字段示例', '## SE 客户端接入\n\n## 字典字段示例');
     assert.deepEqual(sections(content), sections(expected), name);
   }
+});
+
+test('ai-docs 共享文档对所有平台公开，不随活动工程过滤技能或未来的知识目录', async t => {
+  const shared = resolve('../ai-docs'), platforms = resolve('../ProjectTypes');
+  const names = ['roblox-localization', 'roblox-luau-standards', 'roblox-ui-authoring'];
+  for (const [mode, folder] of [['roblox', 'Roblox'], ['eggy', 'Eggy'], ['mini', 'Mini']] as const) {
+    const docs = await loadDocumentation(join(platforms, folder), undefined, mode, shared);
+    assert.deepEqual(docs.read({ files: ['AGENTS.PROJECT.md'] }).documents[0].skills?.map(skill => skill.name), names);
+    const common = docs.read({ files: ['AGENTS.md'] }).documents[0];
+    assert.match(common.content, /UIEditor 工作区通用规则/);
+    assert.equal('skills' in common, false);
+    assert.ok((await docs.search({ pattern: 'roblox-ui-authoring' })).files.includes('skills/roblox-ui-authoring/SKILL.md'));
+    assert.equal(docs.read({ files: ['skills/roblox-ui-authoring/SKILL.md'] }).documents[0].content, await readFile(join(shared, 'skills/roblox-ui-authoring/SKILL.md'), 'utf8'));
+  }
+  const { root } = await fixture(t), extra = join(root, 'shared');
+  await mkdir(join(extra, 'knowledge'), { recursive: true });
+  await writeFile(join(extra, 'AGENTS.md'), '# Shared');
+  await writeFile(join(extra, 'knowledge', 'future-guide.md'), '# Future migration');
+  const mini = await loadDocumentation(root, undefined, 'mini', extra);
+  assert.equal(mini.read({ files: ['knowledge/future-guide.md'] }).documents[0].content, '# Future migration');
+  assert.deepEqual((await mini.search({ pattern: 'Future migration' })).files, ['knowledge/future-guide.md']);
 });
 
 async function checkPackageLinks(docs: Awaited<ReturnType<typeof loadDocumentation>>) {
@@ -194,6 +222,7 @@ test('built stdio bundle works offline, from another cwd and a relocated resourc
   const packaged = join(root, 'resources', 'mcp-dist');
   await cp(resolve('mcp-dist'), packaged, { recursive: true });
   await cp(resolve('../ProjectTypes'), join(root, 'resources/ProjectTypes'), { recursive: true });
+  await cp(resolve('../ai-docs'), join(root, 'resources/ai-docs'), { recursive: true });
   const child = spawn(process.execPath, [join(packaged, 'server.mjs'), '--discovery', join(root, 'not-running.json')], { cwd: root, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
 
   let stderr = '';
@@ -212,11 +241,11 @@ test('built stdio bundle works offline, from another cwd and a relocated resourc
     const tools = (await request('tools/list')).tools;
     for (const name of ['uie.docs.read', 'uie.docs.search']) assert.deepEqual(tools.find((tool: any) => tool.name === name), definitions.find(tool => tool.name === name));
     const call = (name: string, args: object) => request('tools/call', { name, arguments: args });
-    const entryResult = await call('uie.docs.read', { files: ['AGENTS.md'] });
-    assert.deepEqual(entryResult.content, [{ type: 'text', text: '读取了 AGENTS.md 文件' }]);
+    const entryResult = await call('uie.docs.read', { files: ['AGENTS.PROJECT.md'] });
+    assert.deepEqual(entryResult.content, [{ type: 'text', text: '读取了 AGENTS.PROJECT.md 文件' }]);
     const entry = entryResult.structuredContent;
     assert.equal(entry.documents[0].skills.length, 3);
-    const files = ['AGENTS.md', entry.documents[0].skills[0].file, 'AGENTS.md'];
+    const files = ['AGENTS.PROJECT.md', entry.documents[0].skills[0].file, 'AGENTS.PROJECT.md'];
     const batchResult = await call('uie.docs.read', { files });
     assert.deepEqual(batchResult.content, [{ type: 'text', text: files.map(file => `读取了 ${file} 文件`).join('\n') }]);
     const batch = batchResult.structuredContent;
@@ -224,8 +253,10 @@ test('built stdio bundle works offline, from another cwd and a relocated resourc
     assert.ok(batch.documents.every((document: object) => !('documentRevision' in document)));
     assert.equal(batch.documents.length, 3);
     assert.deepEqual(batch.documents[0], batch.documents[2]);
-    assert.equal((await call('uie.docs.read', { files: ['AGENTS.md', 'missing.md'] })).isError, true);
-    assert.equal((await call('uie.docs.read', { file: 'AGENTS.md' })).isError, true);
+    assert.equal(batch.documents[0].file, 'AGENTS.PROJECT.md');
+    assert.ok(entry.documents[0].content.includes('Roblox 工程规范'));
+    assert.equal((await call('uie.docs.read', { files: ['AGENTS.PROJECT.md', 'missing.md'] })).isError, true);
+    assert.equal((await call('uie.docs.read', { file: 'AGENTS.PROJECT.md' })).isError, true);
     const search = JSON.parse((await call('uie.docs.search', { pattern: 'Text.Define' })).content[0].text);
     assert.equal('documentRevision' in search, false);
     assert.ok(search.files.length > 0);
@@ -312,14 +343,14 @@ test('real stdio overlaps docs only, survives errors and drains accepted request
   const search1 = send('uie.docs.search', { pattern: 'first' });
   const search2 = send('uie.docs.search', { pattern: '[', mode: 'regex' });
   await Promise.all([waitFor('first'), waitFor('[')]);
-  const read = await send('uie.docs.read', { files: ['AGENTS.md', 'AGENTS.md'] });
+  const read = await send('uie.docs.read', { files: ['AGENTS.PROJECT.md', 'AGENTS.PROJECT.md'] });
   assert.equal(read.result.structuredContent.documents.length, 2);
-  assert.equal(read.result.content[0].text, '读取了 AGENTS.md 文件\n读取了 AGENTS.md 文件');
+  assert.equal(read.result.content[0].text, '读取了 AGENTS.PROJECT.md 文件\n读取了 AGENTS.PROJECT.md 文件');
   assert.deepEqual([...responses], [5], 'read finishes while two searches and slow App call are gated');
-  const invalid = await send('uie.docs.read', { files: ['AGENTS.md', '../escape.md'] });
+  const invalid = await send('uie.docs.read', { files: ['AGENTS.PROJECT.md', '../escape.md'] });
   assert.equal(invalid.result.isError, true);
   child.stdin.write('{broken JSON\n');
-  const last = send('uie.docs.read', { files: ['AGENTS.md'] });
+  const last = send('uie.docs.read', { files: ['AGENTS.PROJECT.md'] });
   child.stdin.end();
   assert.equal((await last).result.isError, undefined, 'error does not poison subsequent docs requests');
   release('[');

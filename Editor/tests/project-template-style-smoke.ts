@@ -1,6 +1,6 @@
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { readDocument, documentFiles } from '../electron/documents';
 import { readTemplateStyle, projectStylePath, relocateStyleFile } from '../electron/template-styles';
@@ -92,7 +92,8 @@ try {
     } else assert.deepEqual(await readFile(join(workspace, projectStylePath(file.path))), relocateStyleFile(file).content, file.path);
   }
   assert.ok((await readdir(workspace)).includes('interfaces'));
-  assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.md', 'utf8'));
+  assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), await readFile('../ai-docs/AGENTS.md', 'utf8'));
+  assert.equal(await readFile(join(workspace, 'AGENTS.PROJECT.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.PROJECT.md', 'utf8'));
   assert.ok((await readdir(join(workspace, 'Docs'))).includes('Roblox.md'));
   assert.ok((await readdir(join(workspace, '.agents', 'skills'))).includes('roblox-ui-authoring'));
   await page.getByRole('button', { name: '模板参考', exact: true }).click();
@@ -134,8 +135,9 @@ try {
   await dialog.getByRole('button', { name: '下一步', exact: true }).click();
   await page.getByRole('button', { name: '创建工程', exact: true }).waitFor({ state: 'visible' });
 
-  const agents = join(workspace, 'AGENTS.LOCAL.md');
-  await writeFile(agents, '# 用户的项目定制入口\n绝不覆盖。');
+  const legacy = join(workspace, 'AGENTS.LOCAL.md');
+  await assert.rejects(lstat(legacy), /ENOENT/);
+  await writeFile(legacy, '# 历史项目文件\n原样保留。');
   await unlink(join(workspace, '.uieditor/sync-manifest.json'));
   await writeFile(join(workspace, 'AGENTS.md'), '<!-- UIEditor managed workspace: 旧入口 -->');
   await writeFile(join(workspace, 'Docs', 'runtime-api.md'), '# 过期接口');
@@ -145,8 +147,9 @@ try {
   await dialog.getByRole('radio', { name: /多彩棋格风格/ }).check();
   await dialog.getByRole('button', { name: '下一步', exact: true }).click();
   await page.getByText('请打开一个工程', { exact: true }).waitFor();
-  assert.equal(await readFile(agents, 'utf8'), '# 用户的项目定制入口\n绝不覆盖。');
-  assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.md', 'utf8'));
+  assert.equal(await readFile(legacy, 'utf8'), '# 历史项目文件\n原样保留。');
+  assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), await readFile('../ai-docs/AGENTS.md', 'utf8'));
+  assert.equal(await readFile(join(workspace, 'AGENTS.PROJECT.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.PROJECT.md', 'utf8'));
   assert.equal(await readFile(join(workspace, 'Docs', 'runtime-api.md'), 'utf8'), '# 过期接口');
   await hub();
   await application.close();
@@ -154,8 +157,9 @@ try {
   await pick(workspace);
   await page.getByRole('button', { name: '打开工程', exact: true }).click();
   await page.getByText('请打开一个工程', { exact: true }).waitFor();
-  assert.equal(await readFile(agents, 'utf8'), '# 用户的项目定制入口\n绝不覆盖。');
-  assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.md', 'utf8'));
+  assert.equal(await readFile(legacy, 'utf8'), '# 历史项目文件\n原样保留。');
+  assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), await readFile('../ai-docs/AGENTS.md', 'utf8'));
+  assert.equal(await readFile(join(workspace, 'AGENTS.PROJECT.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.PROJECT.md', 'utf8'));
   assert.equal(await readFile(join(workspace, 'Docs', 'runtime-api.md'), 'utf8'), '# 过期接口');
   await hub();
   const unknown = await page.evaluate(() => window.projects.create({ kind: 'style', id: '../outside' }));

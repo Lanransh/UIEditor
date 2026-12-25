@@ -13,7 +13,7 @@ Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路�
 - 批处理和打包默认使用与参考工程相同的 npm Electron 镜像；可通过 `ELECTRON_MIRROR` 环境变量覆盖。
 - 可将 Windows 便携 Node.js 放到 `ToolRuntime/Runtime/nodejs/`，批处理优先使用其中的 `node.exe` 和 `npm.cmd`。
 - 打包入口：`ToolRuntime/UIEditor-win32-x64/UIEditor.exe`。运行打包应用无需额外安装 Node.js；分发时需保留整个应用目录，不能只复制 exe。
-- app.asar 只收集 `dist`、`dist-electron` 和 `package.json`，Luau、MCP（含随包文档）与模板风格通过额外资源复制；运行依赖已由 Vite/esbuild 打入构建产物，不再复制或扫描 `node_modules`。打包过程显示阶段与耗时，首次下载、解压 Electron 仍需等待。
+- app.asar 只收集 `dist`、`dist-electron` 和 `package.json`，Luau、MCP（含随包文档）、模板风格与通用 AI 规则通过额外资源复制；运行依赖已由 Vite/esbuild 打入构建产物，不再复制或扫描 `node_modules`。打包过程显示阶段与耗时，首次下载、解压 Electron 仍需等待。
 
 ## 使用
 
@@ -24,14 +24,14 @@ Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路�
 5. 创建 Mini 工程时选择游戏项目根目录作为父文件夹。在设计模式点击“导出”，一次写入当前界面的节点、贴图、Lua 展示模块和客户端接入文件。节点位于游戏项目的 `Code/ServiceNodes/StarterGui/`，贴图位于 `Assets/UI/UIEditor/`。详见 [MiniStudio 工程导出](Docs/design/mini-export.md)。
 6. 历史卡片的垃圾桶仅移出记录，不删除工程。工程移动后使用“打开工程”重新登记。
 
-创建或打开工程会生成工作区 `Run.bat`，双击可直接打开该工程；移动工程或更换编辑器位置后，重新打开工程以更新启动路径。工作区 `.gitignore` 仅追加 `/Run.bat` 和 `/AGENTS.md`，工程 `project.json`、UI 文件和项目图片资产均可提交。已有忽略规则保留，用户自建 Run.bat 不会被覆盖。
+创建或打开工程会生成工作区 `Run.bat`，双击可直接打开该工程；移动工程或更换编辑器位置后，重新打开工程以更新启动路径。工作区 `.gitignore` 追加 `/Run.bat`、`/AGENTS.md`、`/AGENTS.PROJECT.md`、`/Docs/` 和 `/.agents/skills/`；这些入口、平台规则、Docs 和技能均由当前编辑器维护，不提交到工程 Git。工程 `project.json`、`interfaces`、`styles/`、同步清单和项目图片资产可提交。已有忽略规则保留，用户自建 Run.bat 不会被覆盖。
 
 工作台顶部“批量导出”支持多选项目UI并依次导出到 Toolkit 当前唯一连接的工程，每项等待 Studio 回执后继续，显示逐项状态和总进度。支持停止队列、继续查询和取消当前任务；提交结果未知时暂停整轮，重试当前快照后再继续。离开工作台会停止后续提交，已发出的操作仍可能完成。批量导出使用已保存的界面与脚本，当前修改请先保存；缺少图片 Roblox ID 时先通过单界面导出处理。
 
 ### 模板风格与项目 AI
 
-平台配置、入口、指南、技能和画风统一维护于 `ProjectTypes/<平台>/`。启动时从各平台 ProjectType.json 发现工程类型。
-打包版和 MCP 共用 `resources/ProjectTypes/`，可直接修改并重启应用。长期修改应保留在仓库，下次打包会替换安装副本。
+通用规则与公共 Roblox 技能维护于 `ai-docs/`；平台配置、规范、指南和画风维护于 `ProjectTypes/<平台>/`。启动时从各平台 ProjectType.json 发现工程类型。
+打包版和 MCP 共用 `resources/ai-docs/` 与 `resources/ProjectTypes/`，可直接修改并重启应用。长期修改应保留在仓库，下次打包会替换安装副本。
 风格必需 `Game-DESIGN.md` 及 `template-references/**/*.json`，
 可提供资源和专项 skills，不提供工程入口或重复公共代码规范。
 规则见 [MCP 随包文档](Docs/design/mcp-automation.md#随包指南与文档定位) 和 [风格库说明](ProjectTypes/README.md)。
@@ -41,15 +41,14 @@ Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路�
 修改维护源后重新构建打包并运行新版 App，新建工程即使用新版，无需手动同步。
 旧 `ToolRuntime/TemplateStyles/` 不再读取且不自动清理；其中的定制画风需纳入维护源。
 项目 styles 是独立副本：库修改不更新已有项目风格，项目修改不回写库；
-打开时按 `.uieditor/sync-manifest.json` 同步平台入口、Docs 和随附技能。自动补回缺失的 `AGENTS.md`，保留本地改动和其他文件的删除状态并提示冲突。
-项目要求写入 AGENTS.LOCAL.md，该文件仅缺失时创建。建议提交 LOCAL 和 styles，已有忽略规则保留。
+新工程根目录包含通用 `AGENTS.md` 和当前平台的 `AGENTS.PROJECT.md`；平台画风差异写入 `styles/Game-DESIGN.md` 等项目资产，不再生成 `AGENTS.LOCAL.md`。这两个入口、Docs 和随附技能都是当前编辑器维护的安装文件，不提交。打开时按 `.uieditor/sync-manifest.json` 同步，缺失的受管文件会自动补回，本地改动会保留并提示冲突。旧工程遗留的 `AGENTS.LOCAL.md` 不读取也不自动删除。建议提交同步清单和 styles，已有忽略规则保留。
 移动时带上整个 UIEditorWorkspace 即可。
 缺文档、坏模板、资源链接不闭合、链接目录或权限错误会给出具体反馈；
 复制失败清理本次创建内容，目标已有文件不会被覆盖。
 
 在 Codex 中以项目 `UIEditorWorkspace/` 为 AI 工作目录，
 启用 `ui-editor` MCP 后，可由 AI 调用 `uie.project.open` 打开该项目，无需人工先启动工作区。
-首次使用 MCP、切换工程或开始在工作区工作时，先调用 `uie.docs.read({files:["AGENTS.md"]})` 读取入口与技能摘要，
+首次使用 MCP、切换工程或开始在工作区工作时，先调用 `uie.docs.read({files:["AGENTS.PROJECT.md"]})` 读取平台规范、指南与技能摘要，
 从返回的 `documents` 数组按需取文档。read 仅接受非空 `files` 数组（不接受 `file`），
 可一次读取多个已知路径；按输入顺序保留重复，任一文件无效整次失败。read/search 可并发且不等待慢 App 操作，其他业务仍串行。
 再按任务读取相关 skill/参考；已知路径直接 read，不知道位置时 search。已加载说明可复用。
@@ -99,7 +98,7 @@ npm run dev
 | `npm run test:mouse` | 构建并验证鼠标事件、固定适应画布、滚动条及稳定 MCP 鼠标接口；需要已有原生宿主 |
 | `npm run test:runtime` | 构建并验证脚本、按钮动作、数据刷新、重置及错误恢复 |
 | `npm run build:mcp` | 构建独立 stdio MCP 服务，普通 build 已包含 |
-| `npm run test:docs` | 构建并验证随包文档发现、读取/搜索边界、真实离线 stdio 与工作区路由保护 |
+| `npm run test:docs` | 构建并验证随包文档发现、读取/搜索边界、真实离线 stdio、通用与平台规则入口的创建及同步 |
 | `npm run test:mcp` | 构建并通过真实 stdio MCP 验证制作、查询、历史、运行与保存 |
 | `npm run test:project-opening` | 构建并验证 MCP 工作区冷启动、重复打开、安全切换与最小化 |
 | `npm run test:mcp:packaged` | 验证已打包程序的 MCP 完整链路，需先 package |
@@ -122,7 +121,8 @@ npm run dev
 - `Editor/src/`：React Hub、静态 UI 工作台、策略与共享接口类型。
 - `Editor/electron/`：文件管理、原生目录选择、受限 IPC 和应用生命周期。
 - `Editor/scripts/`、`Editor/tests/`：开发、打包脚本及自动化验证。
-- `ProjectTypes/`：工程类型、平台资料和画风的维护源；打包版直接读取分发资源，新建项目复制，之后不自动更新项目 styles。
+- `ai-docs/`：通用 AI 工作区规则与 Roblox 公共技能源；`AGENTS.md` 在工作区根目录生成，`skills/` 在 Roblox 工程安装为 `.agents/skills/`，资源和 MCP 共用并随应用打包。
+- `ProjectTypes/`：工程类型、平台规范、指南和画风的维护源；打包版直接读取分发资源，新建项目复制，之后不自动更新项目 styles。
 - `SharedAssets/image-assets/catalog.json`：可提交的永久图片及 Roblox ID；上传后提交清单，其他电脑拉取即可复用，不需要重新上传。
 - `ToolRuntime/`：打包应用和运行数据，详见[运行目录说明](ToolRuntime/README.md)。
 - `Docs/`：[设计文档](Docs/design/README.md)，记录当前行为、数据格式与职责边界。

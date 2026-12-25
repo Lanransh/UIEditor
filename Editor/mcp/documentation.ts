@@ -1,10 +1,11 @@
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { parseDocument } from 'yaml';
 import { documentationPath, validateDocumentationArgs } from '../src/shared/documentation';
 
 interface Skill { name: string; description: string; file: string }
+const entry = 'AGENTS.PROJECT.md';
 
 // Only this fixed program executes. Patterns and document contents are data, never source.
 // Compilation and matching stay inside the timed context, including pathological RegExp work.
@@ -30,7 +31,7 @@ export class Documentation {
     const documents = (args.files as string[]).map(file => {
       const content = this.documents.get(file.replace(/^Skills\//, 'skills/'));
       if (content === undefined) throw new Error('DOCS_NOT_FOUND: 当前平台未登记此 Markdown 文档：' + file);
-      return { file, content, ...(file === 'AGENTS.md' ? { skills: this.skills.map(skill => ({ ...skill })) } : {}) };
+      return { file, content, ...(file === entry ? { skills: this.skills.map(skill => ({ ...skill })) } : {}) };
     });
     return { documents };
   }
@@ -79,32 +80,47 @@ export class Documentation {
   }
 }
 
-export async function loadDocumentation(directory: string, diagnostic: (message: string) => void = message => console.error(message), platform?: 'roblox' | 'eggy' | 'mini'): Promise<Documentation> {
-  const root = resolve(directory), documents = new Map<string, string>();
-  const allowed = new Set(['AGENTS.md']);
-  if (!platform) allowed.add('skills');
-  if (platform === 'roblox') allowed.add('Skills');
-  if (platform === 'roblox' || platform === 'eggy') allowed.add('Docs');
+export async function loadDocumentation(directory: string, diagnostic: (message: string) => void = message => console.error(message), platform?: 'roblox' | 'eggy' | 'mini', sharedDirectory?: string): Promise<Documentation> {
+  const documents = new Map<string, string>();
+  const roots: { root: string; allowed?: Set<string> }[] = [];
+  if (platform) {
+    const allowed = new Set([entry]);
+    if (platform !== 'mini') allowed.add('Docs');
+    roots.push({ root: resolve(directory), allowed });
+    if (sharedDirectory) roots.push({ root: resolve(sharedDirectory) });
+  } else {
+    roots.push({ root: resolve(directory), allowed: new Set([entry, 'skills']) });
+  }
   try {
-    if ((await lstat(root)).isSymbolicLink() || await realpath(root) !== root) throw new Error();
-    async function collect(local: string) {
-      const path = join(root, local), info = await lstat(path);
-      if (info.isSymbolicLink() || await realpath(path) !== path) { diagnostic(`DOCS_PACKAGE: 跳过链接 ${local}`); return; }
-      if (info.isDirectory()) {
-        for (const name of (await readdir(path)).sort()) {
-          if (!local && !allowed.has(name)) continue;
-          await collect(local ? local + '/' + name : name);
+    for (const { root, allowed } of roots) {
+      if ((await lstat(root)).isSymbolicLink() || await realpath(root) !== root) throw new Error();
+      async function collect(local: string) {
+        const path = join(root, local), info = await lstat(path);
+        if (info.isSymbolicLink() || await realpath(path) !== path) { diagnostic(`DOCS_PACKAGE: 跳过链接 ${local}`); return; }
+        if (info.isDirectory()) {
+          for (const name of (await readdir(path)).sort()) {
+            if (!local && allowed && !allowed.has(name)) continue;
+            await collect(local ? local + '/' + name : name);
+          }
+        } else if (info.isFile() && local.endsWith('.md')) {
+          const file = local.replace(/^Skills\//, 'skills/');
+          if (documents.has(file)) throw new Error('duplicate document ' + file);
+          documents.set(file, await readFile(path, 'utf8'));
         }
-      } else if (info.isFile() && local.endsWith('.md')) documents.set(local.replace(/^Skills\//, 'skills/'), await readFile(path, 'utf8'));
+      }
+      await collect('');
     }
-    await collect('');
   } catch { throw new Error('DOCS_PACKAGE_UNAVAILABLE: 无法读取随包文档。'); }
-  if (!documents.get('AGENTS.md')?.trim()) throw new Error('DOCS_PACKAGE_UNAVAILABLE: 缺少非空 AGENTS.md。');
+  if (!documents.get(entry)?.trim()) throw new Error('DOCS_PACKAGE_UNAVAILABLE: 缺少非空 ' + entry + '。');
   if (platform && platform !== 'mini') {
     const file = platform === 'roblox' ? 'Docs/Roblox.md' : 'Docs/Eggy.md';
     const guide = documents.get(file);
     if (!guide?.trim()) throw new Error('DOCS_PACKAGE_UNAVAILABLE: 当前平台缺少 ' + file);
-    documents.set('AGENTS.md', documents.get('AGENTS.md') + '\n\n' + guide);
+    const rebased = guide.replace(/(\]\()([^)\s]+)(\))/g, (match, open, target, close) => {
+      if (/^(?:[a-z][a-z\d+.-]*:|#|\/)/i.test(target)) return match;
+      return open + file.slice(0, -posix.basename(file).length) + target + close;
+    });
+    documents.set(entry, documents.get(entry) + '\n\n' + rebased);
   }
   const skills: Skill[] = [], invalid = new Set<string>();
   const skillRoot = 'skills/';

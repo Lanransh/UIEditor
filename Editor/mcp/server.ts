@@ -19,7 +19,7 @@ async function docs(discoveryPath: string) {
   const parent = dirname(import.meta.dirname);
   const root = basename(parent) === 'resources' ? join(parent, 'ProjectTypes') : developmentTypes;
   // Re-read the small package so a switch or reconnect cannot reuse a stale snapshot.
-  return loadDocumentation(platformDirectory(root, mode ?? 'roblox'), undefined, mode ?? 'roblox');
+  return loadDocumentation(platformDirectory(root, mode ?? 'roblox'), undefined, mode ?? 'roblox', join(root, '..', 'ai-docs'));
 }
 export async function callTool(name: string, args: Record<string, unknown>, discoveryPath: string): Promise<{
   content: Array<{ type: string; text?: string; mimeType?: string; data?: string }>;

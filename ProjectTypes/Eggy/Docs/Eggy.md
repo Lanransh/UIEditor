@@ -2,19 +2,19 @@
 
 本工具负责可继续编辑的蛋仔 UI、Lua 展示与模拟预览，原生界面在世界编辑器（SE）中制作。
 蛋仔工程在打开时同步 Docs/Eggy.md 并保留本地修改，项目规范和参考资料在工程根目录的 Docs/。
-按工作区 AGENTS.md 选择本机官方 SE 技能，保留项目定制。下文的 Docs/ 路径均相对于 MCP 文档包。
+按工作区 AGENTS.PROJECT.md 选择本机官方 SE 技能，保留项目定制。下文的 Docs/ 路径均相对于 MCP 文档包。
 平时不主动加载全部说明。本会话首次使用 UIEditor MCP 时，
-显式调用 `uie.docs.read({files:["AGENTS.md"]})`，获取本指南并核对工程类型，
+显式调用 `uie.docs.read({files:["AGENTS.PROJECT.md"]})`，获取平台规范、本指南并核对工程类型，
 按任务读取相关 SKILL.md 及参考文档；当前上下文已有必要说明时复用。
 官方技能由本机提供，工程不复制或安装技能。
 
 ## 按需读取
 
 - `uie.docs.read` 只接受必填的非空字符串数组 `files`，不再接受 `file`；单文件也使用数组。
-  例如 `uie.docs.read({files:["AGENTS.md","Docs/editor-api.md"]})`。所有路径相对于随工具发布的文档包，不是用户工作区。
+  例如 `uie.docs.read({files:["AGENTS.PROJECT.md","Docs/editor-api.md"]})`。所有路径相对于随工具发布的文档包，不是用户工作区。
   返回 `{documents:[{file,content,skills?}]}`，按输入顺序保留重复项；
   完整结果位于 structuredContent；文本块每行只显示 `读取了 <文件路径> 文件`。
-  任一文件无效则整次报错，不部分返回。只有 AGENTS.md 对象带 skills 摘要。
+  任一文件无效则整次报错，不部分返回。只有 AGENTS.PROJECT.md 对象带 skills 摘要。
   content 为完整 Markdown（skill 保留 YAML 文件头），不展开链接。相对链接以当前文件所在目录解析，
   调用时仍传包根相对路径。项目规范在 `Docs/`，官方 API 参考位于对应本机技能的 `references/` 子目录。
 - 已知路径直接 read；不知道细节位置时调用 `uie.docs.search({pattern:"关键词"})`，
@@ -26,7 +26,7 @@
 
 ## 项目边界
 
-- 操作前读取目标工作区自己的 AGENTS.LOCAL.md；有 styles/Game-DESIGN.md 时读取风格和
+- 操作前读取目标工作区的通用 AGENTS.md、平台规范 AGENTS.PROJECT.md；有 styles/Game-DESIGN.md 时读取风格和
   其链接的参考资料。项目约束和用户授权仍须遵守，不因本工具文档改变优先级。
 - 核对 project.json 的 mode 和工程路径，不盲信当前窗口。操作原生地图前核对 SE 实例和画布。
   UIEditor MCP 支持蛋仔设计的自动绘制、预览、保存和重开。先用 `uie.editor.get_capabilities`
