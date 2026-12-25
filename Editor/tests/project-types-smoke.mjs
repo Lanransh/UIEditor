@@ -33,15 +33,16 @@ async function read(file) {
   return result.structuredContent.documents[0];
 }
 async function check(mode) {
-  const entry = await read('AGENTS.md');
-  assert.equal(entry.skills.length, mode === 'roblox' ? 3 : 0);
-  assert.match(entry.content, { roblox: /Roblox UI 制作指南/, eggy: /eggy-se-ui-dev/, mini: /UIEditor managed workspace/ }[mode]);
-  for (const [platform, pattern] of [['roblox', 'roblox-ui-authoring'], ['eggy', 'eggy-se-ui-dev']]) {
-    const result = await call('uie.docs.search', { pattern });
-    assert.equal(JSON.parse(result.content[0].text).files.length > 0, platform === mode);
-  }
+  const entry = await read('AGENTS.PROJECT.md');
+  assert.equal(entry.skills.length, 3);
+  assert.match(entry.content, { roblox: /Roblox UI 制作指南/, eggy: /eggy-se-ui-dev/, mini: /Mini 工程规范/ }[mode]);
+  const common = await read('AGENTS.md');
+  assert.match(common.content, /UIEditor 工作区通用规则/);
+  assert.equal('skills' in common, false);
+  assert.ok(JSON.parse((await call('uie.docs.search', { pattern: 'roblox-ui-authoring' })).content[0].text).files.length > 0);
+  assert.equal(JSON.parse((await call('uie.docs.search', { pattern: 'eggy-se-ui-dev' })).content[0].text).files.length > 0, mode === 'eggy');
   const skill = await call('uie.docs.read', { files: ['skills/roblox-ui-authoring/SKILL.md'] });
-  assert.equal(!skill.isError, mode === 'roblox');
+  assert.equal(!skill.isError, true);
   assert.equal((await call('uie.docs.read', { files: [mode === 'eggy' ? 'Docs/Roblox.md' : 'Docs/Eggy.md'] })).isError, true);
 }
 let app, page;
@@ -114,7 +115,7 @@ try {
     await mkdir(join(types, 'Test'));
     await writeFile(join(types, 'Test/ProjectType.json'), '{"id":"test","name":"测试平台"}');
     await appendFile(join(types, 'Roblox/Docs/Roblox.md'), '\nUpdatedGuide\n');
-    await appendFile(join(types, 'Roblox/AGENTS.md'), '\nUpdatedEntry\n');
+    await appendFile(join(types, 'Roblox/AGENTS.PROJECT.md'), '\nUpdatedEntry\n');
     await appendFile(join(types, 'Roblox/TemplateStyles/多彩棋格风格/Game-DESIGN.md'), '\nNewStyle\n');
     await writeFile(join(workspace('roblox'), 'AGENTS.md'), 'custom');
     await launch();
@@ -124,11 +125,12 @@ try {
     assert.match(await option.innerText(), /缺少对应运行时/);
     await button('取消').click();
     await open('roblox');
-    assert.match((await read('AGENTS.md')).content, /UpdatedEntry/);
+    assert.match((await read('AGENTS.PROJECT.md')).content, /UpdatedEntry/);
     assert.match((await read('Docs/Roblox.md')).content, /UpdatedGuide/);
     assert.match(await readFile(join(workspace('roblox'), 'Docs/Roblox.md'), 'utf8'), /UpdatedGuide/);
+    assert.match(await readFile(join(workspace('roblox'), 'AGENTS.PROJECT.md'), 'utf8'), /UpdatedEntry/);
     assert.equal(await readFile(join(workspace('roblox'), 'AGENTS.md'), 'utf8'), 'custom');
-    assert.match(await app.evaluate(() => globalThis.syncWarning), /AGENTS.md.*本地已修改.*AGENTS.LOCAL.md/);
+    assert.match(await app.evaluate(() => globalThis.syncWarning), /AGENTS.md.*本地已修改.*styles\/Game-DESIGN\.md/);
     assert.deepEqual(await snapshot(), before);
   }
   console.log('PASS', packaged ? 'packaged + editable resources + reconnect' : 'development', 'platforms, previews, reopen, stdio isolation');

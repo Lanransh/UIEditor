@@ -14,6 +14,7 @@ async function fixture(t: TestContext) {
   t.after(() => rm(root, { recursive: true, force: true }));
   const types = join(root, 'ProjectTypes');
   await cp(developmentTypes, types, { recursive: true });
+  await cp(resolve(developmentTypes, '../ai-docs'), join(root, 'ai-docs'), { recursive: true });
   const platform = join(types, 'Roblox');
   const style = join(platform, 'TemplateStyles/多彩棋格风格');
   const create = async (name: string) => {
@@ -24,10 +25,11 @@ async function fixture(t: TestContext) {
   const workspace = await create('first');
   const local = (file: string) => join(workspace, file);
   const source = (file: string) => join(platform, file);
+  const shared = (file: string) => join(root, 'ai-docs', file);
   const sync = () => syncAgentWorkspace(workspace, 'roblox', types);
   const manifest = local('.uieditor/sync-manifest.json');
   const hashes = async () => JSON.parse(await readFile(manifest, 'utf8')).files;
-  return { root, types, style, create, local, source, sync, manifest, hashes };
+  return { root, types, style, create, local, source, shared, sync, manifest, hashes };
 }
 
 async function snapshot(dir: string) {
@@ -78,54 +80,71 @@ test('规范升级与风格升级独立，风格下架或模板删除不补回�
   assert.equal(await readFile(local('interfaces/keep.json'), 'utf8'), 'ui');
 });
 
-test('旧工程仅接管已知内容，保护自建同名技能、定制入口、LOCAL 和资源', async t => {
-  const { local, source, sync, manifest, hashes } = await fixture(t);
+test('旧工程仅接管已知内容，保护自建同名技能、定制入口、历史 LOCAL 和资源', async t => {
+  const { local, source, shared, sync, manifest, hashes } = await fixture(t);
   await unlink(manifest);
   const skill = '.agents/skills/roblox-ui-authoring/SKILL.md';
-  const paths = ['AGENTS.md', 'AGENTS.LOCAL.md', skill, 'Docs/Custom.md', 'interfaces/asset.png'];
+  const paths = ['AGENTS.md', 'AGENTS.PROJECT.md', 'AGENTS.LOCAL.md', skill, 'Docs/Custom.md', 'interfaces/asset.png'];
   for (const path of paths) await writeFile(local(path), path);
   await unlink(local('Docs/Roblox.md'));
-  await writeFile(source('Skills/roblox-localization/SKILL.md'), 'next');
+  await writeFile(shared('skills/roblox-localization/SKILL.md'), 'next');
   const warnings = await sync();
-  assert.match(warnings.join(), /AGENTS.md.*归属.*AGENTS.LOCAL.md/);
+  for (const guide of ['AGENTS.md', 'AGENTS.PROJECT.md']) {
+    const warning = warnings.find(line => line.startsWith(guide + '：'))!;
+    assert.match(warning, /无法确认文件归属/);
+    assert.match(warning, /项目差异请写入 styles\/Game-DESIGN\.md/);
+    assert.doesNotMatch(warning, /AGENTS\.LOCAL\.md/);
+  }
   assert.ok(warnings.some(line => line.includes(skill)));
   for (const path of paths) assert.equal(await readFile(local(path), 'utf8'), path);
   assert.equal((await hashes())[skill], undefined);
+  assert.equal((await hashes())['AGENTS.PROJECT.md'], undefined);
   assert.equal(await readFile(local('.agents/skills/roblox-localization/SKILL.md'), 'utf8'), 'next');
   assert.deepEqual(await readFile(local('Docs/Roblox.md')), await readFile(source('Docs/Roblox.md')));
 });
 
-test('保留本地修改和删除，更新其他文件，仅清理未改动的受管项', async t => {
-  const { local, source, sync, hashes } = await fixture(t);
+test('保留本地修改，补回缺失的受管文件，更新其他文件并仅清理未改动的受管项', async t => {
+  const { types, local, source, shared, sync, hashes } = await fixture(t);
   const old = await hashes();
   await writeFile(local('AGENTS.md'), '<!-- UIEditor managed workspace: local -->');
-  await writeFile(source('AGENTS.md'), 'updated');
+  await writeFile(local('AGENTS.PROJECT.md'), '本地定制的平台入口');
+  await writeFile(join(types, '../ai-docs/AGENTS.md'), '# 更新后的通用入口');
+  await writeFile(source('AGENTS.PROJECT.md'), '更新后的平台规范');
   await writeFile(source('Docs/Roblox.md'), 'updated');
   const removed = '.agents/skills/roblox-localization/references/audit-text.md';
   await unlink(local(removed));
   for (const file of ['Docs/extra.md', 'Docs/old.md']) await writeFile(source(file), 'extra');
   const warnings = await sync();
-  assert.match(warnings.join(), /AGENTS.md.*修改.*AGENTS.LOCAL.md/);
-  assert.ok(warnings.some(line => line.includes(removed) && line.includes('删除')));
-  assert.equal((await hashes())['AGENTS.md'], old['AGENTS.md']);
+  for (const guide of ['AGENTS.md', 'AGENTS.PROJECT.md']) {
+    const warning = warnings.find(line => line.startsWith(guide + '：'))!;
+    assert.match(warning, /本地已修改/);
+    assert.match(warning, /项目差异请写入 styles\/Game-DESIGN\.md/);
+    assert.doesNotMatch(warning, /AGENTS\.LOCAL\.md/);
+    assert.equal((await hashes())[guide], old[guide]);
+  }
+  assert.ok(!warnings.some(line => line.includes(removed)), '缺失的编辑器维护文件应静默恢复');
+  assert.equal(await readFile(local('AGENTS.md'), 'utf8'), '<!-- UIEditor managed workspace: local -->');
+  assert.equal(await readFile(local('AGENTS.PROJECT.md'), 'utf8'), '本地定制的平台入口');
   assert.equal(await readFile(local('Docs/Roblox.md'), 'utf8'), 'updated');
+  assert.deepEqual(await readFile(local(removed)), await readFile(shared('skills/roblox-localization/references/audit-text.md')));
+  assert.equal((await hashes())[removed], old[removed]);
   await writeFile(local('Docs/extra.md'), 'mine');
   await unlink(source('Docs/extra.md'));
   await unlink(source('Docs/old.md'));
   await sync();
-  await assert.rejects(stat(local(removed)), /ENOENT/);
+  await stat(local(removed));
   await assert.rejects(stat(local('Docs/old.md')), /ENOENT/);
   assert.equal(await readFile(local('Docs/extra.md'), 'utf8'), 'mine');
   assert.equal((await hashes())['Docs/old.md'], undefined);
 });
 
 test('来源缺失、异常链接、坏清单、越界路径及目标写入失败均给出提示并停止清理', async t => {
-  const { root, local, source, sync, manifest, hashes } = await fixture(t);
+  const { root, local, source, shared, sync, manifest, hashes } = await fixture(t);
   const old = await readFile(manifest);
   const doc = 'Docs/Roblox.md';
-  const ref = 'Skills/roblox-localization/references/audit-text.md';
-  const keep = local(ref.replace('Skills', '.agents/skills'));
-  await unlink(source(ref));
+  const ref = 'skills/roblox-localization/references/audit-text.md';
+  const keep = local('.agents/' + ref);
+  await unlink(shared(ref));
   await unlink(source(doc));
   assert.match((await sync()).join(), /资料缺失/);
   await stat(keep);
@@ -152,11 +171,11 @@ test('来源缺失、异常链接、坏清单、越界路径及目标写入失�
 });
 
 test('实际替换失败保留原文件和哈希，成功项照常记录，修复后可重试', async t => {
-  const { local, source, sync, hashes } = await fixture(t);
+  const { types, local, source, sync, hashes } = await fixture(t);
   const doc = 'Docs/Roblox.md';
   const before = await hashes(), original = await readFile(local(doc));
   await writeFile(source(doc), 'changed');
-  await writeFile(source('AGENTS.md'), 'new entry');
+  await writeFile(join(types, '../ai-docs/AGENTS.md'), '# 更新后的通用入口');
   const renameFile = fs.rename;
   t.mock.method(fs, 'rename', async (...args: Parameters<typeof fs.rename>) => {
     if (args[1] === local(doc)) throw new Error('write denied');
@@ -174,6 +193,37 @@ test('实际替换失败保留原文件和哈希，成功项照常记录，修�
   }
   assert.deepEqual(await sync(), []);
   assert.equal(await readFile(local(doc), 'utf8'), 'changed');
+});
+
+test('通用入口或平台规范缺失、为空或类型错误时不创建工程，也不清理原资料', async t => {
+  const { root, types, local, sync } = await fixture(t);
+  const common = join(root, 'ai-docs', 'AGENTS.md');
+  const platform = local('AGENTS.PROJECT.md');
+  const commonBefore = await readFile(local('AGENTS.md'));
+  const platformBefore = await readFile(platform);
+  const parent = join(root, 'invalid');
+  await mkdir(parent);
+  for (const content of ['', ' \r\n\t']) {
+    await writeFile(common, content);
+    await assert.rejects(createProject(parent, undefined, undefined, 'roblox', types), /通用指南为空/);
+    assert.deepEqual(await readdir(parent), []);
+  }
+  await rm(common);
+  await assert.rejects(createProject(parent, undefined, undefined, 'roblox', types), /通用指南缺失/);
+  assert.match((await sync()).join(), /平台资料读取失败.*通用指南缺失/);
+  assert.deepEqual(await readFile(local('AGENTS.md')), commonBefore);
+  assert.deepEqual(await readFile(platform), platformBefore);
+  await mkdir(common);
+  await assert.rejects(createProject(parent, undefined, undefined, 'roblox', types), /通用指南缺失或不是普通文件/);
+  await rm(common, { recursive: true });
+  await writeFile(common, '# common');
+  const source = join(types, 'Roblox', 'AGENTS.PROJECT.md');
+  const guide = await readFile(source);
+  await writeFile(source, ' ');
+  await assert.rejects(createProject(parent, undefined, undefined, 'roblox', types), /AGENTS\.PROJECT\.md/);
+  assert.deepEqual(await readdir(parent), []);
+  await writeFile(source, guide);
+  assert.deepEqual(await sync(), []);
 });
 
 test('平台文件仅改变大小写时不会误删刚更新的文件', async t => {

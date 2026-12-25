@@ -203,9 +203,10 @@ test('整套独立复制：模板子目录、提示词原始字节、文字规�
   const { root, style, parent, agents, design } = await fixture(t);
   const { files } = await readTemplateStyle(style);
   const { project } = await createProject(parent, undefined, style);
-  assert.deepEqual((await readdir(project.path)).sort(), ['.agents', '.gitignore', '.uieditor', 'AGENTS.LOCAL.md', 'AGENTS.md', 'Docs', 'interfaces', 'project.json', 'styles']);
+  assert.deepEqual((await readdir(project.path)).sort(), ['.agents', '.gitignore', '.uieditor', 'AGENTS.PROJECT.md', 'AGENTS.md', 'Docs', 'interfaces', 'project.json', 'styles']);
   for (const file of files) await assertInstalledFile(project.path, style, file);
-  assert.equal(await readFile(join(project.path, 'AGENTS.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.md', 'utf8'));
+  assert.equal(await readFile(join(project.path, 'AGENTS.md'), 'utf8'), await readFile('../ai-docs/AGENTS.md', 'utf8'));
+  assert.equal(await readFile(join(project.path, 'AGENTS.PROJECT.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.PROJECT.md', 'utf8'));
   assert.equal(await readFile(join(project.path, 'styles', 'Game-DESIGN.md'), 'utf8'), design.replace('../template-references/', 'templates/').replace('.agents/skills/', 'skills/').replaceAll('.rbxui.json', '.json').replace('Small.json', 'Small/Small.json'));
   assert.ok(files.every(file => !file.path.includes('Runtime') && !file.path.includes('node_modules') && !file.path.endsWith('.log') && file.path !== 'unrelated.txt'));
 
@@ -213,9 +214,12 @@ test('整套独立复制：模板子目录、提示词原始字节、文字规�
   await mkdir(secondParent);
   const second = (await createProject(secondParent, undefined, style)).project;
   await writeFile(join(project.path, 'AGENTS.md'), '项目定制入口');
+  await writeFile(join(project.path, 'AGENTS.PROJECT.md'), '项目定制的平台规范');
   await writeFile(join(style, 'AGENTS.md'), '全局定制入口');
-  assert.equal(await readFile(join(second.path, 'AGENTS.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.md', 'utf8'));
+  assert.equal(await readFile(join(second.path, 'AGENTS.md'), 'utf8'), await readFile('../ai-docs/AGENTS.md', 'utf8'));
+  assert.equal(await readFile(join(second.path, 'AGENTS.PROJECT.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.PROJECT.md', 'utf8'));
   assert.equal(await readFile(join(project.path, 'AGENTS.md'), 'utf8'), '项目定制入口');
+  assert.equal(await readFile(join(project.path, 'AGENTS.PROJECT.md'), 'utf8'), '项目定制的平台规范');
   assert.equal((await openProject(project.path)).manifest.id, project.manifest.id);
   const existing = await createProject(parent, undefined, join(root, 'nonexistent-style'));
   assert.equal(existing.kind, 'existing');
@@ -352,11 +356,12 @@ test('打包画风更新后新建工程读取新版，不使用外置旧副本�
   const nextParent = join(root, 'next');
   await mkdir(nextParent);
   const next = (await createProject(nextParent, undefined, styleDirectory(active, '定制 风格'))).project;
-  assert.equal(await readFile(join(next.path, 'AGENTS.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.md', 'utf8'));
+  assert.equal(await readFile(join(next.path, 'AGENTS.md'), 'utf8'), await readFile('../ai-docs/AGENTS.md', 'utf8'));
+  assert.equal(await readFile(join(next.path, 'AGENTS.PROJECT.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.PROJECT.md', 'utf8'));
   assert.equal(await readFile(join(next.path, 'styles', 'Game-DESIGN.md'), 'utf8'), updatedDesign);
   assert.deepEqual(await readFile(join(next.path, projectStylePath(templatePath))), await readFile(join(resources, '定制 风格', templatePath)));
   await openProject(first.path);
-  assert.equal(await readFile(join(first.path, 'AGENTS.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.md', 'utf8'));
+  assert.equal(await readFile(join(first.path, 'AGENTS.md'), 'utf8'), await readFile('../ai-docs/AGENTS.md', 'utf8'));
   assert.equal(await readFile(join(first.path, 'styles', 'Game-DESIGN.md'), 'utf8'), design.replace('../template-references/', 'templates/').replace('.agents/skills/', 'skills/').replaceAll('.rbxui.json', '.json').replace('Small.json', 'Small/Small.json'));
   assert.deepEqual(await readFile(join(first.path, projectStylePath(templatePath))), originalTemplate);
   assert.equal(await readFile(join(external, '定制 风格', 'Game-DESIGN.md'), 'utf8'), design);
@@ -436,7 +441,6 @@ test('随应用提供的 多彩棋格风格：7 个鲜明配色模板和完整�
   }
   const design = await readFile(join(project.path, 'styles', 'Game-DESIGN.md'), 'utf8');
   for (const rule of ['GothamBold', '30', 'CloseSurfaceImg', 'CloseBtn', 'PaidPurchaseBtn', '#FFD633', '#E58A25', '#DF1A23', '标题不固定红色', 'Current / Target']) assert.ok(design.includes(rule), rule);
-  const agents = await readFile(join(project.path, 'AGENTS.md'), 'utf8');
   for (const content of [design]) {
     for (const rule of ['默认只参考布局', '只有用户明确要求参考配色', '不保留', '英文', '按钮语义色']) assert.ok(content.includes(rule), rule);
   }
@@ -474,7 +478,7 @@ test('空白、风格与历史克隆均不依赖工作目录，安装平台技�
     const next = (await createProject(nextParent, first.path)).project;
     const styled = (await createProject(styledParent, undefined, style)).project;
     for (const project of [first, next, styled]) {
-      assert.equal(await readFile(join(project.path, 'AGENTS.md'), 'utf8'), await readFile(join(cwd, '../ProjectTypes/Roblox/AGENTS.md'), 'utf8'));
+      assert.equal(await readFile(join(project.path, 'AGENTS.md'), 'utf8'), await readFile(join(cwd, '../ai-docs/AGENTS.md'), 'utf8'));
       assert.ok((await readFile(join(project.path, '.agents/skills/roblox-ui-authoring/references/editor-api.md'))).length);
       assert.equal((await openProject(project.path)).manifest.id, project.manifest.id);
     }

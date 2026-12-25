@@ -45,7 +45,7 @@ try {
   assert.equal(initial.gameDesignExists, false);
   await writeFile(initial.gameDesignPath, '# Project style\nBlue buttons.\n');
   assert.equal((await state()).gameDesignExists, true);
-  assert.match(await readFile(join(initial.agentWorkspacePath, 'AGENTS.md'), 'utf8'), /只有用户明确提出修改模板/);
+  assert.match(await readFile(join(initial.agentWorkspacePath, 'AGENTS.md'), 'utf8'), /明确提出或同意时才可修改模板原件/);
   const target = { library: 'templates', documentId: template.id };
   assert.equal((await call('uie.document.list', { library: 'templates' })).interfaces[0].documentId, template.id);
   // The visible template action opens the original, not a detached copy.

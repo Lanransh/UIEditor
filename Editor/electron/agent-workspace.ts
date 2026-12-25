@@ -1,17 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { ProjectManifest } from '../src/shared/project';
 import { developmentTypes, platformDirectory } from './project-types';
 import { legacyHashes } from './legacy-workspace';
 
-export const AGENT_IGNORE_RULES = ['/Run.bat', '/AGENTS.md'];
-export const LOCAL_INSTRUCTIONS = `# 项目补充要求
-
-本文件由项目维护并提交到 Git，编辑器仅在缺失时创建，不覆盖已有内容。
-项目风格、配色和模板说明放在 styles/Game-DESIGN.md，专项技能放在 styles/skills/。
-在这里补充当前项目的制作要求、业务约定及需要读取的项目文档。
-`;
+export const AGENT_IGNORE_RULES = ['/Run.bat', '/AGENTS.md', '/AGENTS.PROJECT.md', '/Docs/', '/.agents/skills/'];
+const PROJECT_GUIDE = 'AGENTS.PROJECT.md';
 
 type Mode = ProjectManifest['mode'];
 
@@ -21,7 +16,7 @@ type Hashes = Record<string, string>;
 const hash = (content: string | Buffer) => createHash('sha256').update(content).digest('hex');
 
 function managed(path: string) {
-  return path === 'AGENTS.md' || (/^(Docs|\.agents\/skills)\//.test(path) &&
+  return path === 'AGENTS.md' || path === PROJECT_GUIDE || (/^(Docs|\.agents\/skills)\//.test(path) &&
     path.split('/').every(part => part && !/[. ]$|[\\:\x00-\x1f]|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(part)));
 }
 
@@ -29,23 +24,46 @@ async function info(path: string) {
   return lstat(path).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
 }
 
+function sharedDocs(root: string) {
+  return resolve(root, '..', 'ai-docs');
+}
+
+async function commonInstructions(root: string) {
+  const path = join(sharedDocs(root), 'AGENTS.md');
+  const stat = await info(path);
+  if (!stat?.isFile()) throw new Error('通用指南缺失或不是普通文件：AGENTS.md');
+  const content = await readFile(path);
+  if (!content.toString().trim()) throw new Error('通用指南为空：AGENTS.md');
+  return content;
+}
+
+async function collectManaged(source: string, relative: string, target: string, files: Map<string, Buffer>) {
+  const path = join(source, relative);
+  const stat = await lstat(path);
+  if (stat.isDirectory() && relative !== PROJECT_GUIDE) {
+    for (const name of (await readdir(path)).sort()) await collectManaged(source, relative + '/' + name, target + '/' + name, files);
+  } else if (stat.isFile() && managed(target)) {
+    files.set(target, await readFile(path));
+  } else throw new Error('无效的平台路径或链接：' + path);
+}
+
 // Finish reading and validating the entire source before considering any deletions.
 async function platformFiles(mode: Mode, root: string) {
   const source = platformDirectory(root, mode);
   const files = new Map<string, Buffer>();
-  async function collect(relative: string, target: string) {
-    const path = join(source, relative);
-    const stat = await lstat(path);
-    if (stat.isDirectory() && relative !== 'AGENTS.md') {
-      for (const name of (await readdir(path)).sort()) await collect(relative + '/' + name, target + '/' + name);
-    } else if (stat.isFile() && managed(target)) {
-      files.set(target, await readFile(path));
-    } else throw new Error('无效的平台路径或链接：' + path);
-  }
-  await collect('AGENTS.md', 'AGENTS.md');
-  if (mode !== 'mini') await collect('Docs', 'Docs');
-  if (mode === 'roblox') await collect('Skills', '.agents/skills');
-  const required = ['AGENTS.md'];
+  await collectManaged(source, PROJECT_GUIDE, PROJECT_GUIDE, files);
+  if (mode !== 'mini') await collectManaged(source, 'Docs', 'Docs', files);
+  return files;
+}
+
+function manifest(mode: Mode, files: Hashes) {
+  return JSON.stringify({ version: 1, mode, files }, null, 2) + '\n';
+}
+
+async function managedFiles(mode: Mode, root: string) {
+  const files = new Map<string, Buffer>([['AGENTS.md', await commonInstructions(root)], ...await platformFiles(mode, root)]);
+  if (mode === 'roblox') await collectManaged(sharedDocs(root), 'skills', '.agents/skills', files);
+  const required = [PROJECT_GUIDE];
   if (mode !== 'mini') required.push(mode === 'eggy' ? 'Docs/Eggy.md' : 'Docs/Roblox.md');
   if (mode === 'roblox') for (const skill of ['roblox-ui-authoring', 'roblox-luau-standards', 'roblox-localization']) {
     required.push('.agents/skills/' + skill + '/SKILL.md');
@@ -54,12 +72,8 @@ async function platformFiles(mode: Mode, root: string) {
   return files;
 }
 
-function manifest(mode: Mode, files: Hashes) {
-  return JSON.stringify({ version: 1, mode, files }, null, 2) + '\n';
-}
-
 export async function workspaceFiles(mode: Mode, root = developmentTypes): Promise<File[]> {
-  const files = await platformFiles(mode, root);
+  const files = await managedFiles(mode, root);
   const hashes = Object.fromEntries([...files].map(([path, content]) => [path, hash(content)]));
   return [...Array.from(files, ([path, content]) => ({ path, content })), { path: manifestPath, content: manifest(mode, hashes) }];
 }
@@ -109,12 +123,11 @@ export async function syncAgentWorkspace(workspace: string, mode: Mode = 'roblox
   if (entry && !entry.isDirectory()) throw new Error('UIEditorWorkspace 必须是普通目录。');
   await mkdir(workspace, { recursive: true });
   try {
-    if (!await localFile(workspace, 'AGENTS.LOCAL.md')) await replace(workspace, 'AGENTS.LOCAL.md', LOCAL_INSTRUCTIONS, null);
     const old = await localFile(workspace, '.gitignore'), ignore = old?.toString() ?? '';
     const lines = new Set(ignore.split(/\r?\n/).map(line => line.trim()));
     const missing = AGENT_IGNORE_RULES.filter(line => !lines.has(line));
     if (missing.length) await replace(workspace, '.gitignore', ignore + (ignore && !ignore.endsWith('\n') ? '\n' : '') + missing.join('\n') + '\n', old);
-  } catch (error) { warnings.push('项目补充文件未更新：' + String(error)); }
+  } catch (error) { warnings.push('工作区忽略规则未更新：' + String(error)); }
 
   let saved, previous: Hashes;
   try {
@@ -122,7 +135,7 @@ export async function syncAgentWorkspace(workspace: string, mode: Mode = 'roblox
     previous = saved ? parseManifest(saved, mode) : {};
   } catch (error) { return [...warnings, manifestPath + ' 损坏或不可读，已停止同步：' + String(error)]; }
   let source;
-  try { source = await platformFiles(mode, root); }
+  try { source = await managedFiles(mode, root); }
   catch (error) { return [...warnings, '平台资料读取失败，已停止同步：' + String(error)]; }
 
   // Windows resolves case-only renames to the same target. Never clean that
@@ -133,13 +146,12 @@ export async function syncAgentWorkspace(workspace: string, mode: Mode = 'roblox
   }
   const next = { ...previous };
   const conflict = (path: string, reason: string) => warnings.push(path + '：' + reason + '，跳过平台更新。' +
-    (path === 'AGENTS.md' ? '可将自定义要求移至 AGENTS.LOCAL.md，恢复平台入口后重新打开工程。' : ''));
+    (path === 'AGENTS.md' || path === PROJECT_GUIDE ? '项目差异请写入 styles/Game-DESIGN.md 或项目自有文档，恢复受编辑器管理的文件后重新打开工程。' : ''));
   let failed = warnings.length > 0;
   for (const [path, content] of source) {
     try {
       const local = await localFile(workspace, path);
-      // Git tracks the manifest but omits the generated entry on a fresh checkout.
-      if (!local && previous[path] && path !== 'AGENTS.md') { conflict(path, '本地已删除'); continue; }
+      // Managed files are installed by the editor and ignored by Git, so a fresh checkout restores every missing file.
       if (!local?.equals(content)) {
         if (local && hash(local) !== previous[path]) {
           const text = local.toString().replaceAll('\r\n', '\n');

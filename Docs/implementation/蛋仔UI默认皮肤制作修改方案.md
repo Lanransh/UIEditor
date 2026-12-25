@@ -40,7 +40,7 @@
 
 ## 1. 统一蛋仔工程提示词
 
-建议在 [蛋仔工程入口](../../ProjectTypes/Eggy/AGENTS.md) 加入以下短版规则，在 `Docs/Eggy.md`、`Docs/ui-authoring.md` 和 `Docs/editor-api.md` 展开操作步骤，删除与之冲突的旧建议。
+建议在 [蛋仔工程入口](../../ProjectTypes/Eggy/AGENTS.PROJECT.md) 加入以下短版规则，在 `Docs/Eggy.md`、`Docs/ui-authoring.md` 和 `Docs/editor-api.md` 展开操作步骤，删除与之冲突的旧建议。
 
 > 制作或新增蛋仔 UI 时，默认使用可编辑皮肤。先理解界面用途和用户指定的主题，读取风格规范，确定布局、配色和组件外观，再查询工程皮肤库。外观符合需求时直接复用，造型合适但细节需要调整时复制后派生，现有造型不适用时按风格规范全新设计。同一界面可以组合使用三种方式。无需为了复用模板而改变设计方向。
 >
