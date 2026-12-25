@@ -15,6 +15,9 @@ export interface ImageAsset {
 export interface ImageAssetUpdate { id: string; name: string; tags: string; robloxId: string; eggyUri?: string; sha256?: string; project?: string }
 export interface BakePreviewConfig { mini?: 'layer' | 'merged'; nodeId: string; width: number; height: number }
 export interface ImageAssetAPI {
+  skins(drafts?: UIDocument['skinDrafts']): Promise<Result<import('./skinBinding').SkinLibrary>>;
+  skinImages(document: UIDocument): Promise<Result<import('./skinBinding').SkinRender[]>>;
+  renderSkin(root: UINode, width: number, height: number): Promise<Result<string>>;
   list(): Promise<Result<ImageAsset[]>>;
   import(library: ImageLibrary): Promise<Result<ImageAsset | null>>;
   importFile(library: ImageLibrary, file: File): Promise<Result<ImageAsset>>;

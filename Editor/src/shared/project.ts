@@ -1,4 +1,4 @@
-import type { UIDocument } from './uiDocument';
+import type { Skin, UIDocument } from './uiDocument';
 
 export const WORKSPACE_DIRECTORY = 'UIEditorWorkspace';
 
@@ -27,6 +27,7 @@ export interface RecentProjectView extends RecentProject {
 }
 
 export interface TemplateStyle {
+  skins?: Skin[];
   id: string;
   name: string;
   description: string;
@@ -36,6 +37,7 @@ export interface TemplateStyle {
 }
 
 export interface TemplateStylePreview {
+  skins?: Skin[];
   directory: string;
   templates: { path: string; document: UIDocument }[];
 }

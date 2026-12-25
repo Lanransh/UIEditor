@@ -25,7 +25,7 @@ Roblox 安装 Docs/Roblox.md 和完整 Skills 目录，工程内技能位于 .ag
 风格文件夹名作为 ID 和显示名称，说明取 Game-DESIGN.md 首个非空、非标题行。
 模板命名与用途由实际文件及规范表达，程序不硬编码窗口和按钮名称。
 
-蛋仔派对 SE 的 **多彩棋格风格** 独立提供三档窗口、标题、关闭、操作按钮和进度条。模板使用 EUI 控件，内置透明 Stud 小图由 App 平铺，原生制作需选择经过核实的蛋仔资源。
+蛋仔派对 SE 的 **多彩棋格风格** 提供三档窗口、标题、关闭、操作按钮和进度条。七个模板共用工程皮肤库，原生控件保留文案、布局、事件与进度。Hub 直接渲染随包图层与内置 Stud，无需打开工程、联网或执行脚本。
 蛋仔工程的界面文案直接使用简体中文，不引入翻译或语言表。这项约定由平台入口提供，适用于所有画风和空白工程。节点与适配见 [蛋仔 UI](eggy-ui.md)。
 
 Roblox 画风 **多彩棋格风格** 从实际 UIEditor 模板取得，保留 7 份独立模板：
@@ -53,6 +53,7 @@ TemplatePage 展示页；没有修改来源工程原件。
 风格包必需非空 Game-DESIGN.md 和至少一份
 有效 `template-references/**/*.json`（兼容 .rbxui.json）。按平台校验 roblox-ui 或 eggy-ui，混用时拒绝整包。风格根 AGENTS.md 不复制到工程。
 风格可选根 Markdown、assets/、references/、examples/ 和 .agents/skills/，保留子目录。
+蛋仔风格还可提供 skins/，按皮肤 ID 平铺存放设计源。
 平台源包使用 AGENTS.md、Docs/ 与 Skills/。
 技能 SKILL.md 声明有效 name；专项技能从 Game-DESIGN.md 链接，公共技能由 MCP 自动发现。
 
@@ -67,6 +68,7 @@ UIEditorWorkspace/
 ├─ project.json
 ├─ .uieditor/sync-manifest.json # 平台标识与受管文件的上次成功哈希
 ├─ interfaces/XXUI/             # XXUI.json、XXUI.view.luau、XXUI.example.luau
+├─ skins/<id>.json              # 蛋仔工程的可编辑皮肤源
 ├─ AGENTS.md                    # 按工程类型生成的平台入口
 ├─ Docs/                        # Roblox.md 或 Eggy.md 及其配套项目规范
 ├─ .agents/skills/              # 仅 Roblox，含各技能的参考资料
@@ -82,7 +84,7 @@ UIEditorWorkspace/
 安装时分别映射到 styles/templates/、styles/Game-DESIGN.md、styles/skills/；
 Markdown 相对链接随路径调整，模板转换为三文件格式，二进制资源保持原字节。项目模板读写统一使用 styles/templates/。
 
-蛋仔模板用 official://image/ 资源地址，App 对未支持的贴图显示占位。
+蛋仔风格包的 `skins/<id>.json` 在新建时独立复制到工作区根目录的 `skins/`。读取时核对文件名、图层、图片和模板绑定。随包皮肤的外部贴图仅支持内置 Stud。模板禁止官方图与旧 Stud。重开工程不覆盖本地皮肤或模板。AI 先参照同类界面和风格确定设计，再选择复用、派生或新建。检查与交付见[蛋仔 UI](eggy-ui.md)。
 Roblox 图片预览来自图片库，模板 JSON 只保存 Roblox `Image` 资源 ID；不允许通过
 `imageAssetId` 关联来源工程或全局图片目录，以免后续被来源图片变化覆盖。
 随应用分发的模板图片应提供内置预览，按 Roblox ID 查找，不把 `previewImage` 写入节点。
@@ -94,7 +96,7 @@ Roblox 图片预览来自图片库，模板 JSON 只保存 Roblox `Image` 资源
 ### Hub 画风查看
 
 Hub 的“画风库”打开独立只读查看窗口：左侧列出真实封面、名称、数量和说明，
-中间按模板相对路径列出全部模板，右侧复用 `DocumentPreview` 展示所选模板。
+中间按模板相对路径列出全部模板，右侧通过 `StyleArt` 展示所选模板。
 蛋仔预览显示完整设计画布，Roblox 预览按可见顶层组件的合并范围聚焦，保留周围留白；支持适应窗口及 25%–400%
 缩放，小型关闭按钮不再缩在整张空画布中。无可见组件时回退完整画布。
 只读预览不选择或拖动节点、不执行脚本、不保存模板，不创建工程和历史记录。
@@ -108,7 +110,7 @@ Hub 的“画风库”打开独立只读查看窗口：左侧列出真实封面�
 ### 新建工程
 
 新建始终先显示选择步骤；可选空白工程、整套风格，
-风格选项左侧显示真实模板的静态缩略图，沿用 UI 资产的预览渲染，
+风格选项左侧显示真实模板的静态缩略图，沿用画风库的预览渲染，
 右侧保留名称和说明。封面取设计规范中首先链接的模板；
 没有模板链接时按模板相对路径排序取首个，不固定任何风格的模板名。
 预览不执行脚本、不修改模板；不可用风格显示占位并保持禁选。

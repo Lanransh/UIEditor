@@ -8,6 +8,9 @@ import { listTemplateStyles, previewTemplateStyle, projectStylePath, relocateSty
 import { robloxStrategy } from '../src/editor/roblox';
 import { writeDocument, readDocument, documentFiles } from '../electron/documents';
 import { imagePreviewResolver } from '../src/shared/imageAssets';
+import { skinLibrary } from '../electron/skins';
+import { eggyAuthoringIssues } from '../src/editor/eggyAuthoring';
+import { allNodes } from '../src/shared/uiDocument';
 
 test('蛋仔内置模板使用中文名称和文案，棋格风格独立提供七个组件', async () => {
   const root = resolve('../ProjectTypes/Eggy/TemplateStyles');
@@ -47,10 +50,58 @@ test('蛋仔风格独立安装，重开保留可编辑节点和脚本', async t 
   t.after(() => rm(parent, { recursive: true, force: true }));
   const { project } = await createProject(parent, undefined, style, 'eggy');
   assert.equal((await openProject(project.path)).manifest.mode, 'eggy');
+  const library = await skinLibrary(project.path, [], true);
+  assert.equal(library.entries.length, 12);
+  assert.deepEqual(library.entries.map(s => s.skin), pack.skins);
+  assert.equal(library.uses.filter(r => r.binding.skinId === 'checker-green').length, 3);
+  assert.equal(library.uses.filter(r => r.binding.skinId === 'checker-panel').length, 3);
   for (const { path, document } of pack.templates) {
     const installed = join(project.path, projectStylePath(join('template-references', path)));
     assert.deepEqual(await readDocument(installed), document);
+    for (const node of allNodes(document.root)) {
+      assert.doesNotMatch(JSON.stringify(node.properties), /official:\/\/|builtin:eggy:stud/);
+      if (node.className === 'EUIButton') assert.deepEqual(node.skinBinding?.images.map(i => i.field), ['NormalImage']);
+      if (node.className === 'EUIImage') assert.ok(node.skinBinding);
+    }
   }
+});
+
+test('蛋仔制作检查区分独立装饰、缺失绑定和自有图片回执', async () => {
+  const pack = await readTemplateStyle(resolve('../ProjectTypes/Eggy/TemplateStyles/多彩棋格风格'), 'eggy');
+  const doc = pack.preview;
+  const body = doc.root.children[0].children[0];
+  delete body.skinBinding;
+  body.name = '高光';
+  const issues = eggyAuthoringIssues(doc, [], 'project', []);
+  assert.ok(issues.some(i => i.severity === 'warning' && i.path.endsWith('高光')));
+  assert.ok(issues.some(i => i.severity === 'error' && i.field === 'NormalImage' && i.path.endsWith('Close')));
+  body.properties.Image = 'official://image/11017';
+  assert.ok(eggyAuthoringIssues(doc, [], 'project', []).some(i => i.severity === 'error' && i.path.endsWith('高光')));
+  body.properties.Image = 'custom://123';
+  body.eggyImages = { Image: { id: 'icon', project: 'project', uri: 'custom://123', sha256: 'a'.repeat(64) } };
+  const status = (project: string) => eggyAuthoringIssues(doc, [], project, []).filter(i => i.path.endsWith('高光')).map(i => i.severity);
+  assert.deepEqual(status('project'), ['warning']);
+  assert.deepEqual(status('another'), ['error']);
+});
+
+test('蛋仔风格拒绝缺失绑定、错误文件名和离线不可用的皮肤图层', async t => {
+  await mkdir('test-results', { recursive: true });
+  const dir = await mkdtemp(resolve('test-results/invalid-skin-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const style = resolve('../ProjectTypes/Eggy/TemplateStyles/多彩棋格风格');
+  await fs.cp(style, dir, { recursive: true });
+  const file = join(dir, 'skins', 'checker-title.json');
+  const skin = JSON.parse(await readFile(file, 'utf8'));
+  const read = () => readTemplateStyle(dir, 'eggy');
+  await writeFile(file, JSON.stringify({ ...skin, id: 'different' }));
+  await assert.rejects(read(), /文件名/);
+  const image = skin.images[0];
+  image.id = 'changed';
+  await writeFile(file, JSON.stringify(skin));
+  await assert.rejects(read(), /TitleSurface.*Image.*checker-title\/normal/);
+  image.root.children.find((layer: { className: string }) => layer.className === 'ImageLabel').imageAssetId = 'foreign';
+  await writeFile(file, JSON.stringify(skin));
+  await assert.rejects(read(), /无法离线解析图片 foreign/);
 });
 
 async function assertInstalledFile(workspace: string, style: string, file: { path: string; content: Buffer }) {

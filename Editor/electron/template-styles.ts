@@ -3,7 +3,11 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { platformDirectory, projectTypesRoot } from './project-types';
 import { readDocument, documentStem, documentBundlePath } from './documents';
 import type { StyleMode, TemplateStyle, TemplateStylePreview } from '../src/shared/project';
-import type { UIDocument } from '../src/shared/uiDocument';
+import { skinSize, validateSkin } from '../src/editor/skinBake';
+import { eggyLayout } from '../src/editor/eggy';
+import { checkReferences } from '../src/shared/skinBinding';
+import { eggyFields, studId } from '../src/shared/imageAssets';
+import { allNodes, type Skin, type UIDocument } from '../src/shared/uiDocument';
 
 export interface StyleFile { path: string; content: Buffer }
 const ignored = new Set(['node_modules', '.git', '.cache', 'Runtime', 'test-results', 'dist', 'dist-electron']);
@@ -30,6 +34,7 @@ function packageDocumentPath(path: string): string {
 
 export function projectStylePath(path: string): string {
   const parts = path.split(sep);
+  if (parts[0] === 'skins') return path;
   if (parts[0] === 'template-references') {
     const target = join('styles', 'templates', ...parts.slice(1));
     if (path.toLowerCase().endsWith('.json')) return documentBundlePath(documentStem(target) + '.json');
@@ -90,7 +95,7 @@ export function validateSkillNames(files: StyleFile[]) {
   }
 }
 
-async function readStylePackage(directory: string): Promise<StyleFile[]> {
+async function readStylePackage(directory: string, mode: StyleMode): Promise<StyleFile[]> {
   const required = ['Game-DESIGN.md'], label = '模板风格';
   try { await regular(dirname(directory), true); await regular(directory, true); }
   catch (error) { throw new Error(`无法读取${label} ${basename(directory)}：${(error as Error).message}`); }
@@ -116,7 +121,7 @@ async function readStylePackage(directory: string): Promise<StyleFile[]> {
     await collect(join(root, name)).catch(error => { throw new Error(`无法读取${label}必要文档 ${name}：${(error as Error).message}`); });
     if (!files.at(-1)!.content.toString('utf8').trim()) throw new Error(`${label}必要文档为空：${name}`);
   }
-  for (const name of ['Docs', 'assets', 'references', 'examples', 'template-references', join('.agents', 'skills')]) {
+  for (const name of ['Docs', 'assets', 'references', 'examples', 'template-references', join('.agents', 'skills'), ...(mode === 'eggy' ? ['skins'] : [])]) {
     const path = join(root, name);
     if (name.startsWith('.agents')) {
       const agent = await lstat(join(root, '.agents')).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
@@ -136,8 +141,20 @@ async function readStylePackage(directory: string): Promise<StyleFile[]> {
 
 // Snapshot the allowlisted package before creating any project files. Documents
 // and resources are copied byte-for-byte; user-authored prompts are never rewritten.
-export async function readTemplateStyle(directory: string, mode: StyleMode = 'roblox'): Promise<{ files: StyleFile[]; description: string; templateCount: number; preview: UIDocument; templates: TemplateStylePreview['templates'] }> {
-  const files = await readStylePackage(directory);
+export async function readTemplateStyle(directory: string, mode: StyleMode = 'roblox') {
+  const files = await readStylePackage(directory, mode);
+  const skins: Skin[] = [];
+  for (const file of files.filter(f => f.path.startsWith(`skins${sep}`))) {
+    try {
+      const skin = validateSkin(JSON.parse(file.content.toString('utf8')));
+      if (file.path !== join('skins', skin.id + '.json') || skins.some(s => s.id.toLowerCase() === skin.id.toLowerCase()))
+        throw Error('皮肤 ID 重复或文件名不匹配。');
+      if (!skin.images.length) throw Error('风格皮肤缺少图片。');
+      for (const image of skin.images) for (const layer of allNodes(image.root))
+        if (layer.imageAssetId && layer.imageAssetId !== studId) throw Error(`${image.name} / ${layer.name} 无法离线解析图片 ${layer.imageAssetId}`);
+      skins.push(skin);
+    } catch (error) { throw Error(`风格皮肤损坏 ${file.path}：${error}`); }
+  }
   const templates = files.filter(file => file.path.startsWith(`template-references${sep}`) && file.path.toLowerCase().endsWith('.json'));
   if (!templates.length) throw new Error('风格没有可读取的 .json 模板。');
   const documents = new Map<string, UIDocument>();
@@ -146,12 +163,28 @@ export async function readTemplateStyle(directory: string, mode: StyleMode = 'ro
       if (file.content.length > 32 * 1024 * 1024) throw new Error('界面文件超过 32 MiB。');
       const document = await readDocument(join(directory, file.path));
       if ((document.format === 'eggy-ui') !== (mode === 'eggy')) throw new Error('模板与工程类型不匹配。');
-      const visit = (node: typeof document.root) => {
+      const visit = (node: typeof document.root, width: number, height: number) => {
         // Templates keep platform image IDs, independent of the source catalog.
         if (node.imageAssetId) throw new Error(`图片节点 ${node.name} 仍关联来源图片库 imageAssetId；请仅保存独立的 Image 资源 ID。`);
-        node.children.forEach(visit);
+        if (mode === 'eggy') {
+          if (node.skinBinding) {
+            try { skinSize(Math.round(width), Math.round(height)); }
+            catch (error) { throw Error(`${node.name}：${error}`); }
+          }
+          for (const field of eggyFields) {
+            const uri = String(node.properties[field] ?? ''), ref = node.eggyImages?.[field];
+            if (uri === studId || ref?.id === studId || uri.startsWith('official://') || ref?.uri.startsWith('official://'))
+              throw Error(`${node.name}.${field} 请替换为皮肤或自有图片。`);
+          }
+        }
+        const rects = mode === 'eggy' ? eggyLayout(node, width, height) : undefined;
+        for (const child of node.children) {
+          const rect = rects?.get(child.id);
+          visit(child, rect?.width ?? width, rect?.height ?? height);
+        }
       };
-      visit(document.root);
+      visit(document.root, document.canvas.width, document.canvas.height);
+      if (mode === 'eggy') checkReferences(document.root, skins);
       documents.set(file.path, document);
     } catch (error) { throw new Error(`风格模板损坏 ${file.path}：${(error as Error).message}`); }
   }
@@ -167,14 +200,14 @@ export async function readTemplateStyle(directory: string, mode: StyleMode = 'ro
     return relative(resolve('style-project'), resolve('style-project', 'AgentWorkspace', decodeURIComponent(link)));
   }).find(path => documents.has(path));
   const previewPath = linkedTemplate ?? templates.map(file => file.path).sort((a, b) => a.localeCompare(b, 'zh-CN'))[0];
-  return { files, description, templateCount: templates.length, preview: documents.get(previewPath)!,
+  return { files, skins: mode === 'eggy' ? skins : undefined, description, templateCount: templates.length, preview: documents.get(previewPath)!,
     templates: [...documents].sort(([a], [b]) => a.localeCompare(b, 'zh-CN')).map(([path, document]) => ({ path: relative('template-references', path), document })) };
 }
 
 export async function previewTemplateStyle(root: string, id: unknown, mode: StyleMode = 'roblox'): Promise<TemplateStylePreview> {
   const directory = styleDirectory(root, id);
-  const { templates } = await readTemplateStyle(directory, mode);
-  return { directory, templates };
+  const { templates, skins } = await readTemplateStyle(directory, mode);
+  return { directory, templates, ...(skins && { skins }) };
 }
 
 export async function listTemplateStyles(root: string, mode: StyleMode = 'roblox'): Promise<TemplateStyle[]> {
@@ -190,6 +223,7 @@ export async function listTemplateStyles(root: string, mode: StyleMode = 'roblox
       style.description = result.description;
       style.templateCount = result.templateCount;
       style.preview = result.preview;
+      if (result.skins) style.skins = result.skins;
     } catch (error) { style.problem = (error as Error).message; }
     styles.push(style);
   }

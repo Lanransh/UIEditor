@@ -185,6 +185,8 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
     const result = await window.documents.saveTemplate(document, folder);
     if (!result.ok) { setError(result.error); return; }
     if (result.value) {
+      // A template copy commits shared skins without saving the original UI.
+      if (document.skinDrafts) history.reset(result.value.document);
       if (result.value.path === fileState.current.path) {
         fileState.current = { path: result.value.path, saved: JSON.stringify(result.value.document) };
         setSaved(fileState.current.saved);

@@ -20,6 +20,14 @@ try {
   await button('画风库').click();
   await page.getByLabel('画风库工程类型').selectOption('eggy');
   await page.getByRole('button', { name: /多彩棋格风格/ }).click();
+  for (const [name, count] of Object.entries({ 小型窗口: 3, 中型窗口: 3, 大型窗口: 3, 关闭按钮: 1, 标题栏: 1, 操作按钮: 6, 进度条: 1 })) {
+    await page.getByRole('button', { name: new RegExp('^' + name) }).click();
+    const art = page.getByTestId('style-preview-artboard');
+    await art.locator('[data-style-skin]').first().waitFor();
+    assert.equal(await art.locator('[data-style-skin]').count(), count);
+    assert.equal(await art.locator('.preview-image-missing').count(), 0);
+    await art.screenshot({ path: join(root, name + '.png') });
+  }
   await page.getByRole('button', { name: /小型窗口/ }).click();
   const title = page.getByTestId('style-preview-artboard').getByText('小型窗口');
   await title.waitFor();

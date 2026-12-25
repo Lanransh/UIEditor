@@ -1,21 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import type { StyleMode, TemplateStyle, TemplateStylePreview } from '../shared/project';
-import type { UIDocument } from '../shared/uiDocument';
-import { DocumentPreview } from './Canvas';
-import { projectStrategy } from './roblox';
+import type { Skin, UIDocument } from '../shared/uiDocument';
+import { StyleArt } from './StyleArt';
 import { useProjectTypes } from './useProjectTypes';
 import { stylePreviewBounds } from './stylePreview';
 
-export function StyleThumbnail({ document }: { document?: UIDocument }) {
+export function StyleThumbnail({ document, skins }: { document?: UIDocument; skins?: Skin[] }) {
   if (!document) return <span className="ui-thumbnail-message">预览不可用</span>;
   const { width, height } = document.canvas;
   return <span className="ui-thumbnail-artboard" aria-hidden="true" style={{ width, height, transform: `scale(${Math.min(122 / width, 69 / height)}) translate(-50%, -50%)`, overflow: 'hidden' }}>
-    <DocumentPreview document={document} strategy={projectStrategy(document.format === 'eggy-ui' ? 'eggy' : 'roblox')} />
+    <StyleArt document={document} skins={skins} />
   </span>;
 }
 
-function StylePreview({ document, path }: { document: UIDocument; path: string }) {
+function StylePreview({ document, path, skins }: { document: UIDocument; path: string; skins?: Skin[] }) {
   const viewport = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   const bounds = useMemo(() => stylePreviewBounds(document), [document]);
@@ -39,7 +38,7 @@ function StylePreview({ document, path }: { document: UIDocument; path: string }
     <div className="style-preview-viewport" ref={viewport}>
       <div className="style-preview-frame" style={{ width: bounds.width * zoom, height: bounds.height * zoom }}>
         <div className="style-preview-artboard" data-testid="style-preview-artboard" data-document-id={document.id} style={{ ...document.canvas, left: -bounds.x * zoom, top: -bounds.y * zoom, transform: `scale(${zoom})` }}>
-          <DocumentPreview document={document} strategy={projectStrategy(document.format === 'eggy-ui' ? 'eggy' : 'roblox')} />
+          <StyleArt document={document} skins={skins} />
         </div>
       </div>
     </div>
@@ -104,7 +103,7 @@ export function StyleLibraryDialog({ onClose }: { onClose: () => void }) {
         {styles?.length === 0 && <p>暂无画风。请在对应平台的 TemplateStyles 中添加完整画风文件夹后刷新。</p>}
         {styles?.map(style => <button key={style.id} disabled={loading} aria-pressed={style.id === styleId} onClick={() => setStyleId(style.id)}>
           <span className="template-style-thumbnail ui-asset-preview ui-document-thumbnail" aria-hidden="true">
-            <StyleThumbnail document={style.preview} />
+            <StyleThumbnail document={style.preview} skins={style.skins} />
           </span>
           <strong>{style.name}</strong><small>{style.templateCount} 个模板</small><small>{style.problem ?? style.description}</small>
         </button>)}
@@ -118,7 +117,7 @@ export function StyleLibraryDialog({ onClose }: { onClose: () => void }) {
           <strong title={item.path}>{item.path.replace(/(?:\.rbxui)?\.json$/i, '')}</strong><small>{item.document.name} · {item.path}</small>
         </button>)}
       </nav>
-      {template ? <StylePreview key={`${refresh}:${styleId}:${templatePath}`} document={template.document} path={template.path} /> : <div className="style-library-placeholder">选择画风与模板以查看预览</div>}
+      {template ? <StylePreview key={`${refresh}:${styleId}:${templatePath}`} document={template.document} skins={preview?.skins} path={template.path} /> : <div className="style-library-placeholder">选择画风与模板以查看预览</div>}
     </div>
     <footer className="style-library-footer">
       <span>来源：应用画风库{preview && <span className="style-library-path">{preview.directory}</span>}</span>

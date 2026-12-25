@@ -4,7 +4,7 @@ import { beginListDrag, eggyHits, moveListDrag } from './eggyInput';
 import { localDelta, layoutOwner, parentDelta } from './eggy';
 import { runtimeGeometry, localMousePoint, movedPointer } from './runtimeMouse';
 import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
-import { findParent, updateNode, type UIDocument, type UDim, type UDim2, type UINode, type Vector2 } from '../shared/uiDocument';
+import { findNode, findParent, updateNode, type UIDocument, type UDim, type UDim2, type UINode, type Vector2 } from '../shared/uiDocument';
 import type { DocumentEditor } from './useDocumentEditor';
 import type { PreviewRect, ProjectStrategy } from './strategy';
 import { auxiliary, isObject, layoutComponent } from './roblox';
@@ -46,7 +46,14 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
     window.addEventListener('uie:screenshot-start', start); window.addEventListener('uie:screenshot-end', end);
     return () => { window.removeEventListener('uie:screenshot-start', start); window.removeEventListener('uie:screenshot-end', end); };
   }, []);
+  const [pressed, setPressed] = useState<string>();
   const shown = editor.runtime.frame?.document ?? draft ?? editor.preview;
+  useEffect(() => {
+    const clear = () => setPressed(undefined);
+    clear();
+    window.addEventListener('blur', clear);
+    return () => window.removeEventListener('blur', clear);
+  }, [editor.runtime.active]);
   const { width: cw, height: ch } = shown.canvas;
   useEffect(() => {
     const down = (event: KeyboardEvent) => { if (!runtimeRef.current.active && event.code === 'Space' && event.target instanceof HTMLElement && !event.target.closest('input,textarea,select,button')) { event.preventDefault(); setSpace(true); } };
@@ -116,6 +123,12 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
     }
     if (eggy) {
       active.list = beginListDrag(event.target as HTMLElement, editor.runtime.artboard.current!);
+      for (const hit of hitStack(event)) {
+        const node = findNode(shown.root, hit);
+        if (!node?.properties.TouchEnabled || node.properties.Disabled) continue;
+        if (node.className === 'EUIButton') { active.buttonId = hit; setPressed(hit); break; }
+        if (node.properties.SwallowTouchEnabled) break;
+      }
     }
     mouseGesture.current = active;
     viewport.current!.setPointerCapture(event.pointerId);
@@ -136,14 +149,20 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
         void editor.runtime.mouse({ action: 'scroll', id, to: { [axis]: position + ((localMousePoint(matrix, point(event))[axis] - start) * ratio) } });
       }
     }
-    if (eggy) { if (active) void editor.runtime.eggyTouch('move', point(event)); return; }
+    if (eggy) {
+      if (active) {
+        if (active.buttonId && !hitStack(event).includes(active.buttonId)) setPressed(undefined);
+        void editor.runtime.eggyTouch('move', point(event));
+      }
+      return;
+    }
     void editor.runtime.pointer('move', nodeId(event.target), point(event), event.button, event.timeStamp);
   }
   function runtimeUp(event: PointerEvent, cancel = false) {
     const active = mouseGesture.current;
     if (!active || active.pointerId !== event.pointerId) return;
     mouseGesture.current = null;
-    if (eggy) void editor.runtime.eggyTouch(cancel ? 'cancel' : 'up', point(event), hitStack(event));
+    if (eggy) { setPressed(undefined); void editor.runtime.eggyTouch(cancel ? 'cancel' : 'up', point(event), hitStack(event)); }
     else void editor.runtime.pointer(cancel ? 'cancel' : 'up', nodeId(event.target), point(event), event.button, event.timeStamp);
     if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId);
     const releasedButton = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-class-name="TextButton"], [data-class-name="ImageButton"]')?.dataset.nodeId;
@@ -259,7 +278,7 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
       setPan({ x: x - (x - pan.x) * zoomLevel / next, y: y - (y - pan.y) * zoomLevel / next }); setZoomLevel(next);
     }}>
       <div ref={editor.runtime.artboard} className="ui-artboard" data-testid="ui-artboard" style={{ width: cw, height: ch, overflow: eggy ? 'hidden' : undefined, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
-        <DocumentPreview document={shown} strategy={editor.strategy} imageAssets={editor.imageAssets} selected={!capturing && !editor.runtime.active ? editor.selected : undefined} runtime={editor.runtime}
+        <DocumentPreview pressed={pressed} document={shown} strategy={editor.strategy} imageAssets={editor.imageAssets} selected={!capturing && !editor.runtime.active ? editor.selected : undefined} runtime={editor.runtime}
           onNodePointerDown={(event, node) => { if (editor.runtime.active) return; start(event, space || event.button === 1 ? 'pan' : 'move', space || event.button === 1 ? undefined : node); }}
           onResize={(event, node) => start(event, space || event.button === 1 ? 'pan' : 'resize', space || event.button === 1 ? undefined : node)} />
       </div>
@@ -268,7 +287,8 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
   </section>;
 }
 
-export function DocumentPreview({ document: shown, strategy, imageAssets, selected: selection, runtime, respectRootEnabled = runtime?.active, onNodePointerDown, onResize }: {
+export function DocumentPreview({ document: shown, strategy, imageAssets, selected: selection, runtime, pressed, respectRootEnabled = runtime?.active, onNodePointerDown, onResize }: {
+  pressed?: string;
   document: UIDocument;
   strategy: ProjectStrategy;
   imageAssets?: ImageAsset[];
@@ -285,7 +305,7 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, select
     void Promise.all(["400 20px 'Roblox Montserrat'", "700 20px 'Roblox Montserrat'", "400 20px 'Roblox Source Sans Pro'", "400 20px 'Roblox Arimo'", "20px 'Roblox Symbols'"].map(font => window.document.fonts.load(font))).then(() => { if (active) fontsLoaded(value => value + 1); });
     return () => { active = false; };
   }, []);
-  if (shown.format === 'eggy-ui') return <EggyPreview canvas={shown.canvas} root={shown.root} selected={selection} running={runtime?.active} onDown={onNodePointerDown} onResize={onResize} />;
+  if (shown.format === 'eggy-ui') return <EggyPreview pressed={pressed} design={runtime?.active ? undefined : shown} assets={imageAssets} canvas={shown.canvas} root={shown.root} selected={selection} running={runtime?.active} onDown={onNodePointerDown} onResize={onResize} />;
   if (strategy.mode === 'eggy') return null;
   const previewFor = imagePreviewResolver(imageAssets);
   function renderNode(node: UINode, rect: PreviewRect) {

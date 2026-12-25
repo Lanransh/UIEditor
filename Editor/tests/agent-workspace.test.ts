@@ -96,7 +96,11 @@ test('蛋仔空白和棋格工程只安装 SE 提示与项目文档，重开不�
     for (const file of ['Eggy.md', 'coding-standards.md', 'ui-authoring.md', 'chinese-copy.md']) assert.ok(instructions.includes('Docs/' + file));
     assert.equal((await listDocumentAssets(project.path, 'templates')).length, style ? 7 : 0);
     await writeFile(entry, '# 自定义蛋仔指令');
+    const local = [join(project.path, 'styles', 'Game-DESIGN.md'), join(project.path, 'skins', 'checker-title.json'),
+      join(project.path, 'styles', 'templates', '标题栏', '标题栏.json')];
+    if (style) for (const file of local) await writeFile(file, '项目自定义内容');
     await syncAgentWorkspace(project.path, 'eggy');
+    if (style) for (const file of local) assert.equal(await readFile(file, 'utf8'), '项目自定义内容');
     assert.equal(await readFile(entry, 'utf8'), '# 自定义蛋仔指令');
   }
 });

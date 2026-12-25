@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { _electron as electron } from 'playwright';
+import { robloxStrategy as strategy } from '../src/editor/roblox';
+import { dim2 } from '../src/shared/uiDocument';
+import { studId } from '../src/shared/imageAssets';
+
+await mkdir('test-results', { recursive: true });
+const path = await mkdtemp(resolve('test-results/skin-'));
+const env: Record<string, string> = { ...process.env, UI_EDITOR_BACKGROUND: '1', UI_EDITOR_USER_DATA: join(path, 'runtime') };
+delete env.ELECTRON_RUN_AS_NODE;
+delete env.UI_EDITOR_OPEN_WORKSPACE;
+const app = await electron.launch({ args: ['.'], env });
+try {
+  const page = await app.firstWindow();
+  page.setDefaultTimeout(15000);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await app.evaluate(({ dialog }, dir) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] }); }, path);
+  await button('创建工程').click();
+  await page.getByLabel('工程类型').selectOption({ label: '蛋仔派对' });
+  await page.getByRole('radio', { name: /多彩棋格风格/ }).waitFor();
+  await button('下一步').click();
+  await button('文件').waitFor();
+  const root = strategy.createNode('ImageLabel');
+  root.imageAssetId = studId;
+  Object.assign(root.properties, { Size: { x: { scale: 1, offset: 0 }, y: { scale: 1, offset: 0 } },
+    BackgroundColor3: '#52d638', ScaleType: 'Tile', TileSize: dim2(40, 40) });
+  root.children.push(strategy.createNode('UICorner'));
+  const original = structuredClone(root);
+  const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+  const before = await windows();
+  for (const width of [80, 180, 1320]) {
+    const result = await page.evaluate(({ root, width }) => window.imageAssets.renderSkin(root, width, 40), { root, width });
+    if (!result.ok) throw Error(result.error);
+    await writeFile(join(path, width + '.png'), Buffer.from(result.value.split(',')[1], 'base64'));
+    const pixels = await app.evaluate(({ nativeImage }, url) => {
+      const img = nativeImage.createFromDataURL(url);
+      return { ...img.getSize(), data: img.toBitmap().toString('base64') };
+    }, result.value);
+    assert.equal(pixels.width, width);
+    assert.equal(pixels.height, 40);
+    const data = Buffer.from(pixels.data, 'base64');
+    assert.equal(data[3], 0);
+    assert.equal(data[width * 4 - 1], 0);
+    const columns = (x: number) => Array.from({ length: 12 }, (_, i) => data.readUInt32LE(((14 + i) * width + x) * 4));
+    assert.ok(new Set(Array.from({ length: 40 }, (_, x) => columns(x).join())).size > 1);
+    // The rounded clip antialiases the two outside edges.
+    for (let x = 41; x < width - 1; x++) assert.deepEqual(columns(x), columns(x - 40));
+  }
+  assert.deepEqual(root, original);
+  assert.equal(await windows(), before);
+  console.log('PASS skin tiles, alpha, window cleanup', path);
+  const discovery = JSON.parse(await readFile(join(env.UI_EDITOR_USER_DATA, 'ui-editor-automation.json'), 'utf8'));
+  async function call(name: string, args = {}) {
+    const reply = await fetch('http://127.0.0.1:' + discovery.port + '/call', { method: 'POST',
+      headers: { authorization: 'Bearer ' + discovery.token, 'content-type': 'application/json' },
+      body: JSON.stringify({ name, arguments: args }) });
+    const result = await reply.json();
+    assert.ok(result.ok, result.error);
+    return result.value;
+  }
+  async function mutate(name: string, args: object) {
+    const { sessionId, revision } = await call('uie.editor.get_state');
+    return call(name, { sessionId, revision, ...args });
+  }
+  await mutate('uie.document.new', { name: 'SkinTest' });
+  const caps = await call('uie.editor.get_capabilities');
+  assert.ok(caps.skins.nodes.Frame && !caps.nodes.Frame);
+  const source = `
+local button = ui.nodes.create("EUIButton", {name="ClaimButton", properties={Size=Vector2.new(300,80), ButtonText="领取", TouchEnabled=true}})
+local skin = ui.skins.create({name="绿色领取按钮",width=300,height=80})
+local images = {}
+for n, name in ipairs({"正常图片","按下图片","禁用图片","已领取图片"}) do
+    local box = skin.nodes.create("Frame",{properties={Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.fromHex(({"#52D638","#389B25","#999999","#558899"})[n])}})
+    skin.nodes.create("UICorner",{parentId=box.id,name="底板圆角",properties={CornerRadius=UDim.new(0,12)}})
+    images[n] = {imageId=skin.setSource(name,box.id),key=name,field=({"NormalImage","PressImage","DisableImage"})[n]}
+end
+ui.skins.bind(button.id,skin.id,images)
+ui.scripts.set("source", [[local CSkinTestView = {}
+function CSkinTestView:Ctor(root)
+    local b = assert(root:FindFirstChild("ClaimButton"))
+    local normal = assert(b:GetAttribute("正常图片"), "正常图片")
+    local press = assert(b:GetAttribute("按下图片"), "按下图片")
+    local disabled = assert(b:GetAttribute("禁用图片"), "禁用图片")
+    local claimed = assert(b:GetAttribute("已领取图片"), "已领取图片")
+    b.NormalImage, b.PressImage = normal, press
+    self.Render = function(_, state)
+        b.DisableImage = state == "Claimed" and claimed or disabled
+        b.Disabled = state ~= "Claimable"
+    end
+end
+return CSkinTestView]])
+ui.scripts.set("integration", [[local root, view = ...
+view:Ctor(root)
+view:Render("Claimed")
+view:Render("Locked")
+view:Render("Claimable")]])
+`;
+  const code = (source: string, dryRun = false) => mutate('uie.code.execute', { source, language: 'luau', dryRun });
+  const dry = await code(source, true);
+  assert.ok(dry.success, dry.error);
+  assert.equal((await call('uie.editor.get_state')).nodeCount, 1);
+  const created = await code(source);
+  assert.ok(created.success, created.error);
+  const state = async () => (await call('uie.editor.get_state', { detail: 'full' })).document;
+  const btn = (await state()).root.children[0];
+  const { skinId, images } = btn.skinBinding;
+  await button('文件').click();
+  await button('保存为模板参考').click();
+  await page.getByRole('dialog', { name: '保存UI' }).getByRole('button', { name: '保存', exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector('fieldset')?.disabled);
+  assert.equal((await state()).skinDrafts, undefined);
+  const snapshot = await call('uie.editor.get_state');
+  assert.equal(snapshot.dirty, true);
+  assert.equal(snapshot.relativePath, null);
+  const skinPath = join(path, 'UIEditorWorkspace', 'skins', skinId + '.json');
+  const originalSkin = await readFile(skinPath, 'utf8');
+  const shot = await call('uie.skins.preview', { skinId, imageId: images[0].imageId, width: 400, height: 80 });
+  assert.equal(Buffer.from(shot.previews[0].png, 'base64').readUInt32BE(16), 400);
+  const edit = await code(`local src=ui.skins.get("${skinId}").getSource("${images[0].imageId}")
+    local result=src.nodes.find({className="UICorner",name="底板圆角"})
+    assert(result.total==1)
+    src.nodes.setProperties(result.nodes[1].id,{CornerRadius=UDim.new(0,20)})`);
+  assert.ok(edit.success, edit.error);
+  const existing = join(path, 'UIEditorWorkspace', 'interfaces', 'SkinTest', 'SkinTest.example.luau');
+  await mkdir(join(path, 'UIEditorWorkspace', 'interfaces', 'SkinTest'), { recursive: true });
+  await writeFile(existing, 'occupied', { flag: 'wx' });
+  await assert.rejects(mutate('uie.document.save', { relativePath: 'SkinTest.json' }), /EEXIST|已存在|同名/);
+  assert.equal(await readFile(skinPath, 'utf8'), originalSkin);
+  assert.equal(await readFile(existing, 'utf8'), 'occupied');
+  assert.ok((await state()).skinDrafts.length);
+  await unlink(existing);
+  await mutate('uie.document.save', { relativePath: 'SkinTest.json' });
+  const saved = JSON.parse(await readFile(skinPath, 'utf8'));
+  assert.deepEqual(saved.images.map((i: typeof saved.images[number]) => i.root.children[0].properties.CornerRadius.offset), [20, 12, 12, 12]);
+  await mutate('uie.document.open', { relativePath: (await call('uie.editor.get_state')).relativePath });
+  assert.equal((await state()).skinDrafts, undefined);
+  const run = await mutate('uie.runtime.control', { action: 'run' });
+  assert.ok(run.result.ok, JSON.stringify(run.result));
+  const live = (await call('uie.nodes.get', { id: btn.id, view: 'runtime' })).node;
+  assert.match(live.properties.NormalImage, /^data:image\/png/);
+  assert.notEqual(live.properties.NormalImage, live.properties.PressImage);
+  const hit = page.getByTestId('ui-artboard').locator(`[data-eui-hit="${btn.id}"]`);
+  const bounds = (await hit.boundingBox())!;
+  const background = () => hit.evaluate(element => element.style.backgroundImage);
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  assert.ok((await background()).includes(live.properties.PressImage));
+  await page.mouse.move(bounds.x - 8, bounds.y - 8);
+  assert.ok((await background()).includes(live.properties.NormalImage));
+  await page.mouse.up();
+  await mutate('uie.runtime.control', { action: 'stop' });
+  assert.equal((await state()).root.children[0].properties.NormalImage, '');
+  await button('选择节点 ClaimButton').click();
+  await page.getByRole('button', { name: /编辑皮肤 ·/ }).click();
+  await page.getByRole('img', { name: '皮肤预览' }).waitFor();
+  await page.getByRole('dialog', { name: '工程皮肤' }).screenshot({ path: join(path, 'skin-editor.png') });
+  await button('复制皮肤，仅改此节点').click();
+  await button('应用并返回').click();
+  assert.notEqual((await state()).root.children[0].skinBinding.skinId, skinId);
+  await page.keyboard.press('Control+z');
+  assert.equal((await state()).root.children[0].skinBinding.skinId, skinId);
+  console.log('PASS skin authoring, edit, save, reopen, runtime and copy/undo');
+  // Replace the main-process transport before opening any delivery controls.
+  await app.evaluate(() => {
+    const state = globalThis as typeof globalThis & { uploads: number; exports: unknown[] };
+    state.uploads = 0; state.exports = [];
+    globalThis.fetch = async (url, options) => {
+      const body = JSON.parse(String(options!.body));
+      const { taskId, sha256 } = body;
+      if (String(url).endsWith('/target')) return Response.json({ projectId: 'mock', mapId: 'map', mapName: '模拟地图', pid: 12, skinAttributes: 1 });
+      if (String(url).endsWith('/image')) return Response.json({ taskId, state: 'success', receipt: { uri: 'custom://' + ++state.uploads, sha256, assetType: 'Image' } });
+      if (!String(url).endsWith('/export')) throw Error('Unexpected action');
+      state.exports.push(body);
+      return Response.json({ taskId, state: 'success', attributes: body.attributes });
+    };
+  });
+  await button('导出到蛋仔').click();
+  await button('全部上传（4）').click();
+  await button('导出 UI 和脚本').click();
+  await page.getByText('请在蛋仔世界编辑器保存地图。').waitFor();
+  await button('关闭').click();
+  await button('批量导出').click();
+  await button('检查旧图片').click();
+  await page.getByText('未发现旧图片或读取问题').waitFor();
+  await button('全选').click();
+  await button('开始导出（1）').click();
+  await page.getByText(/本轮完成 · 1 成功/).waitFor();
+  const sent = await app.evaluate(() => {
+    const state = globalThis as typeof globalThis & { uploads: number; exports: any[] };
+    return { uploads: state.uploads, exports: state.exports };
+  });
+  assert.equal(sent.uploads, 4);
+  assert.equal(sent.exports.length, 2);
+  assert.deepEqual(sent.exports[0].attributes, sent.exports[1].attributes);
+  assert.equal(sent.exports[0].attributes[0].nodeId, btn.id);
+  assert.equal(sent.exports[0].tree.children[0].skinBinding, undefined);
+  assert.equal(sent.exports[0].source, (await state()).scripts.source);
+  assert.equal(sent.exports[0].integration, undefined);
+  assert.equal(Object.keys(sent.exports[0].attributes[0].attributes).length, 4);
+  console.log('PASS mock single and batch skin delivery');
+} finally {
+  await app.evaluate(({ app }) => app.exit()).catch(() => {});
+  await app.close();
+}

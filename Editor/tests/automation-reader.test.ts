@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { AutomationReader } from '../electron/automation-reader';
 import { RecentProjects, createProject } from '../electron/projects';
-import { writeDocument, documentFiles } from '../electron/documents';
+import { writeDocument, documentFiles, readPreviewImage } from '../electron/documents';
 import { robloxStrategy } from '../src/editor/roblox';
 import { getNode, nodeTree } from '../src/shared/automation';
 import { validateTool } from '../src/shared/automation-tools';
@@ -76,7 +76,10 @@ test('saved nodes resolve images from the source project, and global reads work 
   const f = await fixture();
   try {
     const store = new ImageAssetStore(f.runtime, f.second.path);
-    const asset = await store.import('project', { name: 'tile.png', dataUrl: 'data:image/png;base64,YQ==' });
+    const settings = join(f.second.path, '..', 'GameKitWorkspace');
+    await mkdir(settings, { recursive: true });
+    await writeFile(join(settings, 'setting.json'), JSON.stringify({ robloxOwnerType: 'user', robloxOwnerId: '123' }));
+    const asset = await store.import('project', await readPreviewImage('src/assets/images/StudTile.png'));
     await store.update({ id: asset.id, name: asset.name, tags: '', robloxId: '123456' });
     const image = robloxStrategy.createNode('ImageLabel'); image.imageAssetId = asset.id;
     f.document.root.children.push(image);

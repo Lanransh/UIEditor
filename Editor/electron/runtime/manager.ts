@@ -23,12 +23,13 @@ export class RuntimeManager {
     session?.abort();
   }
 
-  async start(mode: Mode, source: unknown, loadAssets: () => Promise<ImageAsset[]>) {
+  async start(mode: Mode, source: unknown, loadAssets: () => Promise<ImageAsset[]>, render?: (source: unknown) => Promise<import('../../src/shared/skinBinding').SkinRender[]>) {
     this.abort();
     const revision = this.revision;
     const assets = await loadAssets();
+    const skins = await render?.(source);
     if (revision !== this.revision) throw new Error('运行启动已取消。');
-    const { session, frame } = await platforms[mode].start(this.directory, source, assets);
+    const { session, frame } = await platforms[mode].start(this.directory, source, assets, skins);
     if (revision !== this.revision) {
       session.abort();
       throw new Error('运行启动已取消。');

@@ -48,7 +48,7 @@ export function NewProjectDialog({ recent, onCreate, onCancel }: { recent: Recen
           {styles?.map(style => <label key={style.id} className={`${styleId === style.id ? 'selected' : ''}${style.problem ? ' unavailable' : ''}`}>
             <input type="radio" name="template-source" checked={styleId === style.id} disabled={!!style.problem} onChange={() => setSource({ kind: mode === 'eggy' ? 'eggy' : 'style', id: style.id })} />
             <span className="template-style-thumbnail ui-asset-preview ui-document-thumbnail" role="img" aria-label={`${style.name} 缩略图`}>
-              <StyleThumbnail document={style.preview} />
+              <StyleThumbnail document={style.preview} skins={style.skins} />
             </span>
             <span className="template-style-description">{style.name}<small>{style.problem ?? `${style.templateCount} 个模板 · ${style.description}`}</small></span>
           </label>)}

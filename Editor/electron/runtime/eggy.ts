@@ -1,3 +1,5 @@
+import type { SkinRender } from '../../src/shared/skinBinding';
+import { eggyFields } from '../../src/shared/imageAssets';
 import { projectStrategy } from '../../src/editor/roblox';
 import { eggyNodes, layoutOwner, parentDelta } from '../../src/editor/eggy';
 import { allNodes, findParent, type UINode, type Vector2 } from '../../src/shared/uiDocument';
@@ -10,10 +12,10 @@ type Preview = { nodes: (Omit<UINode, 'children'> & { parent: number })[]; logs:
 type Touch = { start: Vector2; moved: boolean; captures: { id: string; position: Vector2 }[] };
 
 export const EggyRuntime: PlatformRuntime = {
-  async start(directory, source) {
+  async start(directory, source, _assets, skins) {
     if ((source as { format?: string } | null)?.format !== 'eggy-ui') throw new Error('需要 EggyUI 界面。');
     const session = new EggySession(directory, strategy.validate(source), 'eggy');
-    try { return { session, frame: await session.start() }; }
+    try { return { session, frame: await session.start(skins) }; }
     catch (error) { session.abort(); throw error; }
   },
 };
@@ -22,13 +24,22 @@ class EggySession extends LuaWorkerSession {
   private touch?: Touch;
   private imageSources = new Map<string, UINode>();
 
-  start() {
+  private local = new Map<string, string>();
+  start(skins: SkinRender[] = []) {
+    delete this.frame.document.skinDrafts;
+    const attributes = new Map<string, Map<string, string>>();
+    for (const { node, key, png } of skins) {
+      const ref = 'skin://' + crypto.randomUUID();
+      this.local.set(ref, png);
+      if (!attributes.has(node)) attributes.set(node, new Map());
+      attributes.get(node)!.set(key, ref);
+    }
     const { root, scripts } = this.frame.document;
     const nodes: Preview['nodes'] = [];
     const add = (source: UINode, parent: number) => {
-      const { children, eggyImages, ...node } = source;
+      const { children, eggyImages, skinBinding: _, ...node } = source;
       if (eggyImages) this.imageSources.set(node.id, source);
-      const index = nodes.push({ ...node, parent });
+      const index = nodes.push({ ...node, parent, ...(attributes.has(node.id) && { attributes: Object.fromEntries(attributes.get(node.id)!) }) });
       children.forEach(child => add(child, index));
     };
     add(root, 0);
@@ -93,6 +104,10 @@ class EggySession extends LuaWorkerSession {
     for (const { parent, ...node } of result.nodes) {
       if (tree.length ? !tree[parent - 1] : parent !== 0 || node.id !== this.frame.document.root.id) throw new Error('EUI 父级无效。');
       const item: UINode = { ...node, children: [] };
+      for (const field of eggyFields) {
+        const png = this.local.get(node.properties[field] as string);
+        if (png) item.properties[field] = png;
+      }
       const source = this.imageSources.get(node.id);
       if (source?.eggyImages) {
         for (const [field, binding] of Object.entries(source.eggyImages)) {

@@ -62,9 +62,9 @@
         },
         "children": [
           {
-            "id": "851e3308-230e-4453-9c18-8f49faf85e59",
+            "id": "6eb16842-683e-46a5-aaf0-bb041f6d89f0",
             "className": "EUIImage",
-            "name": "ProgressBorder",
+            "name": "Track",
             "properties": {
               "Visible": true,
               "Position": {
@@ -104,58 +104,20 @@
               "SwallowTouchEnabled": true,
               "FlippedX": false,
               "FlippedY": false,
-              "Color": "#101010",
-              "Image": "official://image/11017"
+              "Color": "#ffffff",
+              "Image": ""
             },
-            "children": []
-          },
-          {
-            "id": "6eb16842-683e-46a5-aaf0-bb041f6d89f0",
-            "className": "EUIImage",
-            "name": "Track",
-            "properties": {
-              "Visible": true,
-              "Position": {
-                "x": 395,
-                "y": 45
-              },
-              "Size": {
-                "x": 780,
-                "y": 80
-              },
-              "Anchor": {
-                "x": 0.5,
-                "y": 0.5
-              },
-              "Scale": {
-                "x": 1,
-                "y": 1
-              },
-              "Rotation": 0,
-              "Opacity": 1,
-              "LocalZOrder": 0,
-              "LayoutOrder": 0,
-              "LeftAdaptMode": 0,
-              "LeftAdaption": 0,
-              "RightAdaptMode": 0,
-              "RightAdaption": 0,
-              "AnchorXAdaptMode": 0,
-              "AnchorXAdaption": 0,
-              "BottomAdaptMode": 0,
-              "BottomAdaption": 0,
-              "TopAdaptMode": 0,
-              "TopAdaption": 0,
-              "AnchorYAdaptMode": 0,
-              "AnchorYAdaption": 0,
-              "TouchEnabled": false,
-              "TouchDragEnabled": false,
-              "SwallowTouchEnabled": true,
-              "FlippedX": false,
-              "FlippedY": false,
-              "Color": "#571018",
-              "Image": "official://image/11017"
-            },
-            "children": []
+            "children": [],
+            "skinBinding": {
+              "skinId": "checker-track",
+              "images": [
+                {
+                  "imageId": "normal",
+                  "key": "底图",
+                  "field": "Image"
+                }
+              ]
+            }
           },
           {
             "id": "9d4a2adb-a4be-4020-8425-f6bd6adf0156",
@@ -201,203 +163,11 @@
               "FlippedX": false,
               "FlippedY": false,
               "Color": "#ff2b35",
-              "Image": "official://image/11017",
+              "Image": "",
               "Percent": 100,
               "Direction": 0
             },
             "children": []
-          },
-          {
-            "id": "be64da6a-266d-4896-9e6f-7d8703f5e022",
-            "className": "EUILayout",
-            "name": "Finish",
-            "properties": {
-              "Visible": true,
-              "Position": {
-                "x": 395,
-                "y": 45
-              },
-              "Size": {
-                "x": 780,
-                "y": 80
-              },
-              "Anchor": {
-                "x": 0.5,
-                "y": 0.5
-              },
-              "Scale": {
-                "x": 1,
-                "y": 1
-              },
-              "Rotation": 0,
-              "Opacity": 1,
-              "LocalZOrder": 0,
-              "LayoutOrder": 0,
-              "LeftAdaptMode": 0,
-              "LeftAdaption": 0,
-              "RightAdaptMode": 0,
-              "RightAdaption": 0,
-              "AnchorXAdaptMode": 0,
-              "AnchorXAdaption": 0,
-              "BottomAdaptMode": 0,
-              "BottomAdaption": 0,
-              "TopAdaptMode": 0,
-              "TopAdaption": 0,
-              "AnchorYAdaptMode": 0,
-              "AnchorYAdaption": 0,
-              "TouchEnabled": false,
-              "TouchDragEnabled": false,
-              "SwallowTouchEnabled": true,
-              "FlippedX": false,
-              "FlippedY": false,
-              "ClippingEnabled": false
-            },
-            "children": [
-              {
-                "id": "2a21ed2d-a790-4deb-a43d-6fd885df1e55",
-                "className": "EUIImage",
-                "name": "ProgressStud",
-                "properties": {
-                  "Visible": true,
-                  "Position": {
-                    "x": 390,
-                    "y": 40
-                  },
-                  "Size": {
-                    "x": 780,
-                    "y": 80
-                  },
-                  "Anchor": {
-                    "x": 0.5,
-                    "y": 0.5
-                  },
-                  "Scale": {
-                    "x": 1,
-                    "y": 1
-                  },
-                  "Rotation": 0,
-                  "Opacity": 0.76,
-                  "LocalZOrder": 0,
-                  "LayoutOrder": 0,
-                  "LeftAdaptMode": 0,
-                  "LeftAdaption": 0,
-                  "RightAdaptMode": 0,
-                  "RightAdaption": 0,
-                  "AnchorXAdaptMode": 0,
-                  "AnchorXAdaption": 0,
-                  "BottomAdaptMode": 0,
-                  "BottomAdaption": 0,
-                  "TopAdaptMode": 0,
-                  "TopAdaption": 0,
-                  "AnchorYAdaptMode": 0,
-                  "AnchorYAdaption": 0,
-                  "TouchEnabled": false,
-                  "TouchDragEnabled": false,
-                  "SwallowTouchEnabled": true,
-                  "FlippedX": false,
-                  "FlippedY": false,
-                  "Color": "#ffffff",
-                  "Image": "builtin:eggy:stud"
-                },
-                "children": []
-              },
-              {
-                "id": "22bac561-8ae2-435b-b141-1be15d844560",
-                "className": "EUIImage",
-                "name": "ProgressHighlight",
-                "properties": {
-                  "Visible": true,
-                  "Position": {
-                    "x": 390,
-                    "y": 78.5
-                  },
-                  "Size": {
-                    "x": 780,
-                    "y": 3
-                  },
-                  "Anchor": {
-                    "x": 0.5,
-                    "y": 0.5
-                  },
-                  "Scale": {
-                    "x": 1,
-                    "y": 1
-                  },
-                  "Rotation": 0,
-                  "Opacity": 0.42,
-                  "LocalZOrder": 0,
-                  "LayoutOrder": 0,
-                  "LeftAdaptMode": 0,
-                  "LeftAdaption": 0,
-                  "RightAdaptMode": 0,
-                  "RightAdaption": 0,
-                  "AnchorXAdaptMode": 0,
-                  "AnchorXAdaption": 0,
-                  "BottomAdaptMode": 0,
-                  "BottomAdaption": 0,
-                  "TopAdaptMode": 0,
-                  "TopAdaption": 0,
-                  "AnchorYAdaptMode": 0,
-                  "AnchorYAdaption": 0,
-                  "TouchEnabled": false,
-                  "TouchDragEnabled": false,
-                  "SwallowTouchEnabled": true,
-                  "FlippedX": false,
-                  "FlippedY": false,
-                  "Color": "#ffffff",
-                  "Image": "official://image/11017"
-                },
-                "children": []
-              },
-              {
-                "id": "118c6a67-b29f-4402-bd0d-569b5eaa0977",
-                "className": "EUIImage",
-                "name": "ProgressEdge",
-                "properties": {
-                  "Visible": true,
-                  "Position": {
-                    "x": 390,
-                    "y": 3
-                  },
-                  "Size": {
-                    "x": 780,
-                    "y": 6
-                  },
-                  "Anchor": {
-                    "x": 0.5,
-                    "y": 0.5
-                  },
-                  "Scale": {
-                    "x": 1,
-                    "y": 1
-                  },
-                  "Rotation": 0,
-                  "Opacity": 0.8,
-                  "LocalZOrder": 0,
-                  "LayoutOrder": 0,
-                  "LeftAdaptMode": 0,
-                  "LeftAdaption": 0,
-                  "RightAdaptMode": 0,
-                  "RightAdaption": 0,
-                  "AnchorXAdaptMode": 0,
-                  "AnchorXAdaption": 0,
-                  "BottomAdaptMode": 0,
-                  "BottomAdaption": 0,
-                  "TopAdaptMode": 0,
-                  "TopAdaption": 0,
-                  "AnchorYAdaptMode": 0,
-                  "AnchorYAdaption": 0,
-                  "TouchEnabled": false,
-                  "TouchDragEnabled": false,
-                  "SwallowTouchEnabled": true,
-                  "FlippedX": false,
-                  "FlippedY": false,
-                  "Color": "#800000",
-                  "Image": "official://image/11017"
-                },
-                "children": []
-              }
-            ]
           },
           {
             "id": "e96320e7-8f15-458a-ac0b-eb7822abcfba",
@@ -465,7 +235,7 @@
     ]
   },
   "scripts": {
-    "source": "local root = ...\nlocal view = {}\n\n-- 绑定模板已有节点，保留设计态样式。\nfunction view:OnReady()\n    local panel = assert(root:FindFirstChild(\"ProgressBarGroup\"), \"缺少 ProgressBarGroup\")\n    self.Fill = assert(panel:FindFirstChild(\"Fill\"), \"缺少 ProgressBarGroup.Fill\")\n    self.Value = assert(panel:FindFirstChild(\"Value\"), \"缺少 ProgressBarGroup.Value\")\nend\n\n-- 按完整状态更新展示，原始业务值保持不变。\n-- @param state table current: number，当前值；target: number，目标值，二者必填且单位一致\nfunction view:Render(state)\n    if state.target <= 0 then\n        self.Fill.Percent = 0\n        self.Value.Text = \"-- / --\"\n        return\n    end\n    self.Fill.Percent = math.max(0, math.min(100, state.current / state.target * 100))\n    self.Value.Text = tostring(state.current) .. \" / \" .. tostring(state.target)\nend\n\n-- 数据更新后调用，首次刷新前必须准备完整状态。\nfunction view:RefreshUI()\n    self:Render(self.State)\nend\n\nreturn view",
+    "source": "local root = ...\nlocal view = {}\n\n-- 绑定模板已有节点，保留设计态样式。\nfunction view:OnReady()\n    local panel = assert(root:FindFirstChild(\"ProgressBarGroup\"), \"缺少 ProgressBarGroup\")\n    local track = assert(panel:FindFirstChild(\"Track\"), \"缺少 Track\")\n    track.Image = assert(track:GetAttribute(\"底图\"), \"Track 缺少底图\")\n    self.Fill = assert(panel:FindFirstChild(\"Fill\"), \"缺少 ProgressBarGroup.Fill\")\n    self.Value = assert(panel:FindFirstChild(\"Value\"), \"缺少 ProgressBarGroup.Value\")\nend\n\n-- 按完整状态更新展示，原始业务值保持不变。\n-- @param state table current: number，当前值；target: number，目标值，二者必填且单位一致\nfunction view:Render(state)\n    if state.target <= 0 then\n        self.Fill.Percent = 0\n        self.Value.Text = \"-- / --\"\n        return\n    end\n    self.Fill.Percent = math.max(0, math.min(100, state.current / state.target * 100))\n    self.Value.Text = tostring(state.current) .. \" / \" .. tostring(state.target)\nend\n\n-- 数据更新后调用，首次刷新前必须准备完整状态。\nfunction view:RefreshUI()\n    self:Render(self.State)\nend\n\nreturn view",
     "integration": "local root, view = ...\n\n-- 准备本次运行的模拟数据。\nview.State = {\n    current = 100,\n    target = 100,\n}\nview:OnReady()\nview:RefreshUI()\nreturn view"
   }
 }

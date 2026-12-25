@@ -6,8 +6,8 @@ import { findUnconfiguredRobloxImages } from '../shared/robloxImport';
 import type { BatchExportItem, BatchExportStatus } from './batchExport';
 import { createBatchExportSnapshot, runSequentialExport } from './batchExport';
 import type { DocumentEditor } from './useDocumentEditor';
-import { prepareEggy, type EggyTarget, type EggyTask } from '../shared/eggyExport';
-import { connectEggy, sendEggy, taskMessage } from './eggyDelivery';
+import { legacyImages, type EggyTarget, type EggyTask } from '../shared/eggyExport';
+import { connectEggy, deliveryPlan, EggyBatchDelivery, taskMessage } from './eggyDelivery';
 import type { BatchTask } from './batchExport';
 
 function batchTask(task: EggyTask, name: string): BatchTask {
@@ -31,6 +31,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
   const eggy = editor.strategy.mode === 'eggy';
   const original = useRef<EggyTarget | undefined>(undefined);
   const known = useRef(new Map<string, string>());
+  const delivery = useRef(new EggyBatchDelivery());
   const menu = useRef<HTMLDetailsElement>(null);
   const running = useRef(false);
   const mounted = useRef(false);
@@ -46,6 +47,22 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
   const [targetId, setTargetId] = useState('');
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
+  const [legacy, setLegacy] = useState<string[]>();
+  const [scanning, setScanning] = useState(false);
+  async function scanLegacy() {
+    menu.current?.querySelector('summary')?.focus();
+    setScanning(true);
+    try {
+      const rows: string[] = [];
+      for (const asset of assets) {
+        const result = await window.documents.previewAsset(asset.path, 'project');
+        if (!result.ok) rows.push(asset.name + ' · 无法检查：' + result.error);
+        else rows.push(...legacyImages(result.value.document));
+      }
+      setLegacy(rows);
+    } catch (error) { setError(String(error)); }
+    finally { setScanning(false); }
+  }
 
   useEffect(() => {
     mounted.current = true;
@@ -55,6 +72,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setLegacy(undefined);
     void window.documents.listAssets('project').then(result => {
       if (cancelled) return;
       if (!result.ok) { setError(result.error); return; }
@@ -81,7 +99,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
   const succeeded = queue.filter(item => item.status === 'succeeded').length;
   const failed = queue.filter(item => item.status === 'failed').length;
   const allSelected = assets.length > 0 && chosen.length === assets.length;
-  const busy = active || controlling || editor.busy;
+  const busy = active || controlling || editor.busy || scanning;
   const pending = queue.find(item => item.status === 'stopped' || item.status === 'uncertain');
 
   function toggle(path: string) {
@@ -126,13 +144,14 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
           load: async path => {
             const result = await window.documents.previewAsset(path, 'project');
             if (!result.ok) throw new Error(result.error);
-            const plan = await prepareEggy(editor.strategy.validate(result.value.document), images, editor.projectId, known.current);
-            if (plan.missing.length) throw new Error(`有 ${plan.missing.length} 张图片未配置地址，请先用单界面导出处理。\n${plan.warnings.join('\n')}`);
+            const plan = await deliveryPlan(editor.strategy.validate(result.value.document), images, editor.projectId, target, known.current);
+            if (plan.missing.some(g => !g.uses.some(u => u.key !== undefined))) throw new Error(`有 ${plan.missing.length} 张图片未配置地址，请先用单界面导出处理。\n${plan.warnings.join('\n')}`);
+            delivery.current.remember(plan);
             return { snapshot: plan.snapshot, warnings: plan.warnings };
           },
           validationError: () => '',
-          submit: async document => batchTask(await sendEggy({ target, taskId: crypto.randomUUID(), action: 'export', document }), document.name),
-          status: async task => batchTask(await sendEggy({ target, taskId: task.id, action: 'task' }), task.name),
+          submit: async document => batchTask(await delivery.current.submit(target, document, operation.signal), document.name),
+          status: async task => batchTask(await delivery.current.status(target, task.id, operation.signal), task.name),
         });
         return;
       }
@@ -226,6 +245,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
         <div>
           <strong>多选导出</strong>
           <span>按顺序导出项目UI的已保存版本</span>
+          {eggy && <small>导出时会上传缺少地址的皮肤成图。</small>}
           {eggy && targetId && <small>{targetId}</small>}
         </div>
         <button type="button" className="batch-export-refresh" title="刷新项目UI列表" aria-label="刷新项目UI列表"
@@ -234,10 +254,15 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
         </button>
       </header>
       <div className="batch-export-selection">
+        {eggy && <button disabled={loading || busy} onClick={() => void scanLegacy()}>{scanning ? '检查中…' : '检查旧图片'}</button>}
         <span>{loading ? '正在读取项目UI…' : `${assets.length} 个项目UI`}</span>
         <button type="button" disabled={active || loading || assets.length === 0} onClick={toggleAll}>{allSelected ? '清空' : '全选'}</button>
       </div>
       <div className="batch-export-list" role="list" aria-label="项目UI列表">
+        {eggy && legacy && <div className="property-note" role="status">
+          {legacy.length ? '旧 Stud、官方图、仅线上地址及读取问题' : '未发现旧图片或读取问题'}
+          {legacy.map((label, i) => <p key={i}>{label}</p>)}
+        </div>}
         {assets.map(asset => {
           const item = queue.find(entry => entry.path === asset.path);
           const location = documentLocation(editor.projectPath, asset.path);

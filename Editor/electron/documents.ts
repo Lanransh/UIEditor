@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { dirname, basename, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { projectStrategy } from '../src/editor/roblox';
-import type { UIDocument } from '../src/shared/uiDocument';
+import { allNodes, type UIDocument } from '../src/shared/uiDocument';
 import type { DocumentAsset, DocumentLibrary } from '../src/shared/documents';
 
 export function documentAssetDirectory(rootPath: string, library: DocumentLibrary): string {
@@ -36,9 +36,15 @@ export async function openDocumentAsset(rootPath: string, path: unknown, library
   return { path: asset.path, document: await readDocument(asset.path) };
 }
 
+export function checkPermanentDocument(document: UIDocument) {
+  if (document.format === 'eggy-ui' && allNodes(document.root).some(node => node.skinBinding))
+    throw Error('永久UI不能引用工程皮肤，请先解除皮肤绑定并保存，或使用项目UI、模板参考。');
+}
+
 export async function moveDocumentAsset(sourceRoot: string, path: unknown, sourceLibrary: DocumentLibrary, targetRoot: string, targetLibrary: DocumentLibrary): Promise<DocumentAsset> {
   if (sourceLibrary === targetLibrary) throw new Error('请选择其他资产文件夹。');
   const source = await openDocumentAsset(sourceRoot, path, sourceLibrary);
+  if (targetLibrary === 'permanent') checkPermanentDocument(source.document);
   const target = documentBundlePath(join(documentAssetDirectory(targetRoot, targetLibrary), basename(source.path)));
   await mkdir(dirname(dirname(target)), { recursive: true });
   try { await mkdir(dirname(target)); }
@@ -122,12 +128,12 @@ export function documentBundlePath(path: string): string {
   const stem = documentStem(basename(path));
   return basename(dirname(path)) === stem ? path : join(dirname(path), stem, basename(path));
 }
-export async function saveDocumentBundle(path: string, source: unknown) {
+export async function saveDocumentBundle(path: string, source: unknown, commitSkins?: () => Promise<void>) {
   const document = validateDocument(source);
   const oldStem = documentStem(basename(path));
   const oldDirectory = dirname(path);
   if (basename(oldDirectory) !== oldStem || document.name === (await readDocument(path)).name || safeFileName(document.name) === oldStem) {
-    return { path, document: await writeDocument(path, document) };
+    return { path, document: await writeDocument(path, document, commitSkins) };
   }
   const name = safeFileName(document.name);
   const directory = join(dirname(oldDirectory), name);
@@ -153,7 +159,7 @@ export async function saveDocumentBundle(path: string, source: unknown) {
       const from = join(directory, basename(oldFiles[index])), to = newFiles[index];
       await rename(from, to); moved.push({ from, to });
     }
-    return { path: target, document: await writeDocument(target, document) };
+    return { path: target, document: await writeDocument(target, document, commitSkins) };
   } catch (error) {
     for (const file of moved.reverse()) await rename(file.to, file.from);
     await rename(directory, oldDirectory);
@@ -170,6 +176,7 @@ async function fileInfo(path: string) {
   return info;
 }
 function validateDocument(source: unknown) {
+  if (source && typeof source === 'object' && 'skinDrafts' in source) throw Error('界面文件不能包含皮肤草稿，请先保存工程皮肤。');
   return projectStrategy((source as Partial<UIDocument> | null)?.format === 'eggy-ui' ? 'eggy' : 'roblox').validate(source);
 }
 export function documentFiles(path: string, source: unknown): { path: string; content: string }[] {
@@ -197,7 +204,7 @@ export async function readDocument(path: string): Promise<UIDocument> {
   }
   return validateDocument({ ...ui, version: 3, scripts });
 }
-export async function writeDocument(path: string, source: unknown): Promise<UIDocument> {
+export async function writeDocument(path: string, source: unknown, commitSkins?: () => Promise<void>): Promise<UIDocument> {
   const document = validateDocument(source);
   const files = documentFiles(path, document);
   // Stage all three before replacing any destination; restore earlier replacements on failure.
@@ -212,6 +219,8 @@ export async function writeDocument(path: string, source: unknown): Promise<UIDo
       await writeFile(temporary, file.content, { flag: 'wx' });
     }
     for (const file of staged) { await rename(file.temporary, file.path); committed.push(file); }
+    // Keep the bundle rollback available until all shared sources are committed.
+    await commitSkins?.();
   } catch (error) {
     for (const file of committed.reverse()) {
       if (file.previous === null) await unlink(file.path);

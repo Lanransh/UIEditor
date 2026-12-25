@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { ImageAssetStore } from '../electron/image-assets';
-import { eggySend, eggyTarget } from '../electron/eggy-export';
+import { eggySend, eggyTarget, skinReceipts } from '../electron/eggy-export';
+import { imageRequest } from '../src/editor/eggyDelivery';
 import { applyImageAsset, resolveImageAssets, studId, type ImageAsset } from '../src/shared/imageAssets';
 import { prepareEggy } from '../src/shared/eggyExport';
 import { projectStrategy } from '../src/editor/roblox';
@@ -130,6 +131,89 @@ test('主进程仅向 Kit 发送设计树、交互脚本和指定目标，断连
   assert.equal(calls[1].mapName, undefined);
   assert.equal(calls[1].integration, undefined);
   await assert.rejects(eggySend('other', images, { action: 'task', target, taskId }));
+});
+
+test('无皮肤界面也按新协议定位旧资源，缺少本地图片时只保留本工程自有地址', async () => {
+  const doc = strategy.createDocument('Shop');
+  const icon = strategy.createNode('EUIImage');
+  icon.name = 'Icon';
+  doc.root.children.push(icon);
+  const plan = () => prepareEggy(doc, [], 'p', new Map(), []);
+  for (const uri of [studId, 'official://image/11017']) {
+    icon.properties.Image = uri;
+    await assert.rejects(plan(), /Shop.*Icon.*Image.*旧 Stud/);
+  }
+  icon.properties.Image = '';
+  icon.eggyImages = { Image: { id: 'lost', project: 'p', sha256: 'a'.repeat(64), uri: 'official://image/11017' } };
+  await assert.rejects(plan(), /Shop.*Icon.*Image.*官方/);
+  icon.eggyImages.Image.uri = 'custom://123';
+  const ready = await plan();
+  assert.equal(ready.snapshot.root.children[0].properties.Image, 'custom://123');
+  assert.match(ready.warnings[0], /原图缺失/);
+  icon.eggyImages.Image.project = 'other';
+  assert.equal((await plan()).missing[0].blocked, true);
+});
+
+test('皮肤按最终字节去重，跨节点回填，校验 Kit 能力和读回，隔离工程回执', async t => {
+  const { root, workspace, store } = await fixture();
+  const images = store();
+  let supported = true, wrong = false, uploads = 0;
+  const calls: any[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body));
+    if (url.endsWith('/target')) return Response.json({ projectId: 'kit', mapName: '地图', pid: 42, mapId: '123', skinAttributes: supported ? 1 : undefined });
+    calls.push(body);
+    if (url.endsWith('/image')) {
+      assert.equal(body.replace, false);
+      assert.ok(body.data && !body.path);
+      return Response.json({ taskId: body.taskId, state: 'success', receipt: { sha256: body.sha256, uri: 'custom://' + ++uploads, assetType: 'Image' } });
+    }
+    return Response.json({ taskId: body.taskId, state: 'success', attributes: wrong ? [] : body.attributes });
+  });
+  const target = await eggyTarget(workspace);
+  const doc = strategy.createDocument('Reward');
+  const keys = ['正常图片', '按下图片', '禁用图片', '已领取图片'];
+  const png = await Promise.all(['Frame', 'ScreenGui', 'ImageLabel', 'TextButton', 'ScrollingFrame'].map(async icon =>
+    'data:image/png;base64,' + (await readFile('src/assets/roblox-node-icons/' + icon + '.png')).toString('base64')));
+  for (let i = 0; i < 2; i++) {
+    const button = strategy.createNode('EUIButton');
+    button.skinBinding = { skinId: 'green', images: keys.map((key, n) => ({ imageId: 'id' + n, key })) };
+    doc.root.children.push(button);
+  }
+  async function deliver() {
+    const renders = doc.root.children.flatMap(n => n.skinBinding ? keys.map((key, i) => ({ node: n.id, key, png: png[i] })) : []);
+    const plan = await prepareEggy(doc, [], 'p', new Map(await skinReceipts(root, workspace, target)), renders);
+    for (const group of [...plan.missing]) {
+      const reply = await eggySend(workspace, images, imageRequest(target, group), root);
+      assert.equal(reply.state, 'success', reply.message ?? '上传失败');
+      plan.resolveGroup(group, reply.receipt!.uri);
+    }
+    return eggySend(workspace, images, { action: 'export', taskId: crypto.randomUUID(), document: plan.snapshot, attributes: plan.attributes, target });
+  }
+  await assert.rejects(prepareEggy(doc, [], 'p'), /Attribute/);
+  assert.equal((await deliver()).state, 'success');
+  assert.equal(uploads, 4);
+  const first = calls.at(-1);
+  assert.equal(first.attributes.length, 2);
+  assert.deepEqual(first.attributes[0].attributes, first.attributes[1].attributes);
+  assert.equal(Object.keys(first.attributes[0].attributes).length, 4);
+  assert.equal(first.documentId, doc.id);
+  assert.equal(first.tree.children[0].skinBinding, undefined);
+  assert.equal(first.source, doc.scripts.source);
+  assert.equal((await deliver()).state, 'success');
+  assert.equal(uploads, 4);
+  png[1] = png[4];
+  await deliver();
+  assert.equal(uploads, 5);
+  assert.equal(calls.at(-1).attributes[1].attributes['按下图片'], 'custom://5');
+  assert.deepEqual(await skinReceipts(root, workspace, { ...target, projectId: 'other' }), []);
+  delete doc.root.children[1].skinBinding;
+  await deliver();
+  assert.equal(calls.at(-1).attributes.length, 1);
+  wrong = true;
+  assert.equal((await deliver()).state, 'unknown');
+  supported = false;
+  await assert.rejects(deliver(), /Kit/);
 });
 
 test('批量遇到缺图继续，断连暂停，恢复查询后仅提交剩余项', async () => {

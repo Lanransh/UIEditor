@@ -50,6 +50,9 @@ const imageAssets: ImageAssetAPI = {
   list: () => ipcRenderer.invoke('images:list'),
   import: library => ipcRenderer.invoke('images:import', library),
   importFile: (library, file) => ipcRenderer.invoke('images:import-file', { library, path: webUtils.getPathForFile(file) }),
+  skins: drafts => ipcRenderer.invoke('images:skins', drafts),
+  skinImages: document => ipcRenderer.invoke('images:skin-images', document),
+  renderSkin: (root, width, height) => ipcRenderer.invoke('images:skin', { root, width, height }),
   bake: (document, nodeId, name, width, height) => ipcRenderer.invoke('images:bake', { document, nodeId, name, width, height }),
   update: value => ipcRenderer.invoke('images:update', value),
   updateRobloxId: (id, robloxId) => ipcRenderer.invoke('images:update-roblox-id', { id, robloxId }),
@@ -85,6 +88,7 @@ contextBridge.exposeInMainWorld('automation', {
 });
 
 contextBridge.exposeInMainWorld('eggyKit', {
+  receipts: (target: unknown) => ipcRenderer.invoke('eggy:receipts', target),
   target: () => ipcRenderer.invoke('eggy:target'),
   send: (request: unknown) => ipcRenderer.invoke('eggy:send', request),
 });

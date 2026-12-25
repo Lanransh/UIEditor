@@ -7,7 +7,7 @@ import { LuaFactory } from 'wasmoon';
 import { readDocument, writeDocument } from '../electron/documents';
 import { RuntimeManager } from '../electron/runtime/manager';
 import { adaptedDocument, adaptFields, updateMargins } from '../src/editor/eggyAdapt';
-import type { Vector2 } from '../src/shared/uiDocument';
+import { allNodes, type Vector2 } from '../src/shared/uiDocument';
 import { projectStrategy } from '../src/editor/roblox';
 import type { RuntimeFrame } from '../src/shared/runtime';
 
@@ -168,12 +168,22 @@ test('棋格模板的窗口、独立关闭、操作按钮和数据刷新遵循�
       : name === '进度条' ? `
         view:Render({current = 5, target = 0})
         assert(view.Fill.Percent == 0 and view.Value.Text == "-- / --")
+        view:Render({current = 0, target = 10})
+        assert(view.Fill.Percent == 0)
+        view:Render({current = 5, target = 10})
+        assert(view.Fill.Percent == 50)
         view:Render({current = 12, target = 10})
         assert(view.Fill.Percent == 100 and view.Value.Text == "12 / 10")
         view:Render({current = 3, target = 4})
       ` : 'view:Dtor()\nview:OnReady()';
     doc.scripts.integration = doc.scripts.integration.replace('return view', probe);
-    const { session, frame } = await runtime.start('eggy', doc, async () => []);
+    const renders = allNodes(doc.root).flatMap(n => n.skinBinding?.images.map(({ key, field }) => ({
+      node: n.id, key, field, png: 'data:image/png;base64,' + Buffer.from(n.id).toString('base64'),
+    })) ?? []);
+    assert.ok(renders.length);
+    const { session, frame } = await runtime.start('eggy', doc, async () => [], async () => renders);
+    for (const image of renders)
+      assert.equal(allNodes(frame.document.root).find(n => n.id === image.node)!.properties[image.field!], image.png);
     const group = frame.document.root.children[0];
     if (name === '标题栏') {
       const title = group.children.find(n => n.name === 'TitleSurface')!.children.find(n => n.name === 'TitleText')!;
@@ -216,6 +226,41 @@ test('SE node schema, independent vectors, layout and file round trip', async t 
   panel.properties.LocalZOrder = 2;
   panel.properties.ButtonText = 'bad';
   assert.throws(() => se.validate(doc), /属性/);
+});
+
+test('离线皮肤按模板隔离同名键，动态按钮复用并清除已领取图', async t => {
+  const runtime = new RuntimeManager(resolve('native-bin'), () => {});
+  t.after(() => runtime.abort());
+  const doc = se.createDocument('SkinTemplates');
+  const a = se.createNode('EUIButton'), b = se.createNode('EUIButton');
+  a.name = 'A'; b.name = 'B';
+  doc.root.children.push(a, b);
+  doc.scripts.source = `
+    local root = ...
+    local a,b = root:FindFirstChild("A"), root:FindFirstChild("B")
+    local button = game:GetService("World"):CreateUnit("EUIButton", {Parent=root,Name="Dynamic",TouchEnabled=true})
+    assert(b:GetAttribute("已领取图片") == nil)
+    button.NormalImage = assert(a:GetAttribute("正常图片"))
+    button.DisableImage = assert(a:GetAttribute("已领取图片"))
+    button.OnClicked:Connect(function()
+      button.NormalImage = assert(b:GetAttribute("正常图片"))
+      button.DisableImage = assert(a:GetAttribute("禁用图片"))
+      button.Disabled = true
+    end)
+    return root`;
+  const png = (name: string) => 'data:image/png;base64,' + Buffer.from(name).toString('base64');
+  const { frame, session } = await runtime.start('eggy', doc, async () => [], async () => [
+    { node: a.id, key: '正常图片', png: png('green') }, { node: b.id, key: '正常图片', png: png('red') },
+    { node: a.id, key: '已领取图片', png: png('claimed') }, { node: a.id, key: '禁用图片', png: png('locked') },
+  ]);
+  const button = frame.document.root.children[2];
+  assert.equal(button.properties.NormalImage, png('green'));
+  assert.equal(button.properties.DisableImage, png('claimed'));
+  const update = await runtime.command(session, { type: 'event', node: button.id }) as RuntimeFrame;
+  const after = update.document.root.children[2].properties;
+  assert.equal(after.NormalImage, png('red'));
+  assert.equal(after.DisableImage, png('locked'));
+  assert.equal(doc.root.children.length, 2);
 });
 
 test('SE Lua dynamic nodes, overlap, capture, parent transform, hide and stop', async t => {

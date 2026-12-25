@@ -16,6 +16,7 @@ local function newId()
     nextId += 1
     return assert(ids[nextId], "Node creation limit exceeded")
 end
+local function nodeScope(document, definitions)
 local function get(id, node, parent)
     node = node or document.root
     if node.id == id then return node, parent end
@@ -35,7 +36,7 @@ local function snapshot(node)
     result.parentId = parent and parent.id or JSONNull
     return result
 end
-local nodes, scripts = {}, {}
+local nodes = {}
 function nodes.get(id) return snapshot(required(id)) end
 function nodes.children(id)
     local result = {}
@@ -136,6 +137,10 @@ function nodes.duplicate(id, parentId)
     table.insert((parentId and required(parentId) or parent).children, copied)
     changed(); return snapshot(copied)
 end
+return table.freeze(nodes), required
+end
+
+local scripts = {}
 function scripts.get(kind)
     assert(kind == "source" or kind == "integration", "Expected source or integration")
     return document.scripts[kind]
@@ -145,7 +150,7 @@ function scripts.set(kind, source)
     assert(type(source) == "string" and #source <= 1048576, "Invalid script source")
     document.scripts[kind] = source; changed()
 end
-local assets = {}
+local assets, required = {}, nil
 function assets.apply(id, assetId)
     local node = required(id)
     assert(node.className == "ImageLabel" or node.className == "ImageButton", "Assets require an image node")
@@ -157,14 +162,157 @@ function assets.apply(id, assetId)
     if asset.usage == "tile" then node.properties.TileSize = {x={scale=0,offset=27},y={scale=0,offset=27}} end
     changed()
 end
+local skinList
+local function skinApi(input)
+    local api, contexts = {}, {}
+    skinList = input.skins
+    local function lookup(id)
+        for _, skin in ipairs(skinList) do if skin.id == id then return skin end end
+        error("Unknown skin: " .. tostring(id))
+    end
+    local function scope(root)
+        local nodes, find = nodeScope({root=root}, input.skinDefinitions)
+        return nodes, function(id, assetId)
+            local node = find(id)
+            assert(node.className == "ImageLabel" and imageAssets[assetId], "Expected ImageLabel and local asset ID")
+            node.imageAssetId, node.properties.Image = assetId, ""
+            changed()
+        end
+    end
+    function api.get(id)
+        local skin = lookup(id)
+        if contexts[id] then return contexts[id] end
+        local workspace = {id=newId(), children={}}
+        local nodes, apply = scope(workspace)
+        local ctx = {id=id, nodes=nodes, assets=table.freeze({apply=apply})}
+        function ctx.setSource(name, rootId)
+            for _, image in ipairs(skin.images) do assert(image.name ~= name, "Duplicate image name") end
+            for i, root in ipairs(workspace.children) do
+                if root.id == rootId then
+                    local image = {id=newId(), name=name, root=table.remove(workspace.children, i)}
+                    table.insert(skin.images, image)
+                    changed()
+                    return image.id
+                end
+            end
+            error("Expected an independent skin root")
+        end
+        function ctx.getSource(imageId)
+            for _, image in ipairs(skin.images) do
+                if image.id == imageId then
+                    local scoped, bind = scope(image.root)
+                    return {id=image.id, rootId=image.root.id, name=image.name, nodes=scoped, assets={apply=bind}}
+                end
+            end
+            error("Unknown skin image")
+        end
+        function ctx.images()
+            local result = {}
+            for _, image in ipairs(skin.images) do table.insert(result, {id=image.id, name=image.name}) end
+            return result
+        end
+        function ctx.rename(name) skin.name = name; changed() end
+        function ctx.removeSource(imageId)
+            local refs = api.getBindings(id)
+            assert(refs.complete, "Incomplete reference scan")
+            for _, row in ipairs(refs.uses) do
+                for _, item in ipairs(row.binding.images) do
+                    assert(item.imageId ~= imageId, "Image in use: " .. row.path .. " / " .. item.key)
+                end
+            end
+            for i, image in ipairs(skin.images) do
+                if image.id == imageId then table.remove(skin.images, i); changed(); return end
+            end
+            error("Unknown skin image")
+        end
+        contexts[id] = table.freeze(ctx)
+        return contexts[id]
+    end
+    function api.create(options)
+        local skin = {format="eggy-skin", version=1, id=newId(), name=options.name, size={width=options.width, height=options.height}, images={}}
+        table.insert(skinList, skin)
+        changed()
+        return api.get(skin.id)
+    end
+    function api.list(options)
+        options = options or {}
+        local offset, limit = options.offset or 0, options.limit or 50
+        assert(offset >= 0 and offset % 1 == 0 and limit >= 1 and limit <= 200 and limit % 1 == 0, "Invalid skin page")
+        local result, total = {}, 0
+        for _, skin in ipairs(skinList) do
+            if not options.name or string.find(skin.name, options.name, 1, true) then
+                total += 1
+                if total > offset and #result < limit then table.insert(result, {id=skin.id, name=skin.name, size=clone(skin.size), count=#skin.images}) end
+            end
+        end
+        return {skins=result, total=total, nextOffset=offset + limit < total and offset + limit or JSONNull}
+    end
+    function api.getBinding(id)
+        local binding = required(id).skinBinding
+        if binding then return clone(binding) end
+    end
+    function api.getBindings(id)
+        lookup(id)
+        local uses = {}
+        for _, row in ipairs(input.uses) do if row.binding.skinId == id then table.insert(uses, clone(row)) end end
+        local function visit(node, path)
+            if node.skinBinding and node.skinBinding.skinId == id then
+                table.insert(uses, {documentId=document.id, nodeId=node.id, path=path, size=clone(node.properties.Size), working=true, binding=clone(node.skinBinding)})
+            end
+            for _, child in ipairs(node.children) do visit(child, path .. " / " .. child.name) end
+        end
+        visit(document.root, document.name)
+        return {uses=uses, complete=#input.errors == 0, errors=clone(input.errors)}
+    end
+    function api.bind(id, skinId, images)
+        local ctx = api.get(skinId)
+        for _, item in ipairs(images) do ctx.getSource(item.imageId) end
+        required(id).skinBinding = {skinId=skinId, images=clone(images)}
+        changed()
+    end
+    function api.unbind(id)
+        local node = required(id)
+        if node.skinBinding then node.skinBinding = nil; changed() end
+    end
+    function api.remove(id)
+        local refs = api.getBindings(id)
+        assert(refs.complete, "Incomplete reference scan")
+        if refs.uses[1] then error("Skin in use: " .. refs.uses[1].path) end
+        for i, skin in ipairs(skinList) do
+            if skin.id == id then table.remove(skinList, i); changed(); return end
+        end
+    end
+    function api.duplicate(id, name)
+        local skin, mapping = clone(lookup(id)), {}
+        skin.id, skin.name = newId(), name
+        local function assign(node)
+            node.id = newId()
+            for _, child in ipairs(node.children) do assign(child) end
+        end
+        for _, image in ipairs(skin.images) do
+            local old = image.id
+            image.id = newId()
+            mapping[old] = image.id
+            assign(image.root)
+        end
+        table.insert(skinList, skin)
+        changed()
+        return api.get(skin.id), mapping
+    end
+    return table.freeze(api)
+end
 local host = {}
 host.print = function(...) log("output", ...) end
 host.warn = function(...) log("warning", ...) end
 function host.initialize(input)
     document, definitions, ids = input.document, input.definitions, input.ids
+    local nodes
+    nodes, required = nodeScope(document, definitions)
     imageAssets = {}
     for _, asset in ipairs(input.assets or {}) do imageAssets[asset.id] = asset end
-    for _, definition in pairs(definitions) do
+    local enums = table.clone(definitions)
+    for name, definition in pairs(input.skinDefinitions or {}) do enums[name] = definition end
+    for _, definition in pairs(enums) do
         for key, property in pairs(definition.properties) do
             if property.kind == "enum" and not Enum[key] then
                 local items = {}
@@ -173,9 +321,9 @@ function host.initialize(input)
             end
         end
     end
-    ui = table.freeze({ projectType = input.projectType, capabilities = input.capabilities, root = table.freeze({ id = document.root.id }), nodes = table.freeze(nodes), scripts = table.freeze(scripts), assets = table.freeze(assets) })
+    ui = table.freeze({ projectType = input.projectType, capabilities = input.capabilities, root = table.freeze({ id = document.root.id }), nodes = nodes, scripts = table.freeze(scripts), assets = table.freeze(assets), skins = input.skins and skinApi(input) })
     host.globals = { ui = ui, UDim = table.freeze(UDim), UDim2 = table.freeze(UDim2), Vector2 = table.freeze(Vector2), Color3 = table.freeze(Color3), Enum = table.freeze(Enum), typeof = function(item) return valueTypes[item] or type(item) end }
     return true
 end
-function host.output() return { document = document, operations = {}, disabled = {}, logs = logs, operationCount = operations } end
+function host.output() return { document = document, skins = skinList, operations = {}, disabled = {}, logs = logs, operationCount = operations } end
 return host

@@ -1,3 +1,5 @@
+import { skinClasses } from './skinBake';
+import { nodeDefinitions } from './roblox';
 import { dragEvents, mouseEvents } from '../shared/runtime';
 import type { ProjectStrategy } from './strategy';
 
@@ -30,7 +32,18 @@ export function getCapabilities(strategy: ProjectStrategy, args: Record<string, 
   if (args.className !== undefined && !types.includes(String(args.className))) throw new Error('不支持的节点类型。');
   const selected = args.className === undefined ? types : [String(args.className)];
   const imageAssets = strategy.mode === 'eggy' ? undefined : { platform: 'roblox', tools: ['uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import'], apply: 'ui.assets.apply(nodeId,assetId)', resolution: 'asset Roblox ID; missing catalog entry uses document snapshot' };
-  const base = { projectType: strategy.mode, ...strategy.automation, imageAssets };
+  const base = { projectType: strategy.mode, ...strategy.automation, imageAssets, ...(strategy.mode === 'eggy' && {
+    skins: { nodeTypes: skinClasses, preview: 'uie.skins.preview', assets: ['uie.assets.search', 'uie.assets.get'],
+      workflow: [
+        '先读风格规范并对照工程同类界面，根据用途、主题和信息层级确定布局、配色与外观。默认用可编辑皮肤承载静态装饰，文字、布局和交互保留原生节点，内容图用自有图片。禁止新增官方图片。',
+        'ui.skins.list / ui.skins.get 查候选。外观合适直接复用，局部变化用 ui.skins.duplicate 和返回的图片 ID 映射，造型不适用则 ui.skins.create、skin.nodes.create、skin.setSource。仅用户要求统一修改时先用 ui.skins.getBindings 核对共享范围再改源。builtin:eggy:stud 只在皮肤内平铺。',
+        '清空对应直接图片后 ui.skins.bind 到 EUIImage.Image 或 EUIButton 所需字段。普通按钮只需 NormalImage，有视觉差异才增加状态。',
+        '交互脚本用 GetAttribute 读取实际绑定键并赋给对应字段，保留点击与禁用逻辑。',
+        'ui.skins.getBinding 核对引用，uie.skins.preview 按目标尺寸检查，uie.debug.get_diagnostics 查看 authoringIssues。能力缺失时报告平台或版本问题。',
+        '模拟主要操作并预览整页，检查主次、配色、长文案、留白对齐和遮挡，调整后用相同尺寸、数据和状态复查。制作与预览不上传、不写地图。',
+      ],
+      ...(args.detail !== 'summary' && { nodes: Object.fromEntries(skinClasses.map(c => [c, nodeDefinitions[c]])) }) },
+  }) };
   if (args.detail === 'summary') return { ...base, nodeTypes: selected, nodeDetails: 'Use get_capabilities({className}) for properties and allowed children, or omit filters for full capabilities.' };
   return { ...base, nodes: Object.fromEntries(selected.map(name => [name, strategy.nodes[name]])), parenting: Object.fromEntries(selected.map(parent => [parent, types.filter(child => strategy.canParent(strategy.createNode(parent), strategy.createNode(child)))])) };
 }

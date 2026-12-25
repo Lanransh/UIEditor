@@ -1,0 +1,81 @@
+{
+  "format": "eggy-skin",
+  "version": 1,
+  "id": "checker-inset",
+  "name": "多彩棋格 窗口 内嵌面板",
+  "size": {
+    "width": 760,
+    "height": 360
+  },
+  "images": [
+    {
+      "id": "normal",
+      "name": "底图",
+      "root": {
+        "id": "surface",
+        "className": "Frame",
+        "name": "底板",
+        "properties": {
+          "AutoLocalize": true,
+          "AnchorPoint": {
+            "x": 0,
+            "y": 0
+          },
+          "Rotation": 0,
+          "Visible": true,
+          "ZIndex": 1,
+          "LayoutOrder": 0,
+          "BackgroundColor3": "#202e40",
+          "ClipsDescendants": true,
+          "Position": {
+            "x": {
+              "scale": 0,
+              "offset": 4
+            },
+            "y": {
+              "scale": 0,
+              "offset": 4
+            }
+          },
+          "Size": {
+            "x": {
+              "scale": 1,
+              "offset": -8
+            },
+            "y": {
+              "scale": 1,
+              "offset": -8
+            }
+          },
+          "BackgroundTransparency": 0.12
+        },
+        "children": [
+          {
+            "id": "curve",
+            "className": "UICorner",
+            "name": "圆角",
+            "properties": {
+              "CornerRadius": {
+                "scale": 0,
+                "offset": 12
+              }
+            },
+            "children": []
+          },
+          {
+            "id": "border",
+            "className": "UIStroke",
+            "name": "轮廓",
+            "properties": {
+              "Color": "#101010",
+              "Thickness": 4,
+              "Transparency": 0,
+              "Enabled": true
+            },
+            "children": []
+          }
+        ]
+      }
+    }
+  ]
+}

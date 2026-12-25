@@ -8,6 +8,7 @@ import { axes, adaptFields } from './eggyAdapt';
 import { layoutOwner } from './eggy';
 import { moveNode, nodeDropParent, type NodeDropPosition } from './commands';
 import { BakeImageDialog } from './BakeImageDialog';
+import { SkinPanel } from './SkinPanel';
 
 const nodeIcons = import.meta.glob<string>('../assets/roblox-node-icons/*.png', { eager: true, query: '?url', import: 'default' });
 
@@ -286,6 +287,7 @@ export function NodeProperties({ editor }: { editor: DocumentEditor }) {
     <div className="property-field"><span>界面名称</span><StringInput disabled={editor.runtime.active} label="界面名称" value={editor.document.name} onChange={name => editor.execute('修改界面名称', document => ({ ...document, name }))} /></div>
     <div className="property-field"><span>节点名称</span><StringInput label="节点名称" value={node.name} onChange={name => editor.editProperty(node.id, 'Name', name)} /></div>
     <p className="property-note">{node.className} · <span title={node.id}>{node.id.slice(0, 8)}</span></p>
+    {!editor.runtime.active && ['EUIButton', 'EUIImage'].includes(node.className) && <SkinPanel editor={editor} field={PropertyField} />}
     {parent && <div className="property-field"><span>父节点</span><select disabled={editor.runtime.active} aria-label="父节点" value={parent.id} onChange={event => editor.reparent(event.target.value)}>{parents.map(value => <option key={value.id} value={value.id}>{value.name} · {value.className}</option>)}</select></div>}
     {layout && editor.strategy.nodes[node.className].category === 'object' && <p className="property-note">位置由 {layout.className} 控制；网格同时控制尺寸。请调整 LayoutOrder 或父容器布局。</p>}
     {editor.strategy.mode === 'eggy' && parent && <p className="property-note">左下原点，Y 向上。TouchEnabled 接收触摸，TouchDragEnabled 允许拖动，SwallowTouchEnabled 阻止下层响应。透明节点仍可挡住操作。</p>}

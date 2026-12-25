@@ -2,7 +2,15 @@ export interface UDim { scale: number; offset: number }
 export interface UDim2 { x: UDim; y: UDim }
 export interface Vector2 { x: number; y: number }
 export type PropertyValue = string[] | string | number | boolean | UDim | UDim2 | Vector2;
+export interface Skin {
+  format: 'eggy-skin'; version: 1; id: string; name: string;
+  size: { width: number; height: number };
+  images: { id: string; name: string; root: UINode }[];
+}
+export interface SkinBinding { skinId: string; images: { imageId: string; key: string; field?: string }[] }
+export interface SkinDraft { skin: Skin; base: string | null; removed?: true }
 export interface UINode {
+  skinBinding?: SkinBinding;
   id: string;
   className: string;
   name: string;
@@ -14,6 +22,8 @@ export interface UINode {
   miniAction?: string;
 }
 export interface UIDocument {
+  /** Working copy only. Saved separately from the interface. */
+  skinDrafts?: SkinDraft[];
   format: 'roblox-ui' | 'eggy-ui';
   version: 3;
   id: string;

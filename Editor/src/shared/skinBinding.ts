@@ -1,0 +1,67 @@
+import { allNodes, type Skin, type SkinBinding, type SkinDraft, type UIDocument, type UINode, type Vector2 } from './uiDocument';
+
+export function references(document: UIDocument, file: string | null) {
+  const rows: { file: string | null; documentId: string; path: string; nodeId: string; size: Vector2; binding: SkinBinding }[] = [];
+  function visit(node: UINode, path: string) {
+    if (node.skinBinding) rows.push({ file, documentId: document.id, path, nodeId: node.id, size: node.properties.Size as Vector2, binding: node.skinBinding });
+    node.children.forEach(child => visit(child, path + ' / ' + child.name));
+  }
+  visit(document.root, document.name);
+  return rows;
+}
+export interface SkinLibrary { entries: SkinDraft[]; uses: ReturnType<typeof references>; errors: string[] }
+export interface SkinRender { node: string; key: string; field?: string; png: string }
+
+export function exactKeys(value: unknown, keys: string[]) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) ||
+    Object.keys(value).length !== keys.length || keys.some(key => !Object.hasOwn(value, key))) throw Error('皮肤字段无效。');
+}
+export function skinId(id: string) {
+  if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id) || /^(con|aux|nul|prn|com\d|lpt\d)$/i.test(id)) throw Error('皮肤或图片 ID 无效。');
+}
+export function checkBinding(node: UINode, binding: SkinBinding) {
+  exactKeys(binding, ['skinId', 'images']);
+  skinId(binding.skinId);
+  const allowed = node.className === 'EUIButton' ? ['NormalImage', 'PressImage', 'DisableImage'] : node.className === 'EUIImage' ? ['Image'] : [];
+  if (!allowed.length || !Array.isArray(binding.images) || !binding.images.length) throw Error('皮肤需要绑定按钮或图片及至少一个键。');
+  const keys = new Set<string>(), fields = new Set<string>();
+  for (const item of binding.images) {
+    exactKeys(item, item?.field === undefined ? ['imageId', 'key'] : ['imageId', 'key', 'field']);
+    const { imageId, key, field } = item;
+    skinId(imageId);
+    if (typeof key !== 'string' || !key.trim() || key.includes('\0') || key !== key.trim() || keys.has(key)) throw Error(`${node.name} 皮肤键为空或重复：${key}`);
+    keys.add(key);
+    if (field === undefined) continue;
+    if (!allowed.includes(field) || fields.has(field) || node.properties[field] || node.eggyImages?.[field])
+      throw Error(`${node.name}.${field} 不可用或有多个来源，请先解除原图片绑定。`);
+    fields.add(field);
+  }
+}
+
+export function checkReferences(root: UINode, skins: Skin[]) {
+  function visit(node: UINode, path: string) {
+    const binding = node.skinBinding;
+    if (binding) {
+      checkBinding(node, binding);
+      const skin = skins.find(s => s.id === binding.skinId);
+      for (const image of binding.images) if (!skin?.images.some(i => i.id === image.imageId))
+        throw Error(`${path} (${node.id}) / ${image.field ?? 'skinBinding'} / ${image.key} 缺少皮肤图片 ${binding.skinId}/${image.imageId}，请重新绑定。`);
+    }
+    node.children.forEach(child => visit(child, path + ' / ' + child.name));
+  }
+  visit(root, root.name);
+}
+
+export function copySkin(source: Skin, name: string) {
+  const skin = structuredClone(source);
+  skin.id = crypto.randomUUID();
+  skin.name = name;
+  const ids = new Map<string, string>();
+  for (const image of skin.images) {
+    const id = crypto.randomUUID();
+    ids.set(image.id, id);
+    image.id = id;
+    for (const layer of allNodes(image.root)) layer.id = crypto.randomUUID();
+  }
+  return { skin, ids };
+}

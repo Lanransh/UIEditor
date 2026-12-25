@@ -72,152 +72,8 @@
                 "y": 285
               },
               "Size": {
-                "x": 1162,
-                "y": 570
-              },
-              "Anchor": {
-                "x": 0.5,
-                "y": 0.5
-              },
-              "Scale": {
-                "x": 1,
-                "y": 1
-              },
-              "Rotation": 0,
-              "Opacity": 0.7,
-              "LocalZOrder": 0,
-              "LayoutOrder": 0,
-              "LeftAdaptMode": 0,
-              "LeftAdaption": 0,
-              "RightAdaptMode": 0,
-              "RightAdaption": 0,
-              "AnchorXAdaptMode": 0,
-              "AnchorXAdaption": 0,
-              "BottomAdaptMode": 0,
-              "BottomAdaption": 0,
-              "TopAdaptMode": 0,
-              "TopAdaption": 0,
-              "AnchorYAdaptMode": 0,
-              "AnchorYAdaption": 0,
-              "TouchEnabled": false,
-              "TouchDragEnabled": false,
-              "SwallowTouchEnabled": true,
-              "FlippedX": false,
-              "FlippedY": false,
-              "Color": "#000000",
-              "Image": "official://image/11017"
-            },
-            "children": []
-          },
-          {
-            "id": "943cafac-d582-4536-9206-3379ba316d8e",
-            "className": "EUIImage",
-            "name": "LeftBorder",
-            "properties": {
-              "Visible": true,
-              "Position": {
-                "x": 2,
-                "y": 285
-              },
-              "Size": {
-                "x": 4,
-                "y": 570
-              },
-              "Anchor": {
-                "x": 0.5,
-                "y": 0.5
-              },
-              "Scale": {
-                "x": 1,
-                "y": 1
-              },
-              "Rotation": 0,
-              "Opacity": 1,
-              "LocalZOrder": 0,
-              "LayoutOrder": 0,
-              "LeftAdaptMode": 0,
-              "LeftAdaption": 0,
-              "RightAdaptMode": 0,
-              "RightAdaption": 0,
-              "AnchorXAdaptMode": 0,
-              "AnchorXAdaption": 0,
-              "BottomAdaptMode": 0,
-              "BottomAdaption": 0,
-              "TopAdaptMode": 0,
-              "TopAdaption": 0,
-              "AnchorYAdaptMode": 0,
-              "AnchorYAdaption": 0,
-              "TouchEnabled": false,
-              "TouchDragEnabled": false,
-              "SwallowTouchEnabled": true,
-              "FlippedX": false,
-              "FlippedY": false,
-              "Color": "#101010",
-              "Image": "official://image/11017"
-            },
-            "children": []
-          },
-          {
-            "id": "681ac10e-8119-4891-9280-766efb4217f5",
-            "className": "EUIImage",
-            "name": "RightBorder",
-            "properties": {
-              "Visible": true,
-              "Position": {
-                "x": 1168,
-                "y": 285
-              },
-              "Size": {
-                "x": 4,
-                "y": 570
-              },
-              "Anchor": {
-                "x": 0.5,
-                "y": 0.5
-              },
-              "Scale": {
-                "x": 1,
-                "y": 1
-              },
-              "Rotation": 0,
-              "Opacity": 1,
-              "LocalZOrder": 0,
-              "LayoutOrder": 0,
-              "LeftAdaptMode": 0,
-              "LeftAdaption": 0,
-              "RightAdaptMode": 0,
-              "RightAdaption": 0,
-              "AnchorXAdaptMode": 0,
-              "AnchorXAdaption": 0,
-              "BottomAdaptMode": 0,
-              "BottomAdaption": 0,
-              "TopAdaptMode": 0,
-              "TopAdaption": 0,
-              "AnchorYAdaptMode": 0,
-              "AnchorYAdaption": 0,
-              "TouchEnabled": false,
-              "TouchDragEnabled": false,
-              "SwallowTouchEnabled": true,
-              "FlippedX": false,
-              "FlippedY": false,
-              "Color": "#101010",
-              "Image": "official://image/11017"
-            },
-            "children": []
-          },
-          {
-            "id": "4af8ee59-80ee-4216-a542-01f04d8d227c",
-            "className": "EUIImage",
-            "name": "BottomBorder",
-            "properties": {
-              "Visible": true,
-              "Position": {
-                "x": 585,
-                "y": 2
-              },
-              "Size": {
                 "x": 1170,
-                "y": 4
+                "y": 570
               },
               "Anchor": {
                 "x": 0.5,
@@ -248,15 +104,25 @@
               "SwallowTouchEnabled": true,
               "FlippedX": false,
               "FlippedY": false,
-              "Color": "#101010",
-              "Image": "official://image/11017"
+              "Color": "#ffffff",
+              "Image": ""
             },
-            "children": []
+            "children": [],
+            "skinBinding": {
+              "skinId": "checker-panel",
+              "images": [
+                {
+                  "imageId": "normal",
+                  "key": "底图",
+                  "field": "Image"
+                }
+              ]
+            }
           },
           {
-            "id": "edd67391-e7a0-4778-a0f3-a7dddf824598",
+            "id": "124ecaa1-13b8-4682-8d46-c595df031ee9",
             "className": "EUIImage",
-            "name": "TitleBorder",
+            "name": "TitleSurface",
             "properties": {
               "Visible": true,
               "Position": {
@@ -296,202 +162,10 @@
               "SwallowTouchEnabled": true,
               "FlippedX": false,
               "FlippedY": false,
-              "Color": "#101010",
-              "Image": "official://image/11017"
-            },
-            "children": []
-          },
-          {
-            "id": "124ecaa1-13b8-4682-8d46-c595df031ee9",
-            "className": "EUIImage",
-            "name": "TitleSurface",
-            "properties": {
-              "Visible": true,
-              "Position": {
-                "x": 585,
-                "y": 622.5
-              },
-              "Size": {
-                "x": 1162,
-                "y": 97
-              },
-              "Anchor": {
-                "x": 0.5,
-                "y": 0.5
-              },
-              "Scale": {
-                "x": 1,
-                "y": 1
-              },
-              "Rotation": 0,
-              "Opacity": 1,
-              "LocalZOrder": 0,
-              "LayoutOrder": 0,
-              "LeftAdaptMode": 0,
-              "LeftAdaption": 0,
-              "RightAdaptMode": 0,
-              "RightAdaption": 0,
-              "AnchorXAdaptMode": 0,
-              "AnchorXAdaption": 0,
-              "BottomAdaptMode": 0,
-              "BottomAdaption": 0,
-              "TopAdaptMode": 0,
-              "TopAdaption": 0,
-              "AnchorYAdaptMode": 0,
-              "AnchorYAdaption": 0,
-              "TouchEnabled": false,
-              "TouchDragEnabled": false,
-              "SwallowTouchEnabled": true,
-              "FlippedX": false,
-              "FlippedY": false,
-              "Color": "#df1a23",
-              "Image": "official://image/11017"
+              "Color": "#ffffff",
+              "Image": ""
             },
             "children": [
-              {
-                "id": "3636c524-7a7d-4ea6-a9dd-d88edba3f7ea",
-                "className": "EUIImage",
-                "name": "TitleStud",
-                "properties": {
-                  "Visible": true,
-                  "Position": {
-                    "x": 581,
-                    "y": 48.5
-                  },
-                  "Size": {
-                    "x": 1162,
-                    "y": 97
-                  },
-                  "Anchor": {
-                    "x": 0.5,
-                    "y": 0.5
-                  },
-                  "Scale": {
-                    "x": 1,
-                    "y": 1
-                  },
-                  "Rotation": 0,
-                  "Opacity": 0.76,
-                  "LocalZOrder": 0,
-                  "LayoutOrder": 0,
-                  "LeftAdaptMode": 0,
-                  "LeftAdaption": 0,
-                  "RightAdaptMode": 0,
-                  "RightAdaption": 0,
-                  "AnchorXAdaptMode": 0,
-                  "AnchorXAdaption": 0,
-                  "BottomAdaptMode": 0,
-                  "BottomAdaption": 0,
-                  "TopAdaptMode": 0,
-                  "TopAdaption": 0,
-                  "AnchorYAdaptMode": 0,
-                  "AnchorYAdaption": 0,
-                  "TouchEnabled": false,
-                  "TouchDragEnabled": false,
-                  "SwallowTouchEnabled": true,
-                  "FlippedX": false,
-                  "FlippedY": false,
-                  "Color": "#ffffff",
-                  "Image": "builtin:eggy:stud"
-                },
-                "children": []
-              },
-              {
-                "id": "905b215c-22a9-4e13-a443-96c6fa94bb43",
-                "className": "EUIImage",
-                "name": "TitleHighlight",
-                "properties": {
-                  "Visible": true,
-                  "Position": {
-                    "x": 581,
-                    "y": 95.5
-                  },
-                  "Size": {
-                    "x": 1162,
-                    "y": 3
-                  },
-                  "Anchor": {
-                    "x": 0.5,
-                    "y": 0.5
-                  },
-                  "Scale": {
-                    "x": 1,
-                    "y": 1
-                  },
-                  "Rotation": 0,
-                  "Opacity": 0.42,
-                  "LocalZOrder": 0,
-                  "LayoutOrder": 0,
-                  "LeftAdaptMode": 0,
-                  "LeftAdaption": 0,
-                  "RightAdaptMode": 0,
-                  "RightAdaption": 0,
-                  "AnchorXAdaptMode": 0,
-                  "AnchorXAdaption": 0,
-                  "BottomAdaptMode": 0,
-                  "BottomAdaption": 0,
-                  "TopAdaptMode": 0,
-                  "TopAdaption": 0,
-                  "AnchorYAdaptMode": 0,
-                  "AnchorYAdaption": 0,
-                  "TouchEnabled": false,
-                  "TouchDragEnabled": false,
-                  "SwallowTouchEnabled": true,
-                  "FlippedX": false,
-                  "FlippedY": false,
-                  "Color": "#ffffff",
-                  "Image": "official://image/11017"
-                },
-                "children": []
-              },
-              {
-                "id": "01f645ee-6790-4fda-a53d-3df7a6429688",
-                "className": "EUIImage",
-                "name": "TitleEdge",
-                "properties": {
-                  "Visible": true,
-                  "Position": {
-                    "x": 581,
-                    "y": 3
-                  },
-                  "Size": {
-                    "x": 1162,
-                    "y": 6
-                  },
-                  "Anchor": {
-                    "x": 0.5,
-                    "y": 0.5
-                  },
-                  "Scale": {
-                    "x": 1,
-                    "y": 1
-                  },
-                  "Rotation": 0,
-                  "Opacity": 0.8,
-                  "LocalZOrder": 0,
-                  "LayoutOrder": 0,
-                  "LeftAdaptMode": 0,
-                  "LeftAdaption": 0,
-                  "RightAdaptMode": 0,
-                  "RightAdaption": 0,
-                  "AnchorXAdaptMode": 0,
-                  "AnchorXAdaption": 0,
-                  "BottomAdaptMode": 0,
-                  "BottomAdaption": 0,
-                  "TopAdaptMode": 0,
-                  "TopAdaption": 0,
-                  "AnchorYAdaptMode": 0,
-                  "AnchorYAdaption": 0,
-                  "TouchEnabled": false,
-                  "TouchDragEnabled": false,
-                  "SwallowTouchEnabled": true,
-                  "FlippedX": false,
-                  "FlippedY": false,
-                  "Color": "#1f0004",
-                  "Image": "official://image/11017"
-                },
-                "children": []
-              },
               {
                 "id": "3b7335f0-aef1-4a1f-bea2-8f9350e28792",
                 "className": "EUITextLabel",
@@ -499,8 +173,8 @@
                 "properties": {
                   "Visible": true,
                   "Position": {
-                    "x": 581,
-                    "y": 51
+                    "x": 585,
+                    "y": 55
                   },
                   "Size": {
                     "x": 974,
@@ -553,55 +227,17 @@
                 },
                 "children": []
               }
-            ]
-          },
-          {
-            "id": "0e79b039-28cf-4c54-9a16-7664f88a0ac9",
-            "className": "EUIImage",
-            "name": "CloseBorder",
-            "properties": {
-              "Visible": true,
-              "Position": {
-                "x": 1116,
-                "y": 622.5
-              },
-              "Size": {
-                "x": 78,
-                "y": 78
-              },
-              "Anchor": {
-                "x": 0.5,
-                "y": 0.5
-              },
-              "Scale": {
-                "x": 1,
-                "y": 1
-              },
-              "Rotation": 0,
-              "Opacity": 1,
-              "LocalZOrder": 0,
-              "LayoutOrder": 0,
-              "LeftAdaptMode": 0,
-              "LeftAdaption": 0,
-              "RightAdaptMode": 0,
-              "RightAdaption": 0,
-              "AnchorXAdaptMode": 0,
-              "AnchorXAdaption": 0,
-              "BottomAdaptMode": 0,
-              "BottomAdaption": 0,
-              "TopAdaptMode": 0,
-              "TopAdaption": 0,
-              "AnchorYAdaptMode": 0,
-              "AnchorYAdaption": 0,
-              "TouchEnabled": false,
-              "TouchDragEnabled": false,
-              "SwallowTouchEnabled": true,
-              "FlippedX": false,
-              "FlippedY": false,
-              "Color": "#101010",
-              "Image": "official://image/11017"
-            },
-            "children": []
+            ],
+            "skinBinding": {
+              "skinId": "checker-title",
+              "images": [
+                {
+                  "imageId": "normal",
+                  "key": "底图",
+                  "field": "Image"
+                }
+              ]
+            }
           },
           {
             "id": "89e7850b-88e7-4a34-844c-6a7d1454bfed",
@@ -650,7 +286,7 @@
               "ButtonText": "",
               "ButtonTextFontSize": 34,
               "ButtonTextColor": "#ffffff",
-              "ButtonNormalColor": "#67ed14",
+              "ButtonNormalColor": "#ffffff",
               "ButtonDisableColor": "#b9c9df",
               "ButtonPressColor": "#429506",
               "NormalImage": "",
@@ -719,14 +355,24 @@
                 },
                 "children": []
               }
-            ]
+            ],
+            "skinBinding": {
+              "skinId": "checker-close",
+              "images": [
+                {
+                  "imageId": "normal",
+                  "key": "正常图片",
+                  "field": "NormalImage"
+                }
+              ]
+            }
           }
         ]
       }
     ]
   },
   "scripts": {
-    "source": "local root = ...\nlocal view = {}\n\n-- 关闭只影响当前模拟窗口，停止或重置恢复设计态。\nfunction view:OnReady()\n    assert(not self._connections, \"模板已经绑定\")\n    local panel = assert(root:FindFirstChild(\"MediumWindowGroup\"), \"缺少 MediumWindowGroup\")\n    self._connections = {}\n    local close = assert(panel:FindFirstChild(\"Close\"), \"缺少 MediumWindowGroup.Close\")\n    close.TouchEnabled = true\n    self._connections.Close = close.OnClicked:Connect(function()\n        panel.Visible = false\n        self:EmitUIAction(\"Close\", {})\n    end)\nend\n\n-- 由接入层处理动作，模板不执行业务。\n-- @param action string 稳定操作名\n-- @param payload table 必要动作参数\nfunction view:EmitUIAction(action, payload)\n    self:OnUIAction(action, payload)\nend\n\n-- 销毁时释放本组件的事件连接。\nfunction view:Dtor()\n    for name, connection in pairs(self._connections) do\n        connection:Disconnect()\n    end\n    self._connections = nil\nend\n\nreturn view",
+    "source": "local root = ...\nlocal view = {}\n\n-- 关闭只影响当前模拟窗口，停止或重置恢复设计态。\nfunction view:OnReady()\n    assert(not self._connections, \"模板已经绑定\")\n    local panel = assert(root:FindFirstChild(\"MediumWindowGroup\"), \"缺少 MediumWindowGroup\")\n    local body = assert(panel:FindFirstChild(\"PopupPanel\"), \"缺少 PopupPanel\")\n    body.Image = assert(body:GetAttribute(\"底图\"), \"PopupPanel 缺少底图\")\n    local surface = assert(panel:FindFirstChild(\"TitleSurface\"), \"缺少 TitleSurface\")\n    surface.Image = assert(surface:GetAttribute(\"底图\"), \"TitleSurface 缺少底图\")\n    self._connections = {}\n    local close = assert(panel:FindFirstChild(\"Close\"), \"缺少 MediumWindowGroup.Close\")\n    close.NormalImage = assert(close:GetAttribute(\"正常图片\"), \"按钮缺少正常图片\")\n    close.TouchEnabled = true\n    self._connections.Close = close.OnClicked:Connect(function()\n        panel.Visible = false\n        self:EmitUIAction(\"Close\", {})\n    end)\nend\n\n-- 由接入层处理动作，模板不执行业务。\n-- @param action string 稳定操作名\n-- @param payload table 必要动作参数\nfunction view:EmitUIAction(action, payload)\n    self:OnUIAction(action, payload)\nend\n\n-- 销毁时释放本组件的事件连接。\nfunction view:Dtor()\n    for name, connection in pairs(self._connections) do\n        connection:Disconnect()\n    end\n    self._connections = nil\nend\n\nreturn view",
     "integration": "local root, view = ...\n\n-- 模拟动作只输出日志，不触发真实业务。\n-- @param action string 关闭动作 Close\n-- @param payload table 模板无业务参数\nfunction view:OnUIAction(action, payload)\n    print(\"模板预览: \" .. action)\nend\n\nview:OnReady()\nreturn view"
   }
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { prepareEggy, type EggyTarget, type EggyTask, type EggyRequest, type ImageGroup } from '../shared/eggyExport';
-import { bindGroup, connectEggy, imageRequest, sendEggy, taskMessage } from './eggyDelivery';
+import { legacyImages, type EggyTarget, type EggyTask, type EggyRequest, type ImageGroup } from '../shared/eggyExport';
+import { bindGroup, connectEggy, deliveryPlan, imageRequest, sendEggy, taskMessage } from './eggyDelivery';
 import type { DocumentEditor } from './useDocumentEditor';
 import { UploadModal } from './ImageUploadDialog';
 import { MissingImages } from './RobloxImportDialog';
@@ -113,7 +113,8 @@ function UploadStep({ editor, group, initial, index, total, next, onClose }: Pro
 export function EggyExportDialog({ editor, onClose }: Props) {
   const d = useDelivery(editor, editor.projectPath + ':export:' + editor.document.id);
   const { target, task, busy } = d;
-  const [plan, setPlan] = useState<Awaited<ReturnType<typeof prepareEggy>>>();
+  const [plan, setPlan] = useState<Awaited<ReturnType<typeof deliveryPlan>>>();
+  const legacy = legacyImages(editor.document);
   const [problem, setProblem] = useState('');
   const [uploads, setUploads] = useState<ImageGroup[]>();
   const waiting = task?.state === 'running' || task?.state === 'unknown';
@@ -121,11 +122,11 @@ export function EggyExportDialog({ editor, onClose }: Props) {
     if (uploads || task) return;
     let active = true;
     setPlan(undefined); setProblem('');
-    void prepareEggy(editor.document, editor.imageAssets, editor.projectId).then(result => {
+    void deliveryPlan(editor.document, editor.imageAssets, editor.projectId, target).then(result => {
       if (active) setPlan(result);
     }).catch(error => { if (active) setProblem(String(error)); });
     return () => { active = false; };
-  }, [editor.document, editor.imageAssets, uploads, task]);
+  }, [editor.document, editor.imageAssets, uploads, task, target]);
   function submit() {
     return d.run(async () => {
       if (!target) return;
@@ -136,10 +137,10 @@ export function EggyExportDialog({ editor, onClose }: Props) {
         return;
       }
       const images = await editor.refreshImages();
-      const fresh = await prepareEggy(editor.history.inspect().state, images, editor.projectId);
+      const fresh = await deliveryPlan(editor.history.inspect().state, images, editor.projectId, target);
       if (fresh.missing.length) { setPlan(fresh); return; }
       for (const group of fresh.reused) await bindGroup(editor, group, fresh.known.get(group.sha256)!);
-      await d.deliver({ target, taskId: crypto.randomUUID(), action: 'export', document: fresh.snapshot });
+      await d.deliver({ target, taskId: crypto.randomUUID(), action: 'export', document: fresh.snapshot, attributes: fresh.attributes });
     });
   }
   useEffect(() => {
@@ -153,13 +154,15 @@ export function EggyExportDialog({ editor, onClose }: Props) {
     <h2>导出到蛋仔 · {editor.document.name}</h2>
     {d.info}
     {problem && <p role="alert">{problem}</p>}
+    {!!legacy.length && <details><summary>旧 Stud、官方图和仅有线上地址的图片（{legacy.length}）</summary>
+      {legacy.map((label, i) => <p key={i}>{label}</p>)}</details>}
     {plan?.warnings.map((warning, i) => <p key={i}>{warning}</p>)}
     {missing.length ? <MissingImages busy={busy} offline={!target} onClose={onClose}
       images={missing.map((group, i) => ({ key: String(i), dataUrl: group.preview, name: group.name,
         nodePaths: group.uses.map(use => use.path), blocked: group.blocked }))}
       onUpload={i => setUploads([missing[i]])} onAll={() => setUploads(missing)}>{d.reconnect}</MissingImages> : <>
       {task?.state === 'success' ? <p>请在蛋仔世界编辑器保存地图。</p> : waiting ? <p>取消等待不会撤销已开始的写入。</p>
-        : <p>将覆盖同名画布及生成脚本。内嵌图片上传后请另行保存界面。</p>}
+        : <p>将提交画布与交互脚本。重复导出时由 Kit 核对画布和属性归属。内嵌图片上传后请另行保存界面。</p>}
       <div className="new-interface-actions">{d.reconnect}
         {task && task.state !== 'success' && <button disabled={busy || !target || task.state === 'running'} onClick={submit}>{waiting ? '继续查询' : '重新投递 UI'}</button>}
         <button disabled={busy} onClick={onClose}>{waiting ? '取消等待' : '关闭'}</button>

@@ -1,3 +1,7 @@
+import { useEffect, useState } from 'react';
+import { allNodes, type UIDocument } from '../shared/uiDocument';
+import type { SkinRender } from '../shared/skinBinding';
+import type { ImageAsset } from '../shared/imageAssets';
 import type { PreviewRect } from './strategy';
 import type { PointerEvent } from 'react';
 import type { UINode, Vector2 } from '../shared/uiDocument';
@@ -5,6 +9,10 @@ import { eggyLayout, managed } from './eggy';
 import studTile from '../assets/images/StudTile.png';
 
 interface Props {
+  renderLayer?: (node: UINode, field: string, rect: PreviewRect) => React.ReactNode;
+  pressed?: string;
+  design?: UIDocument;
+  assets?: ImageAsset[];
   root: UINode;
   canvas: { width: number; height: number };
   selected?: UINode;
@@ -13,7 +21,18 @@ interface Props {
   onResize?: (event: PointerEvent, node: UINode) => void;
 }
 
-export function EggyPreview({ canvas, root, selected, running, onDown, onResize }: Props) {
+export function EggyPreview({ canvas, root, selected, running, onDown, onResize, design, assets, pressed, renderLayer }: Props) {
+  const [images, setImages] = useState<SkinRender[]>([]);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    setImages([]); setError('');
+    if (!design || !allNodes(design.root).some(n => n.skinBinding)) return;
+    let current = true;
+    const frame = requestAnimationFrame(() => void window.imageAssets.skinImages(design).then(result => {
+      if (current) result.ok ? setImages(result.value) : setError(result.error);
+    }));
+    return () => { current = false; cancelAnimationFrame(frame); };
+  }, [design, assets]);
   function children(parent: UINode, width: number, height: number, table?: Map<string, PreviewRect>) {
     const rects = table ?? eggyLayout(parent, width, height);
     return parent.children.map(node => {
@@ -23,9 +42,12 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize 
       const a = p.Anchor as Vector2, scale = p.Scale as Vector2, shadow = p.ShadowOffset as Vector2;
       const button = type === 'EUIButton', ring = type === 'EUIProgressTimer', bar = type === 'EUILoadingBar';
       const studs = type === 'EUIImage' && p.Image === 'builtin:eggy:stud';
-      const field = button ? p.Disabled ? 'DisableImage' : 'NormalImage' : type === 'EUIClippingNode' ? 'ClippingImage' : 'Image';
+      const has = (key: string) => p[key] || node.eggyImages?.[key] || images.some(img => img.node === node.id && img.field === key);
+      const field = button ? p.Disabled && has('DisableImage') ? 'DisableImage' : !p.Disabled && pressed === node.id && has('PressImage') ? 'PressImage' : 'NormalImage' : type === 'EUIClippingNode' ? 'ClippingImage' : 'Image';
+      const layer = renderLayer?.(node, field, rect);
       const raw = p[field];
-      const png = node.eggyImages?.[field]?.preview ?? (typeof raw === 'string' && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(raw) ? raw : undefined);
+      const png = (!running ? images.find(img => img.node === node.id && img.field === field)?.png : undefined)
+        ?? node.eggyImages?.[field]?.preview ?? (typeof raw === 'string' && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(raw) ? raw : undefined);
       const fill = png ? '#000' : p.Color;
       const progress = bar ? `linear-gradient(to ${p.Direction ? 'left' : 'right'}, ${fill} ${p.Percent}%, ${png ? 'transparent' : '#0002'} 0%)`
         : ring ? p.Direction ? `conic-gradient(transparent ${100 - Number(p.Percent)}%, ${fill} 0%)`
@@ -40,17 +62,17 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize 
           transformOrigin: `${a.x * 100}% ${(1 - a.y) * 100}%`,
           transform: `rotate(${p.Rotation}deg) scale(${scale.x}, ${scale.y})`,
           cursor: running ? p.TouchDragEnabled ? 'grab' : p.TouchEnabled ? 'pointer' : 'default' : undefined,
-          outline: !running && !text && !bar && !ring && type !== 'EUIImage' ? '1px dashed #54778b88' : undefined,
+          outline: !running && !renderLayer && !text && !bar && !ring && !png && type !== 'EUIImage' ? '1px dashed #54778b88' : undefined,
         }}>
         <div data-eui-hit={node.id} data-eui-drag={p.TouchEnabled && p.TouchDragEnabled ? 'true' : undefined} style={{ position: 'absolute', inset: 0, display: 'grid', overflow: 'hidden',
           transform: `scale(${p.FlippedX ? -1 : 1}, ${p.FlippedY ? -1 : 1})`,
-          background: button && !png ? String(p.Disabled ? p.ButtonDisableColor : p.ButtonNormalColor)
+          background: layer ? undefined : button && !png ? String(p.Disabled ? p.ButtonDisableColor : p.ButtonNormalColor)
             : studs ? `url("${studTile}") repeat 0 0 / 40px 40px`
             : png ? `url("${png}") center / contain no-repeat`
             : type === 'EUIImage' ? String(p.Color) : type === 'EUIInputField' ? '#fff'
             : progress,
           maskImage: png ? progress : undefined,
-          borderRadius: ring ? '50%' : button ? 10 : 0,
+          borderRadius: ring ? '50%' : button && !png && !layer ? 10 : 0,
           color: String(p.ButtonTextColor ?? (!p.Text && p.PlaceHolderTextColor || p.TextColor || '#233755')),
           fontSize: Number(p.ButtonTextFontSize ?? p.FontSize ?? 16), fontStyle: p.ItalicEnabled ? 'italic' : undefined,
           textShadow: p.ShadowEnabled ? `${shadow.x}px ${-shadow.y}px ${p.ShadowColor}` : undefined,
@@ -60,7 +82,7 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize 
           justifyItems: ['start', 'center', 'end'][Number(p.TextHorizontalAlignment ?? 1)],
           alignItems: ['start', 'center', 'end'][Number(p.TextVerticalAlignment ?? 1)],
           fontWeight: p.FontSize ? 700 : undefined,
-        }}>{p.GradientEnabled ? <>
+        }}>{layer}{p.GradientEnabled ? <>
           {p.OutlineEnabled && <span aria-hidden style={{ gridArea: '1 / 1', color: 'transparent' }}>{text}</span>}
           <span style={{
           gridArea: '1 / 1', WebkitTextStroke: '0',
@@ -75,5 +97,8 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize 
       </div>;
     });
   }
-  return <>{!!root.properties.Visible && children(root, canvas.width, canvas.height)}</>;
+  const pending = design && !images.length && !error && allNodes(design.root).some(node => node.skinBinding);
+  return <>{!!root.properties.Visible && children(root, canvas.width, canvas.height)}
+    {pending && <span hidden data-skin-pending />}
+    {error && <div role="alert" data-skin-error>{error}</div>}</>;
 }

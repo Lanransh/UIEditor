@@ -5,6 +5,7 @@ import type { DocumentEditor } from './useDocumentEditor';
 import { getNode, nodeTree, findNodes, integer, type AutomationRequest } from '../shared/automation';
 import { findNode, allNodes, type UIDocument } from '../shared/uiDocument';
 import { getCapabilities } from './automationCapabilities';
+import { eggyAuthoringIssues } from './eggyAuthoring';
 import { documentCommand } from './commands';
 import { resolveImageAssets } from '../shared/imageAssets';
 import { executeRuntimeBatch } from '../shared/runtime-batch';
@@ -48,10 +49,27 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
           finally { f.busy(false); }
         }
         if (!e.hasDocument && !['uie.editor.get_state', 'uie.editor.get_capabilities', 'uie.document.list', 'uie.document.delete', 'uie.document.new', 'uie.document.open', 'uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import', 'uie.debug.get_diagnostics'].includes(request.name)) throw new Error('请先新建或打开界面。');
-        if (e.strategy.mode === 'eggy' && (request.name.startsWith('uie.assets.') || request.name === 'uie.document.export')) {
+        if (e.strategy.mode === 'eggy' && ['uie.assets.configure', 'uie.assets.import', 'uie.document.export'].includes(request.name)) {
           throw new Error('蛋仔工程不支持 Roblox 图片资产工具或界面导出。');
         }
         switch (request.name) {
+          case 'uie.skins.preview': {
+            if (e.strategy.mode !== 'eggy') throw Error('请先打开蛋仔工程。');
+            const result = await window.imageAssets.skins(h.state.skinDrafts);
+            if (!result.ok) throw Error(result.error);
+            const skin = result.value.entries.find(entry => entry.skin.id === a.skinId)?.skin;
+            if (!skin) throw Error('皮肤 ID 不存在。');
+            const width = Number(a.width ?? skin.size.width), height = Number(a.height ?? skin.size.height);
+            const previews = [];
+            for (const image of skin.images) {
+              if (a.imageId !== undefined && a.imageId !== image.id) continue;
+              const output = await window.imageAssets.renderSkin(image.root, width, height);
+              if (!output.ok) throw Error(image.name + '：' + output.error);
+              previews.push({ imageId: image.id, name: image.name, width, height, png: output.value.split(',')[1] });
+            }
+            if (!previews.length) throw Error('没有对应的命名图片。');
+            return { skinId: skin.id, previews };
+          }
           case 'uie.runtime.batch': return { ...await executeRuntimeBatch(a, handle, () => current.current.editor.runtime.inspect().frame, verify, () => current.current.editor.runtime.inspect().interaction), ...state() };
           case 'uie.editor.get_state': return { ...state(), ...(a.detail === 'full' ? { document: e.hasDocument ? resolved() : null } : { nodeCount: e.hasDocument ? allNodes(h.state.root).length : 0 }) };
           case 'uie.assets.search': case 'uie.assets.get': {
@@ -137,7 +155,9 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
             writable(); f.busy(true);
             try {
               const document = await e.refreshSavedDocument(), revision = e.history.inspect().revision;
-              const result = await window.automation.invoke('file:save', { document, relativePath: a.relativePath }); verify(revision); f.markSaved(result.document, result.path); return state();
+              const result = await window.automation.invoke('file:save', { document, relativePath: a.relativePath }); verify(revision);
+              if (document.skinDrafts) e.history.reset(result.document);
+              f.markSaved(result.document, result.path); return state();
             } finally { f.busy(false); }
           }
           case 'uie.document.export': {
@@ -185,7 +205,12 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
           }
           case 'uie.debug.get_diagnostics': {
             const runtime = e.runtime.inspect(), cursor = integer(a.cursor, 0, 0, Number.MAX_SAFE_INTEGER);
-            return { ...state(), connected: true, interaction: runtime.interaction, lastError: lastError.current, logs: runtime.logs.filter(log => log.cursor > cursor), cursor: runtime.cursor, truncated: cursor < (runtime.logs[0]?.cursor ?? runtime.cursor + 1) - 1 };
+            const diagnostics = { ...state(), connected: true, interaction: runtime.interaction, lastError: lastError.current, logs: runtime.logs.filter(log => log.cursor > cursor), cursor: runtime.cursor, truncated: cursor < (runtime.logs[0]?.cursor ?? runtime.cursor + 1) - 1 };
+            if (e.strategy.mode !== 'eggy' || !e.hasDocument) return diagnostics;
+            const doc = resolved();
+            const library = allNodes(doc.root).some(n => n.skinBinding) ? await window.imageAssets.skins(doc.skinDrafts) : undefined;
+            return { ...diagnostics, authoringIssues: eggyAuthoringIssues(doc, e.inspectImages(), e.projectId,
+              library?.ok ? library.value.entries.map(entry => entry.skin) : [], library && !library.ok ? library.error : undefined) };
           }
           case 'uie.debug.screenshot': {
             window.dispatchEvent(new Event('uie:screenshot-start'));
@@ -193,6 +218,14 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
               await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
               if (!alive) throw new Error('编辑会话已关闭。');
               const canvas = document.querySelector<HTMLElement>('.canvas-viewport'); if (!canvas) throw new Error('画布不可见。');
+              const deadline = performance.now() + 10000;
+              while (canvas.querySelector('[data-skin-pending]')) {
+                if (!alive || !canvas.isConnected) throw Error('画布已关闭。');
+                if (performance.now() > deadline) throw Error('皮肤仍在烘焙，请稍后重新截图。');
+                await new Promise(requestAnimationFrame);
+              }
+              const error = canvas.querySelector('[data-skin-error]');
+              if (error) throw Error(error.textContent ?? '皮肤预览失败。');
               const rect = canvas.getBoundingClientRect();
               return await window.automation.invoke('screenshot', { rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, zoom: Number(canvas.dataset.zoom) });
             } finally { window.dispatchEvent(new Event('uie:screenshot-end')); }

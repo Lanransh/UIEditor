@@ -19,6 +19,32 @@ ui.nodes.setProperties(button.id, {ButtonText="重生", ButtonNormalColor=Color3
 
 4. 用 `uie.debug.screenshot` 核对布局，按运行 API 预览 Lua 5.4 脚本。停止预览后用 `uie.document.save` 保存并重开核对。制作代码不写入运行脚本。
 
+## 工程皮肤
+
+先按同类页面与风格规范设计，再用 `ui.skins.list` 和 `ui.skins.get` 选图。相符时直接复用，局部变化用下文的 duplicate，造型不合适才按示例新建。缺少 skins 能力时核对平台和版本。绑定前清空对应字段的直接图片和资产引用。装饰图绑定 EUIImage.Image 或实际需要的 EUIButton 图片字段。普通按钮只绑定 NormalImage，脚本只读已绑定键。
+
+EUI 节点用 `ui.nodes`。皮肤图层只用 `skin.nodes`，支持类型见 `uie.editor.get_capabilities` 的 `skins.nodes`。在当前界面中用 Luau 试运行，再正式执行，重新读取生成的 ID。以下示例只制作一张图。
+
+```lua
+local button = ui.nodes.create("EUIButton", {
+    name="ClaimButton", properties={Size=Vector2.new(300,80), ButtonText="领取", TouchEnabled=true}
+})
+local skin = ui.skins.create({name="领取", width=300, height=80})
+local box = skin.nodes.create("Frame", {properties={
+    Size=UDim2.fromScale(1,1), BackgroundColor3=Color3.fromHex("#52D638"), ClipsDescendants=true
+}})
+skin.nodes.create("UICorner", {parentId=box.id, name="底板圆角", properties={CornerRadius=UDim.new(0,12)}})
+local imageId = skin.setSource("绿色底图", box.id)
+ui.skins.bind(button.id, skin.id, {{imageId=imageId, key="正常图片", field="NormalImage"}})
+print(button.id, skin.id, imageId)
+```
+
+用 `uie.skins.preview({skinId,imageId,width:300,height:80})` 只读查看，省略 imageId 返回全部图片。纹理用 `uie.assets.search` 查询本地资产，创建 ImageLabel 后调用 `skin.assets.apply(layer.id,assetId)`，显式设置 BackgroundTransparency、ScaleType 和 TileSize。凸点可选 `builtin:eggy:stud`、`Tile`、`UDim2.fromOffset(40,40)`。
+
+通过 `ui.skins.list({name,offset,limit}).skins` 查找。用 `ui.skins.getBinding(nodeId)` 反查，`ui.skins.getBindings(skinId)` 返回 uses、complete 和 errors。修改前确认共享范围，使用 `ui.skins.get(skinId).getSource(imageId).nodes` 的 find、get 和 setProperties 精确定位。只改一个节点时，`local copy, ids = ui.skins.duplicate(skinId,newName)`，用 `ids[原图片ID]` 逐项重绑，保留 key 和 field。解除绑定用 `ui.skins.unbind(nodeId)`。保存解除引用后才可用 `skin.removeSource(imageId)` 或 `ui.skins.remove(skinId)`。修改随界面保存。
+
+在已有 View 初始化处合并 `button.NormalImage = assert(button:GetAttribute("正常图片"), "领取按钮缺少正常图片")`。动态按钮从指定模板读取。三态及已领取图分别绑定后再使用，列表复用时每次刷新都重设 DisableImage。保留原返回值和事件清理。导出不会自动注入初始化代码。
+
 ## 在世界编辑器中制作原生节点
 
 本机官方技能 eggy-se-ui-dev 负责区分编辑态、客户端和试玩。以下 CLI 与 EUIService 仅用于原生地图操作。
@@ -39,14 +65,14 @@ ui.nodes.setProperties(button.id, {ButtonText="重生", ButtonNormalColor=Color3
 ## 读取已保存的界面与图片
 
 1. 项目 UI 从 interfaces/ 打开，模板从 styles/templates/ 查看。核对目录、节点树和脚本，不凭展示名称或缩略图定位。
-2. 官方图片使用已核实的 `official://image/` 地址。核对节点、用途、比例和资源权限。App 占位与原生加载分别验收。
+2. 内容图只用项目自有图片，禁止新增 `official://`。旧引用和业务节点上的 Stud 会阻断新协议导出，报告路径和字段。独立图片缺少原图时保留本工程可复用的有效地址并说明缺口。
 
 ## 导入本地图片
 
 App 可在 `EUIImage.Image` 使用已获授权的小型 PNG 预览图（`data:image/png;base64,...`），
-保持比例居中显示。此值仅用于 App 预览，不传给原生 API。接入地图前逐项换成核实的蛋仔图片地址。
+保持比例居中显示。此值不直接传给原生 API。交付时核对项目自有图片地址。
 
-缺少可用地址时保留可替换的图片节点，记录资源缺口。不要将本机路径或 `builtin:eggy:stud` 传给原生 API。App 的 Stud 使用小图平铺；地图中换用已核实的纹理，缺失时保留底色、高光和压边并说明差异。
+缺少可用地址时保留可替换的图片节点，记录资源缺口。Stud 仅在皮肤内部小图平铺。不要将本机路径或 `builtin:eggy:stud` 传给原生 API。制作与预览不上传、不写地图。
 
 ## 运行时测试列表
 

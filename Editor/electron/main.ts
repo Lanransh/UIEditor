@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } from 'electron';
 import { join, dirname, basename, relative, isAbsolute } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { mkdir, stat, writeFile, rename } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -8,10 +8,10 @@ import { pathToFileURL } from 'node:url';
 import { miniTree, miniFiles, nodeKeys } from './mini/nodes';
 import { writeMiniExport } from './mini/nodeIds';
 import { makePresentation } from './mini/presentation';
-import { miniExportPresentation } from '../src/shared/uiDocument';
+import { allNodes, findNode, miniExportPresentation, type UIDocument, type UINode } from '../src/shared/uiDocument';
 import { createProject, describeError, openProject, RecentProjects } from './projects';
 import type { Project, Result, RecentProjectView } from '../src/shared/project';
-import { readDocument, writeDocument, safeFileName, listDocumentAssets, openDocumentAsset, moveDocumentAsset, deleteDocumentAsset, listTemplateFolders, templateFolderPath, documentAssetDirectory, documentBundlePath, saveDocumentBundle } from './documents';
+import { readDocument, writeDocument, safeFileName, listDocumentAssets, openDocumentAsset, moveDocumentAsset, deleteDocumentAsset, listTemplateFolders, templateFolderPath, documentAssetDirectory, documentBundlePath, saveDocumentBundle, checkPermanentDocument } from './documents';
 import { projectStrategy, robloxStrategy } from '../src/editor/roblox';
 import { RuntimeManager } from './runtime/manager';
 import { RuntimeError } from './runtime/platform';
@@ -19,14 +19,16 @@ import { ToolkitClient } from './toolkit';
 import { AutomationReader } from './automation-reader';
 import { getNode, nodeTree, findNodes, integer } from '../src/shared/automation';
 import { documentLocation } from '../src/shared/documents';
-import type { UIDocument } from '../src/shared/uiDocument';
-import { findNode } from '../src/shared/uiDocument';
 import { startBridge } from './automation-bridge';
 import { executeCode, getCodeAdapter } from './code-executor';
 import { openInterface, saveInterface, fileVersion } from './automation-files';
 import { createCodexMcpSettingsStore } from './codex-mcp-settings.cjs';
 import { createCursorMcpSettingsStore } from './cursor-mcp-settings.cjs';
-import { eggySend, eggyTarget } from './eggy-export';
+import { skinLibrary, prepareSkinSave } from './skins';
+import { checkReferences, type SkinRender } from '../src/shared/skinBinding';
+import { eggyLayout } from '../src/editor/eggy';
+import { skinFrame } from '../src/editor/skinBake';
+import { eggySend, eggyTarget, skinReceipts } from './eggy-export';
 import stud from '../src/assets/images/StudTile.png';
 import { ImageAssetStore, permanentImageRoot } from './image-assets';
 import { watchAssetDirectory } from './asset-watcher';
@@ -153,11 +155,23 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       documentPath = file.path;
       templateVersion = file.version ? { path: file.path, version: file.version } : null;
     }
-    async function saveBoundFile(path: string, document: UIDocument) {
+    function hasSkins(document: UIDocument) {
+      return document.format === 'eggy-ui' && (document.skinDrafts?.length || allNodes(document.root).some(node => node.skinBinding));
+    }
+    async function checkSources(document: UIDocument) {
+      if (hasSkins(document)) checkReferences(document.root, (await skinLibrary(eggyWorkspace())).entries.map(e => e.skin));
+    }
+    async function prepareSources(document: UIDocument) {
+      return hasSkins(document) ? prepareSkinSave(eggyWorkspace(), document, await imageStore().list()) : { document, commitSkins: undefined };
+    }
+    async function saveBoundFile(path: string, source: UIDocument) {
       const project = requireProject(), location = documentLocation(project.path, path);
+      const permanent = relative(documentAssetDirectory(runtime, 'permanent'), path);
+      if (!isAbsolute(permanent) && !/^\.\.(?:[\\/]|$)/.test(permanent)) checkPermanentDocument(source);
+      const { document, commitSkins } = await prepareSources(source);
       const result = location?.library === 'templates' && path === documentPath
-        ? await saveInterface(project.path, location.relativePath, document, false, 'templates', templateVersion?.path === path ? templateVersion.version : undefined)
-        : path === documentPath ? await saveDocumentBundle(path, document) : { path, document: await writeDocument(path, document) };
+        ? await saveInterface(project.path, location.relativePath, document, false, 'templates', templateVersion?.path === path ? templateVersion.version : undefined, commitSkins)
+        : path === documentPath ? await saveDocumentBundle(path, document, commitSkins) : { path, document: await writeDocument(path, document, commitSkins) };
       bindFile({ path: result.path, version: location?.library === 'templates' ? await fileVersion(result.path) : undefined });
       return result;
     }
@@ -243,10 +257,26 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           case 'uie.nodes.get': return { target: saved.target, ...(a.format === 'tree' ? nodeTree(saved.document, a) : { node: getNode(saved.document, a) }) };
           case 'uie.nodes.find': return { target: saved.target, ...findNodes(saved.document, a) };
           case 'uie.scripts.get': return { target: saved.target, scripts: a.kind === undefined ? saved.document.scripts : { [String(a.kind)]: saved.document.scripts[a.kind as 'source' | 'integration'] } };
-          case 'uie.debug.screenshot': return savedScreenshot(saved.document, saved.target, saved.assets);
+          case 'uie.debug.screenshot': {
+            if (saved.document.format !== 'eggy-ui' || !saved.target.projectId)
+              return savedScreenshot(saved.document, saved.target, saved.assets);
+            const project = await reader.project(saved.target.projectId);
+            const assets = await new ImageAssetStore(runtime, project.path, permanentImages, { project: project.manifest.id, stud }).list();
+            const document = resolveImageAssets(saved.document, assets);
+            if (hasSkins(document)) {
+              const used = new Set(allNodes(document.root).map(n => n.skinBinding?.skinId));
+              const entries = (await skinLibrary(project.path)).entries.filter(entry => used.has(entry.skin.id));
+              checkReferences(document.root, entries.map(entry => entry.skin));
+              for (const { skin } of entries) for (const image of skin.images)
+                skinFrame(image.root, skin.size.width, skin.size.height, assets);
+              // Only the isolated screenshot receives these sources. Never use the active project's drafts.
+              document.skinDrafts = entries;
+            }
+            return savedScreenshot(document, saved.target, assets);
+          }
         }
       }
-      if (['uie.assets.search', 'uie.assets.get'].includes(request.name) && (a.projectId !== undefined || a.library === 'permanent')) {
+      if (['uie.assets.search', 'uie.assets.get'].includes(request.name) && (a.projectId !== undefined || (a.library === 'permanent' && activeProject?.manifest.mode !== 'eggy'))) {
         const { assets, projectId } = await reader.images(a);
         if (request.name === 'uie.assets.get') {
           const asset = assets.find(asset => asset.id === a.id);
@@ -313,8 +343,10 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         case 'settings:cursor:set': return cursorMcpSettings.setEnabled(argument);
         case 'code': {
           if (!activeProject || !automationReady) throw new Error('请先打开工程。');
-          const assets = activeProject.manifest.mode === 'eggy' ? [] : await new ImageAssetStore(runtime, activeProject.path, permanentImages).list();
-          return executeCode(getCodeAdapter(activeProject.manifest.mode), nativeDirectory, argument.document, argument.language, argument.source, assets).catch(error => ({ error: error.message, stage: error.stage ?? 'execution', logs: error.logs ?? [] }));
+          const adapter = getCodeAdapter(activeProject.manifest.mode);
+          const assets = await imageStore().list();
+          const library = adapter.strategy.mode === 'eggy' ? await skinLibrary(eggyWorkspace(), argument.document.skinDrafts, true) : undefined;
+          return executeCode(adapter, nativeDirectory, argument.document, argument.language, argument.source, assets, library).catch(error => ({ error: error.message, stage: error.stage ?? 'execution', logs: error.logs ?? [] }));
         }
         case 'assets:import': {
           if (!activeProject || !automationReady) throw new Error('请先打开工程。');
@@ -332,6 +364,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           }
           if (library === 'templates' && !['edit', 'copy'].includes(argument.mode)) throw new Error('打开模板必须明确 mode=edit 或 copy；修改原件须经用户提出或同意。');
           const result = await openInterface(activeProject.path, path, library);
+          await checkSources(result.document);
           checkProjectFormat(result.document);
           if (argument.target && result.document.id.toLowerCase() !== argument.target.documentId.toLowerCase()) throw new Error('界面身份已变化，请重新查询。');
           if (argument.mode === 'copy') { documentPath = null; templateVersion = null; return { document: result.document, path: null }; }
@@ -358,7 +391,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           const document = projectStrategy(activeProject.manifest.mode).validate(argument.document);
           if (argument.relativePath === undefined && documentPath) return saveBoundFile(documentPath, document);
           const target = argument.relativePath ?? (documentPath ? relative(join(activeProject.path, 'interfaces'), documentPath) : null);
-          const result = await saveInterface(activeProject.path, target, document, argument.relativePath !== undefined);
+          const prepared = await prepareSources(document);
+          const result = await saveInterface(activeProject.path, target, prepared.document, argument.relativePath !== undefined, 'project', undefined, prepared.commitSkins);
           bindFile(result); return result;
         }
         case 'screenshot': {
@@ -381,7 +415,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       if (!trusted(event) || !activeProject) return { ok: false, error: '无效的运行来源。' };
       const project = activeProject;
       try {
-        const value = await runtimeManager.start(project.manifest.mode, document, () => new ImageAssetStore(runtime, project.path, permanentImages).list());
+        const value = await runtimeManager.start(project.manifest.mode, document, () => new ImageAssetStore(runtime, project.path, permanentImages).list(),
+          project.manifest.mode === 'eggy' ? renderBindings : undefined);
         return { ok: true, value };
       } catch (error) { return { ok: false, error: describeError(error), logs: error instanceof RuntimeError ? error.logs : [] }; }
     });
@@ -409,7 +444,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     }
     let busy = false;
     function handle<T>(channel: string, action: (argument: unknown) => Promise<T>) {
-      const assetRead = ['project:list-types', 'images:list', 'images:folders', 'document:list-assets', 'document:preview-asset', 'project:list-styles', 'project:preview-style'].includes(channel);
+      const assetRead = ['images:skins', 'images:skin-images', 'images:skin', 'project:list-types', 'images:list', 'images:folders', 'document:list-assets', 'document:preview-asset', 'project:list-styles', 'project:preview-style'].includes(channel);
       ipcMain.handle(channel, async (event, argument): Promise<Result<T>> => {
         if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== source) return { ok: false, error: '无效的操作来源。' };
         if (!assetRead && busy) return { ok: false, error: '正在处理工程，请稍后重试。' };
@@ -556,6 +591,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       if (!argument || typeof argument !== 'object' || !('library' in argument) || !('path' in argument) || !['templates', 'permanent'].includes(String(argument.library))) throw new Error('UI 资产库无效。');
       const storage = documentStorage(argument.library);
       const file = await openDocumentAsset(storage.root, argument.path, storage.library);
+      await checkSources(file.document);
       checkProjectFormat(file.document);
       if (storage.library === 'templates') {
         const opened = await openInterface(storage.root, relative(documentAssetDirectory(storage.root, 'templates'), file.path), 'templates');
@@ -613,7 +649,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         const answer = await dialog.showMessageBox(window, { type: 'question', title: '模板参考已存在', message: '是否覆盖同名模板参考？', detail: path, buttons: ['覆盖', '取消'], defaultId: 1, cancelId: 1 });
         if (answer.response !== 0) return null;
       }
-      return { path, document: await writeDocument(path, document) };
+      const prepared = await prepareSources(document);
+      return { path, document: await writeDocument(path, prepared.document, prepared.commitSkins) };
     });
     const imageStore = () => {
       const { path, manifest } = requireProject();
@@ -625,7 +662,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       return project.path;
     }
     handle('eggy:target', () => eggyTarget(eggyWorkspace()));
-    handle('eggy:send', request => eggySend(eggyWorkspace(), imageStore(), request as import('../src/shared/eggyExport').EggyRequest));
+    handle('eggy:receipts', target => skinReceipts(runtime, eggyWorkspace(), target as import('../src/shared/eggyExport').EggyTarget));
+    handle('eggy:send', request => eggySend(eggyWorkspace(), imageStore(), request as import('../src/shared/eggyExport').EggyRequest, runtime));
     handle('project:export-mini', async input => {
       const project = requireProject();
       if (project.manifest.mode !== 'mini') throw new Error('此工程不支持 MiniStudio 导出。');
@@ -647,6 +685,79 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       })).response === 0);
       return { path, warnings };
     });
+    handle('images:skins', async input => skinLibrary(eggyWorkspace(), input as UIDocument['skinDrafts'], true));
+    async function renderBindings(input: unknown) {
+      const document = projectStrategy('eggy').validate(input);
+      const result: SkinRender[] = [];
+      if (!hasSkins(document)) return result;
+      const workspace = eggyWorkspace();
+      const { entries } = await skinLibrary(workspace, document.skinDrafts);
+      checkReferences(document.root, entries.map(e => e.skin));
+      const assets = await imageStore().list();
+      const cache = new Map<string, string>();
+      async function visit(parent: UINode, w: number, h: number, path: string) {
+        const rects = eggyLayout(parent, w, h);
+        for (const node of parent.children) {
+          const { width, height } = rects.get(node.id)!;
+          const label = path + ' / ' + node.name;
+          const binding = node.skinBinding;
+          if (binding) for (const item of binding.images) {
+            const key = JSON.stringify([binding.skinId, item.imageId, width, height]);
+            let png = cache.get(key);
+            if (!png) {
+              const skin = entries.find(e => e.skin.id === binding.skinId)!.skin;
+              const image = skin.images.find(i => i.id === item.imageId)!;
+              try { png = await renderSkin(workspace, image.root, Math.round(width), Math.round(height), assets); }
+              catch (error) { throw Error(`${label} / ${item.key} (${width}×${height})：${error}`); }
+              cache.set(key, png);
+            }
+            result.push({ node: node.id, key: item.key, field: item.field, png });
+          }
+          if (node.children.length) await visit(node, width, height, label);
+        }
+      }
+      await visit(document.root, document.canvas.width, document.canvas.height, document.name);
+      return result;
+    }
+    handle('images:skin-images', renderBindings);
+    handle('images:skin', async input => {
+      const workspace = eggyWorkspace();
+      const { root, width, height } = input as { root: UINode; width: number; height: number };
+      return renderSkin(workspace, root, width, height, await imageStore().list());
+    });
+    const rendered = new Map<string, string>();
+    const baking = new Map<string, Promise<Buffer>>();
+    let renderedBytes = 0;
+    async function renderSkin(workspace: string, root: UINode, width: number, height: number, assets: ImageAsset[]) {
+      const frame = skinFrame(root, width, height, assets);
+      const byName = allNodes(frame.source).some(n => n.properties.SortOrder === 'Name');
+      const digest = createHash('sha256').update(JSON.stringify([workspace, width, height, frame.source],
+        (key, value) => key === 'id' || (!byName && key === 'name') ? undefined : value));
+      for (const asset of frame.assets) digest.update(asset.previewImage.dataUrl);
+      const key = digest.digest('hex');
+      const hit = rendered.get(key);
+      if (workspace !== eggyWorkspace()) throw new Error('工程已切换。');
+      if (hit) return hit;
+      let pending = baking.get(key);
+      if (!pending) {
+        pending = bakeScreenshot(frame.document, frame.config, frame.assets).finally(() => baking.delete(key));
+        baking.set(key, pending);
+      }
+      const png = await pending;
+      if (workspace !== eggyWorkspace()) throw new Error('工程已切换。');
+      if (png.length > 8 * 1024 * 1024) throw new Error('皮肤图片超过 8 MiB。');
+      const url = 'data:image/png;base64,' + png.toString('base64');
+      if (!rendered.has(key)) {
+        rendered.set(key, url);
+        renderedBytes += url.length;
+        while (renderedBytes > 32 * 1024 * 1024 || rendered.size > 128) {
+          const oldest = rendered.keys().next().value!;
+          renderedBytes -= rendered.get(oldest)!.length;
+          rendered.delete(oldest);
+        }
+      }
+      return url;
+    }
     handle('images:bake', async input => {
       const store = imageStore();
       const value = input as { document: unknown; nodeId: string; name: string; width: number; height: number };
@@ -711,6 +822,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       const project = requireProject();
       if (assetPath !== undefined) {
         const file = await openDocumentAsset(project.path, assetPath);
+        await checkSources(file.document);
         bindFile(file);
         return file;
       }
@@ -719,6 +831,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       const path = result.filePaths[0], location = documentLocation(project.path, path);
       const file = location?.library === 'templates'
         ? await openInterface(project.path, location.relativePath, 'templates') : { path, document: await readDocument(path) };
+      await checkSources(file.document);
       bindFile(file); return file;
     });
     handle('document:save', async argument => {

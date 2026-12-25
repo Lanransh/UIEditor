@@ -10,7 +10,7 @@ export interface RuntimeSession {
 }
 
 export interface PlatformRuntime {
-  start(directory: string, source: unknown, assets: ImageAsset[]): Promise<{ session: RuntimeSession; frame: RuntimeFrame }>;
+  start(directory: string, source: unknown, assets: ImageAsset[], skins?: import('../../src/shared/skinBinding').SkinRender[]): Promise<{ session: RuntimeSession; frame: RuntimeFrame }>;
 }
 
 export class RuntimeError extends Error {

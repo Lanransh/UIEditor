@@ -2,8 +2,11 @@ import type { UIDocument, UINode } from './uiDocument';
 import { eggyFields, eggyUri, resolveImageAssets, studId, type ImageAsset } from './imageAssets';
 import type { Result } from './project';
 
-export interface EggyTarget { projectId: string; mapId: string; mapName: string; pid: number; workspace: string }
+import type { SkinRender } from './skinBinding';
+export interface AttributeRow { nodeId: string; attributes: Record<string, string> }
+export interface EggyTarget { projectId: string; mapId: string; mapName: string; pid: number; workspace: string; skinAttributes?: 1 }
 export interface EggyTask {
+  attributes?: AttributeRow[];
   taskId: string;
   state: 'running' | 'success' | 'failed' | 'unknown' | 'saveFailed';
   message?: string; scriptPath?: string; canvasName?: string;
@@ -11,12 +14,13 @@ export interface EggyTask {
 }
 export type EggyRequest = { target: EggyTarget; taskId: string } & (
   { action: 'task' | 'retry-save' } |
-  { action: 'export'; document: UIDocument } |
-  { action: 'image'; sha256: string; id?: string; data?: string; replace?: boolean }
+  { action: 'export'; document: UIDocument; attributes?: AttributeRow[] } |
+  { action: 'image'; sha256: string; id?: string; data?: string; replace?: boolean; generated?: boolean }
 );
 declare global {
   interface Window {
     eggyKit: {
+      receipts(target: EggyTarget): Promise<Result<[string, string][]>>;
       target(): Promise<Result<EggyTarget>>;
       send(request: EggyRequest): Promise<Result<EggyTask>>;
     };
@@ -25,8 +29,22 @@ declare global {
 
 export interface ImageGroup {
   sha256: string; name: string; preview: string; assets: ImageAsset[];
-  uses: { node: string; field: string; path: string; embedded: boolean }[];
+  uses: ({ node: string; path: string } & ({ field: string; embedded: boolean; key?: never } | { key: string; documentId: string; embedded: false; field?: never }))[];
   blocked?: boolean;
+}
+
+export function legacyImages(document: UIDocument) {
+  const rows: string[] = [];
+  function visit(node: UINode, path: string) {
+    for (const field of eggyFields) {
+      const uri = String(node.properties[field] ?? '');
+      if (uri === studId || uri.startsWith('official://') || (uri.startsWith('custom://') && !node.eggyImages?.[field]?.id))
+        rows.push(`${path} / ${field} · ${uri}`);
+    }
+    node.children.forEach(n => visit(n, path + ' / ' + n.name));
+  }
+  visit(document.root, document.name);
+  return rows;
 }
 
 export function assetGroup(asset: ImageAsset): ImageGroup {
@@ -40,13 +58,31 @@ async function digest(dataUrl: string) {
 }
 
 // Only use hashes of sources actually encountered by this export.
-export async function prepareEggy(document: UIDocument, assets: ImageAsset[], project: string, known = new Map<string, string>()) {
+export async function prepareEggy(document: UIDocument, assets: ImageAsset[], project: string, known = new Map<string, string>(), renders?: SkinRender[]) {
   const snapshot = structuredClone(resolveImageAssets(document, assets));
+  delete snapshot.skinDrafts;
   const index = new Map(assets.map(asset => [asset.id, asset]));
   const groups = new Map<string, ImageGroup>();
   const warnings: string[] = [];
   const locations = new Map<string, UINode>();
+  const values = new Map<string, Map<string, string>>();
+  const hashes = new Map<string, Promise<string>>();
   async function visit(node: UINode, path: string) {
+    if (node.skinBinding) {
+      if (!renders) throw Error(path + ' 需要 Kit 支持节点 Attribute 写入与读回，已停止导出。');
+      values.set(node.id, new Map());
+      for (const { key } of node.skinBinding.images) {
+        const label = path + ' / Attribute ' + key;
+        const png = renders.find(r => r.node === node.id && r.key === key)?.png;
+        if (!png?.startsWith('data:image/png;base64,')) throw Error(label + ' 缺少成图。');
+        if (!hashes.has(png)) hashes.set(png, digest(png));
+        const sha256 = await hashes.get(png)!;
+        const group: ImageGroup = groups.get(sha256) ?? { sha256, name: node.name + ' · ' + key, preview: png, assets: [], uses: [] };
+        group.uses.push({ node: node.id, path: label, key, documentId: document.id, embedded: false });
+        groups.set(sha256, group);
+      }
+      delete node.skinBinding;
+    }
     locations.set(node.id, node);
     const stud = node.className === 'EUIImage' && node.properties.Image === studId;
     for (const field of eggyFields) {
@@ -55,6 +91,8 @@ export async function prepareEggy(document: UIDocument, assets: ImageAsset[], pr
       const id = raw === studId ? studId : ref?.id;
       const asset = id ? index.get(id) : undefined;
       const label = path + ' / ' + field;
+      if (renders && (raw === studId || id === studId || raw.startsWith('official://') || ref?.uri.startsWith('official://') || asset?.eggy?.uri.startsWith('official://')))
+        throw Error(label + ' 仍依赖旧 Stud 或官方图片，请先替换为自有图片或皮肤。');
       if (!id && !raw) continue;
       if (!id && !raw.startsWith('data:')) {
         try { eggyUri(raw); } catch { throw new Error(label + ' 地址无效，请重新绑定图片。'); }
@@ -88,10 +126,23 @@ export async function prepareEggy(document: UIDocument, assets: ImageAsset[], pr
   for (const group of groups.values()) {
     const uri = known.get(group.sha256);
     if (!uri || group.blocked) missing.push(group);
-    else {
-      reused.push(group);
-      for (const use of group.uses) locations.get(use.node)!.properties[use.field] = uri;
-    }
+    else { reused.push(group); resolveGroup(group, uri); }
   }
-  return { snapshot, missing, warnings, reused, known };
+  function resolveGroup(group: ImageGroup, uri: string) {
+    if (!eggyUri(uri)?.startsWith('custom://')) throw Error('未取得有效的自有图片地址。');
+    for (const use of group.uses) {
+      if (use.key !== undefined) values.get(use.node)!.set(use.key, uri);
+      else locations.get(use.node)!.properties[use.field] = uri;
+    }
+    known.set(group.sha256, uri);
+    const index = missing.indexOf(group);
+    if (index >= 0) missing.splice(index, 1);
+  }
+  return { snapshot, missing, warnings, reused, known, resolveGroup,
+    get attributes() {
+      if (!renders) return undefined;
+      if (missing.length) throw Error('图片上传尚未完成。');
+      return Array.from(values, ([nodeId, attrs]) => ({ nodeId, attributes: Object.fromEntries(attrs) }));
+    },
+  };
 }

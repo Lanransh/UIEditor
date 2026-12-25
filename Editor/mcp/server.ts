@@ -28,6 +28,9 @@ export async function callTool(name: string, args: Record<string, unknown>, disc
   validateTool(name, args);
   const result = { value: name === 'uie.docs.read' ? (await docs(discoveryPath)).read(args) : name === 'uie.docs.search' ? await (await docs(discoveryPath)).search(args)
     : name === 'uie.project.open' ? await openEditor(args, discoveryPath) : await requestEditor(name, args, discoveryPath) };
+  if (name === 'uie.skins.preview') return { content: result.value.previews.flatMap(({ png, ...info }: { png: string }) => [
+    { type: 'text', text: JSON.stringify(info) }, { type: 'image', mimeType: 'image/png', data: png },
+  ]) };
   if (result.value?.png) return { content: [{ type: 'image', mimeType: 'image/png', data: result.value.png }, { type: 'text', text: JSON.stringify(result.value.metadata) }] };
   if (name === 'uie.assets.get' && result.value?.asset?.previewImage) {
     const { previewImage, ...asset } = result.value.asset;
@@ -48,7 +51,7 @@ export async function serve(discoveryPath: string) {
     try {
       request ??= JSON.parse(line); if (request.id === undefined) return;
       let result: unknown;
-      if (request.method === 'initialize') result = { protocolVersion: request.params?.protocolVersion ?? '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'ui-editor', version: '0.1.0' }, instructions: documentationInstructions };
+      if (request.method === 'initialize') result = { protocolVersion: request.params?.protocolVersion ?? '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'ui-editor', version: '0.1.0' }, instructions: documentationInstructions + ' Before authoring, identify projectType with uie.editor.get_state and follow uie.editor.get_capabilities for that platform.' };
       else if (request.method === 'tools/list') result = { tools: definitions };
       else if (request.method === 'ping') result = {};
       else if (request.method === 'tools/call') {

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve, join } from 'node:path';
 import { mkdtemp, mkdir, writeFile, readFile, symlink } from 'node:fs/promises';
-import { robloxStrategy } from '../src/editor/roblox';
+import { projectStrategy, robloxStrategy } from '../src/editor/roblox';
 import { executeCode, robloxCodeAdapter } from '../electron/code-executor';
 import { getNode, findNodes } from '../src/shared/automation';
 import { CommandHistory } from '../src/history/CommandHistory';
@@ -15,6 +15,14 @@ import { startBridge } from '../electron/automation-bridge';
 import { getCapabilities } from '../src/editor/automationCapabilities';
 
 const directory = resolve('native-bin');
+test('仅蛋仔能力包含皮肤制作步骤，摘要也保留设计和复查要求', () => {
+  for (const detail of ['summary', 'full']) {
+    const eggy = getCapabilities(projectStrategy('eggy'), { detail });
+    assert.match(eggy.skins!.workflow[0], /同类界面/);
+    assert.match(eggy.skins!.workflow.at(-1)!, /整页/);
+    for (const mode of ['roblox', 'mini'] as const) assert.equal(getCapabilities(projectStrategy(mode), { detail }).skins, undefined);
+  }
+});
 test('authoring rejects removed preview image options and API without committing changes', async () => {
   const before = robloxStrategy.createDocument('Stud');
   for (const source of [
@@ -119,7 +127,8 @@ test('MCP export takes no arguments and accepts no alternate source or target', 
   }
 });
 test('MCP directory is static and bridge authenticates forwarding and screenshots', async () => {
-  assert.equal(definitions.length, 29); assert.ok(!definitions.some(tool => tool.name.includes('selection')));
+  assert.equal(definitions.length, 30); assert.ok(!definitions.some(tool => tool.name.includes('selection')));
+  assert.deepEqual(definitions.find(tool => tool.name === 'uie.skins.preview')!.inputSchema.required, ['skinId']);
   for (const name of ['uie.docs.read', 'uie.docs.search', 'uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import']) assert.ok(definitions.some(tool => tool.name === name));
   assert.deepEqual(definitions.find(tool => tool.name === 'uie.assets.import')!.inputSchema.required, ['sessionId', 'revision', 'library', 'filePath']);
   assert.ok(definitions.some(tool => tool.name === 'uie.scripts.get'));

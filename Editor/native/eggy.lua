@@ -24,6 +24,12 @@ local function signal()
 end
 
 local methods = {}
+function methods:GetAttribute(key)
+    assert(type(key) == "string", "Expected attribute name")
+    local attributes = meta[self].attributes
+    if attributes then return attributes[key] end
+    return nil
+end
 function methods:GetChildren()
     local children = {}
     for _, n in ipairs(items) do
@@ -118,6 +124,7 @@ local function start(data)
     canvas = vector(data.canvas.width, data.canvas.height)
     for i, item in ipairs(data.nodes) do
         local node = create(item.className, item.id, item.name, items[item.parent], item.properties)
+        meta[node].attributes = item.attributes
         if i == 1 then root = node end
     end
     local manager, world, game = {}, {}, {}

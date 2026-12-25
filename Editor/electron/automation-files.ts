@@ -39,14 +39,14 @@ export async function fileVersion(path: string) {
   }
   return hash.digest('hex');
 }
-export async function saveInterface(projectPath: string, target: unknown, document: UIDocument, create: boolean, library: 'project' | 'templates' = 'project', expectedVersion?: string) {
+export async function saveInterface(projectPath: string, target: unknown, document: UIDocument, create: boolean, library: 'project' | 'templates' = 'project', expectedVersion?: string, commitSkins?: () => Promise<void>) {
   const requested = await interfacePath(projectPath, target, library);
   const file = create ? documentBundlePath(requested) : requested;
   if (!create && library === 'templates') {
     const current = await fileVersion(file).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
     if (!expectedVersion || current !== expectedVersion) throw new Error('模板已被外部修改、移动或删除，请保留当前修改并重新打开模板。');
   }
-  if (!create) { await stat(file); return saveDocumentBundle(file, document); }
+  if (!create) { await stat(file); return saveDocumentBundle(file, document, commitSkins); }
   // Exclusive creation is necessary: checking existence before rename would overwrite a racing writer.
   await mkdir(dirname(file), { recursive: true });
   const created: string[] = [];
@@ -57,6 +57,7 @@ export async function saveInterface(projectPath: string, target: unknown, docume
       try { await handle.writeFile(entry.content, 'utf8'); }
       finally { await handle.close(); }
     }
+    await commitSkins?.();
   } catch (error) { await Promise.all(created.map(path => unlink(path))); throw error; }
   return { path: file, document };
 }

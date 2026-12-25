@@ -1,6 +1,7 @@
-import type { EggyTarget, EggyRequest, EggyTask, ImageGroup } from '../shared/eggyExport';
-import { eggyUri, resolveImageAssets } from '../shared/imageAssets';
-import { findNode } from '../shared/uiDocument';
+import { prepareEggy, type EggyTarget, type EggyRequest, type EggyTask, type ImageGroup } from '../shared/eggyExport';
+import { eggyUri, resolveImageAssets, type ImageAsset } from '../shared/imageAssets';
+import { allNodes, findNode, type UIDocument } from '../shared/uiDocument';
+import type { SkinRender } from '../shared/skinBinding';
 import type { DocumentEditor } from './useDocumentEditor';
 import { documentCommand } from './commands';
 
@@ -23,16 +24,33 @@ export async function sendEggy(request: EggyRequest): Promise<EggyTask> {
   }
 }
 
+export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], project: string, target?: EggyTarget, known = new Map<string, string>()) {
+  const bound = allNodes(document.root).some(n => n.skinBinding);
+  if (!target?.skinAttributes) return prepareEggy(document, assets, project, known);
+  let renders: SkinRender[] = [];
+  if (bound) {
+    const result = await window.imageAssets.skinImages(document);
+    if (!result.ok) throw Error(result.error);
+    renders = result.value;
+    const receipts = await window.eggyKit.receipts(target);
+    if (!receipts.ok) throw Error(receipts.error);
+    for (const [hash, uri] of receipts.value) known.set(hash, uri);
+  }
+  return prepareEggy(document, assets, project, known, renders);
+}
+
 export function imageRequest(target: EggyTarget, group: ImageGroup): EggyRequest {
   if (group.blocked) throw new Error('原图缺失，请重新绑定。');
-  const source = group.assets.find(asset => asset.eggy?.path);
+  const generated = group.uses.some(use => use.key !== undefined);
+  const source = !generated && group.assets.find(asset => asset.eggy?.path);
   return { target, taskId: crypto.randomUUID(), action: 'image', sha256: group.sha256,
-    replace: group.assets.some(asset => !!asset.eggy?.uri),
+    generated, replace: !generated && group.assets.some(asset => !!asset.eggy?.uri),
     ...(source ? { id: source.id } : { data: group.preview.split(',')[1] }) };
 }
 
 export async function bindGroup(editor: DocumentEditor, group: ImageGroup, uri: string, published?: string) {
   if (!eggyUri(uri)) throw new Error('未取得有效图片地址。');
+  if (group.uses.length && group.uses.every(use => use.key !== undefined)) return;
   const current = await editor.refreshImages();
   for (const source of group.assets) {
     const asset = current.find(a => a.id === source.id);
@@ -55,6 +73,41 @@ export async function bindGroup(editor: DocumentEditor, group: ImageGroup, uri: 
     }
     return next;
   }, editor.strategy));
+}
+
+export class EggyBatchDelivery {
+  private plans = new WeakMap<UIDocument, Awaited<ReturnType<typeof deliveryPlan>>>();
+  private uploads = new Map<string, UIDocument>();
+
+  remember(plan: Awaited<ReturnType<typeof deliveryPlan>>) {
+    this.plans.set(plan.snapshot, plan);
+  }
+
+  async submit(target: EggyTarget, document: UIDocument, signal: AbortSignal): Promise<EggyTask> {
+    const plan = this.plans.get(document);
+    if (!plan) throw Error('缺少批量导出快照，请重新选择界面。');
+    if (signal.aborted) return { taskId: crypto.randomUUID(), state: 'failed', message: '队列已停止，未写入界面。' };
+    const group = plan.missing[0];
+    if (!group) return sendEggy({ target, taskId: crypto.randomUUID(), action: 'export', document, attributes: plan.attributes });
+    const request = imageRequest(target, group);
+    this.uploads.set(request.taskId, document);
+    return this.advance(target, await sendEggy(request), signal);
+  }
+
+  async status(target: EggyTarget, taskId: string, signal: AbortSignal) {
+    return this.advance(target, await sendEggy({ target, taskId, action: 'task' }), signal);
+  }
+
+  private async advance(target: EggyTarget, task: EggyTask, signal: AbortSignal): Promise<EggyTask> {
+    const document = this.uploads.get(task.taskId);
+    if (!document || task.state === 'unknown' || task.state === 'running') return task;
+    this.uploads.delete(task.taskId);
+    if (task.state !== 'success') return task;
+    const plan = this.plans.get(document)!;
+    if (task.receipt?.sha256 !== plan.missing[0].sha256) throw Error('成图上传回执不匹配。');
+    plan.resolveGroup(plan.missing[0], task.receipt.uri);
+    return this.submit(target, document, signal);
+  }
 }
 
 export function taskMessage(task: EggyTask) {
