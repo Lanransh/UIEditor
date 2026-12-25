@@ -130,6 +130,16 @@ svg { flex-shrink: 0; }
 .assets-empty { display: grid; place-items: center; color: var(--muted); font-size: 12px; }
 .document-assets { min-width: 0; overflow: auto; padding: 16px 20px; font-size: 12px; }
 .document-asset-toolbar { margin-bottom: 12px; display: flex; gap: 8px; }
+.project-styles .document-asset-toolbar { align-items: center; flex-wrap: wrap; color: var(--muted); }
+.project-styles input { border: 1px solid #cedbda; padding: 6px 9px; border-radius: 4px; }
+.project-styles .document-asset-toolbar button:first-of-type { color: var(--accent); background: #e4f4f2; }
+.project-styles button:disabled { opacity: .55; }
+.project-styles .asset-grid > div { position: relative; }
+.project-styles .ui-asset { width: 240px; flex-direction: row; gap: 12px; text-align: left; }
+.project-styles .ui-asset-preview { flex: 0 0 124px; }
+.project-styles .ui-asset-name { align-self: flex-start; margin-top: 14px; }
+.style-remove { position: absolute; left: 136px; bottom: 12px; padding: 0; background: transparent; border: 0; color: var(--muted); font-size: 11px; }
+.style-remove:hover { color: #ae3838; }
 .document-asset-toolbar button, .document-asset-toolbar select { padding: 6px 10px; border: 1px solid #cedbda; border-radius: 4px; background: white; color: inherit; }
 .asset-grid { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 20px; }
 .ui-asset { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 124px; padding: 0; border: 0; background: transparent; color: inherit; }

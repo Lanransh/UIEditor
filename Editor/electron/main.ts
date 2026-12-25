@@ -25,6 +25,7 @@ import { openInterface, saveInterface, fileVersion } from './automation-files';
 import { createCodexMcpSettingsStore } from './codex-mcp-settings.cjs';
 import { createCursorMcpSettingsStore } from './cursor-mcp-settings.cjs';
 import { skinLibrary, prepareSkinSave } from './skins';
+import { changeStyle, readStyles } from './project-styles';
 import { checkReferences, type SkinRender } from '../src/shared/skinBinding';
 import { eggyLayout } from '../src/editor/eggy';
 import { skinFrame } from '../src/editor/skinBake';
@@ -372,6 +373,19 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         case 'settings:set': return mcpSettings.setEnabled(argument);
         case 'settings:cursor:get': return cursorMcpSettings.getStatus();
         case 'settings:cursor:set': return cursorMcpSettings.setEnabled(argument);
+        case 'styles:list':
+        case 'styles:save':
+        case 'styles:remove': {
+          const project = activeProject;
+          if (!project || project.manifest.id !== argument.projectId) throw Error('当前工程已变化。');
+          const strategy = projectStrategy(project.manifest.mode);
+          if (input.operation === 'styles:list') return readStyles(project.path, strategy);
+          if (runtimeManager.active) throw Error('请先停止运行。');
+          if (input.operation === 'styles:remove') return changeStyle(project.path, strategy, argument.name, undefined, argument.previous);
+          if (!argument.node) throw Error('请选择样式节点。');
+          if (strategy.mode === 'eggy') checkReferences(argument.node, (await skinLibrary(project.path)).entries.map(e => e.skin));
+          return changeStyle(project.path, strategy, argument.name, argument.node, argument.previous);
+        }
         case 'skins:preview': {
           const workspace = eggyWorkspace();
           const { entries } = await skinLibrary(workspace, argument.drafts);

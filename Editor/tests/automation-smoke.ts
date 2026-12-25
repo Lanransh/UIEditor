@@ -36,7 +36,7 @@ let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
 try {
   assert.equal((await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1' } })).serverInfo.name, 'ui-editor');
   const listed = (await rpc('tools/list')).tools;
-  assert.equal(listed.length, 30); assert.ok(listed.some((tool: any) => tool.name === 'uie.document.export')); assert.ok(listed.some((tool: any) => tool.name === 'uie.assets.import')); assert.ok(listed.some((tool: any) => tool.name === 'uie.runtime.batch')); assert.ok(listed.some((tool: any) => tool.name === 'uie.scripts.set')); assert.ok(!listed.some((tool: any) => tool.name.startsWith('uie.history.')));
+  assert.equal(listed.length, 33); assert.ok(listed.some((tool: any) => tool.name === 'uie.document.export')); assert.ok(listed.some((tool: any) => tool.name === 'uie.assets.import')); assert.ok(listed.some((tool: any) => tool.name === 'uie.runtime.batch')); assert.ok(listed.some((tool: any) => tool.name === 'uie.scripts.set')); assert.ok(!listed.some((tool: any) => tool.name.startsWith('uie.history.')));
   assert.ok(listed.some((tool: any) => tool.name === 'uie.skins.preview'));
   assert.equal((await raw('uie.history.undo')).isError, true);
   assert.equal((await raw('uie.editor.get_state')).isError, true);
@@ -146,7 +146,26 @@ try {
   assert.equal((await call('uie.document.list', { library: 'permanent' })).interfaces[0].documentId, reference.id);
   assert.equal((await call('uie.nodes.get', { target: { library: 'permanent', documentId: reference.id }, format: 'tree' })).target.projectId, undefined);
   assert.deepEqual(await state('full'), initial);
-  await mutate('uie.document.new', { name: 'OnlineReward' });
+  assert.deepEqual((await call('uie.styles.list')).styles, []);
+  await mutate('uie.document.new', { name: 'Controls' });
+  await mutate('uie.code.execute', { language: 'luau', source: 'ui.nodes.create("TextButton", {name="CloseButton"})' });
+  const closeId = (await call('uie.nodes.find', { name: 'CloseButton' })).nodes[0].id;
+  await mutate('uie.styles.save', { name: '关闭按钮', id: closeId });
+  await mutate('uie.document.new', { name: 'Shop', discardChanges: true });
+  const parentId = (await state('full')).document.root.id;
+  const inserted = await mutate('uie.styles.insert', { name: '关闭按钮', parentId });
+  assert.notEqual(inserted.id, closeId);
+  assert.equal((await call('uie.nodes.get', { id: inserted.id })).node.name, 'CloseButton');
+  await uiHistory('undo');
+  assert.equal((await state()).nodeCount, 1);
+  await page.getByRole('button', { name: '项目样式', exact: true }).click();
+  await page.getByRole('button', { name: '插入样式 关闭按钮' }).click();
+  await page.getByLabel('样式名称', { exact: true }).fill('面板副本');
+  await page.getByRole('button', { name: '保存选中控件' }).click();
+  await page.getByRole('button', { name: '插入样式 面板副本' }).waitFor();
+  assert.deepEqual((await call('uie.styles.list')).styles.map((s: any) => s.name), ['关闭按钮', '面板副本']);
+  await page.getByRole('button', { name: 'UI 资产', exact: true }).click();
+  await mutate('uie.document.new', { name: 'OnlineReward', discardChanges: true });
   const blank = await state('full');
   const fixture = rewardExample();
   const build = `

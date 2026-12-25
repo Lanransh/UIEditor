@@ -127,7 +127,7 @@ test('MCP export takes no arguments and accepts no alternate source or target', 
   }
 });
 test('MCP directory is static and bridge authenticates forwarding and screenshots', async () => {
-  assert.equal(definitions.length, 30); assert.ok(!definitions.some(tool => tool.name.includes('selection')));
+  assert.equal(definitions.length, 33); assert.ok(!definitions.some(tool => tool.name.includes('selection')));
   assert.deepEqual(definitions.find(tool => tool.name === 'uie.skins.preview')!.inputSchema.required, ['skinId']);
   for (const name of ['uie.docs.read', 'uie.docs.search', 'uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import']) assert.ok(definitions.some(tool => tool.name === name));
   assert.deepEqual(definitions.find(tool => tool.name === 'uie.assets.import')!.inputSchema.required, ['sessionId', 'revision', 'library', 'filePath']);

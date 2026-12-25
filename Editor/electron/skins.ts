@@ -6,6 +6,8 @@ import { checkReferences, exactKeys, references, type SkinLibrary } from '../src
 import { allNodes, type SkinDraft, type UIDocument } from '../src/shared/uiDocument';
 import type { ImageAsset } from '../src/shared/imageAssets';
 import { listDocumentAssets, readDocument } from './documents';
+import { readStyles, stylePath } from './project-styles';
+import { projectStrategy } from '../src/editor/roblox';
 
 const hash = (data: string) => createHash('sha256').update(data).digest('hex');
 async function directory(workspace: string) {
@@ -54,6 +56,14 @@ export async function skinLibrary(workspace: string, drafts: SkinDraft[] = [], s
       try { result.uses.push(...references(await readDocument(path), relative(workspace, path))); }
       catch (error) { result.errors.push(`${path}：${error}`); }
     }
+  }
+  if (scan || removed.size) {
+    const strategy = projectStrategy('eggy');
+    try {
+      for (const { name, node } of await readStyles(workspace, strategy)) {
+        result.uses.push(...references({ ...strategy.createDocument(name), id: 'style:' + name, root: node }, stylePath));
+      }
+    } catch (error) { result.errors.push(stylePath + '：' + error); }
   }
   if (removed.size && result.errors.length) throw Error('引用扫描不完整，不能删除：' + result.errors.join('、'));
   for (const ref of result.uses) {

@@ -5,6 +5,7 @@ import { useDocumentEditor } from './editor/useDocumentEditor';
 import { NodeTree, NodeProperties } from './editor/NodePanels';
 import { DocumentCanvas } from './editor/Canvas';
 import { DocumentAssets } from './editor/DocumentAssets';
+import { ProjectStyles } from './editor/ProjectStyles';
 import { ImageAssets, ImageAssetProperties } from './editor/ImageAssets';
 import { ScriptPanel, RuntimeOutput } from './editor/ScriptPanel';
 import { NewInterfaceDialog } from './editor/NewInterfaceDialog';
@@ -131,7 +132,7 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
   const [importing, setImporting] = useState(false);
   const [uiLibrary, setUiLibrary] = useState('项目UI');
   const [imageLibrary, setImageLibrary] = useState('永久图片');
-  const [bottomTab, setBottomTab] = useState<'assets' | 'images' | 'output'>('assets');
+  const [bottomTab, setBottomTab] = useState<'assets' | 'images' | 'styles' | 'output'>('assets');
   const [selectedAssetId, selectAsset] = useState<string | null>(null);
   const assetLibrary = bottomTab === 'images' ? imageLibrary : uiLibrary;
   const inspectedAsset = editor.imageAssets.find(asset => asset.id === editor.inspectedAssetId);
@@ -310,15 +311,16 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
       <nav className="bottom-tabs" aria-label="底部页签">
         <button aria-pressed={bottomTab === 'assets'} onClick={() => changeBottomTab('assets')}><FolderOpen size={16} />UI 资产</button>
         <button aria-pressed={bottomTab === 'images'} onClick={() => changeBottomTab('images')}>图片资产</button>
+        <button aria-pressed={bottomTab === 'styles'} onClick={() => changeBottomTab('styles')}>项目样式</button>
         <button aria-pressed={bottomTab === 'output'} onClick={() => changeBottomTab('output')}>输出</button>
-        <span className="assets-location">{bottomTab !== 'output' ? assetLibrary : editor.runtime.active ? '运行中' : '已停止'}</span>
+        <span className="assets-location">{bottomTab === 'styles' ? project.name : bottomTab !== 'output' ? assetLibrary : editor.runtime.active ? '运行中' : '已停止'}</span>
       </nav>
-      <div className="assets-body" hidden={bottomTab === 'output'}>
+      {bottomTab === 'styles' ? <ProjectStyles editor={editor} /> : <div className="assets-body" hidden={bottomTab === 'output'}>
         <nav className="asset-libraries" aria-label="资产库">
           {(bottomTab === 'images' ? ['永久图片', '项目图片'] : ['永久UI', '项目UI', '模板参考']).map(library => <button key={library} className={assetLibrary === library ? 'selected' : ''} aria-pressed={assetLibrary === library} title={library.startsWith('项目') ? project.path : '跨项目复用的资产'} onClick={() => changeAssetLibrary(library)}><Folder size={16} />{library}</button>)}
         </nav>
         {bottomTab === 'images' ? <ImageAssets editor={editor} library={imageLibrary} selectedId={selectedAssetId} select={changeSelectedAsset} /> : <DocumentAssets editor={editor} library={uiLibrary} />}
-      </div>
+      </div>}
       <div className="bottom-output" hidden={bottomTab !== 'output'}><RuntimeOutput editor={editor} /></div>
     </section>
     </div>

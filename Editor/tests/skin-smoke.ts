@@ -239,6 +239,18 @@ world:CreateUnit("EUIButton", {
   await page.keyboard.press('Control+z');
   assert.equal((await state()).root.children[0].skinBinding.skinId, skinId);
   console.log('PASS skin authoring, edit, save, reopen, runtime and copy/undo');
+  await button('项目样式').click();
+  await button('选择节点 ClaimButton').click();
+  await page.getByLabel('样式名称', { exact: true }).fill('领取按钮');
+  await button('保存选中控件').click();
+  await button('插入样式 领取按钮').locator('[style*="data:image/png"]').first().waitFor();
+  await page.locator('.panel.assets').screenshot({ path: join(path, 'project-styles.png') });
+  const copy = await mutate('uie.styles.insert', { name: '领取按钮', parentId: (await state()).root.id });
+  assert.notEqual(copy.id, btn.id);
+  assert.deepEqual((await state()).root.children.at(-1).skinBinding, btn.skinBinding);
+  await page.keyboard.press('Control+z');
+  assert.equal((await state()).root.children.some((child: { id: string }) => child.id === copy.id), false);
+  await button('UI 资产').click();
   // Replace the main-process transport before opening any delivery controls.
   await app.evaluate(() => {
     const state = globalThis as typeof globalThis & { uploads: number; exports: unknown[]; releasePlan?: () => void };

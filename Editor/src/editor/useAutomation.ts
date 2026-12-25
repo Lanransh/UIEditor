@@ -6,7 +6,8 @@ import { getNode, nodeTree, findNodes, integer, type AutomationRequest } from '.
 import { findNode, allNodes, type UIDocument } from '../shared/uiDocument';
 import { getCapabilities } from './automationCapabilities';
 import { eggyAuthoringIssues } from './eggyAuthoring';
-import { documentCommand } from './commands';
+import { cloneNode, documentCommand, insertNode } from './commands';
+import { listStyles, saveStyle } from './styleLibrary';
 import { resolveImageAssets } from '../shared/imageAssets';
 import { executeRuntimeBatch } from '../shared/runtime-batch';
 import { findUnconfiguredRobloxImages } from '../shared/robloxImport';
@@ -47,6 +48,10 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
           f.busy(true);
           try { return await window.automation.invoke('project:open', { path: a.path, requestId: request.requestId }); }
           finally { f.busy(false); }
+        }
+        if (request.name === 'uie.styles.list') {
+          const items = await listStyles(e.projectId);
+          return { ...stamp(), styles: items.map(({ name, node }) => ({ name, nodeName: node.name, className: node.className })) };
         }
         if (!e.hasDocument && !['uie.editor.get_state', 'uie.editor.get_capabilities', 'uie.document.list', 'uie.document.delete', 'uie.document.new', 'uie.document.open', 'uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import', 'uie.debug.get_diagnostics'].includes(request.name)) throw new Error('请先新建或打开界面。');
         if (e.strategy.mode === 'eggy' && ['uie.assets.configure', 'uie.assets.import', 'uie.document.export'].includes(request.name)) {
@@ -116,6 +121,26 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
             const beforeRevision = h.revision;
             e.history.execute(documentCommand(String(a.label ?? 'AI 修改脚本'), value => ({ ...value, scripts }), e.strategy));
             return { ...state(), changed: e.history.inspect().revision !== beforeRevision };
+          }
+          case 'uie.styles.save':
+          case 'uie.styles.insert': {
+            writable();
+            f.busy(true);
+            try {
+              const name = String(a.name).trim();
+              if (request.name === 'uie.styles.save') {
+                const node = findNode(h.state.root, String(a.id));
+                if (!node || node === h.state.root) throw Error('请选择已有的非根控件。');
+                await saveStyle(e.projectId, h.state, name, node);
+                return { ...stamp(), name };
+              }
+              const style = (await listStyles(e.projectId)).find(item => item.name === name);
+              verify();
+              if (!style) throw Error('当前工程没有该样式。');
+              const copy = cloneNode(style.node);
+              e.history.execute(documentCommand('插入项目样式', doc => insertNode(doc, String(a.parentId), copy, e.strategy), e.strategy));
+              return { ...stamp(), id: copy.id };
+            } finally { f.busy(false); }
           }
           case 'uie.document.list': return { ...stamp(), ...await window.automation.invoke('file:list', a) };
           case 'uie.document.delete': {

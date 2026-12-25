@@ -6,6 +6,7 @@ import { projectStrategy, robloxStrategy } from '../src/editor/roblox';
 import { validateSkin } from '../src/editor/skinBake';
 import { checkReferences, copySkin } from '../src/shared/skinBinding';
 import { prepareSkinSave, saveSkins, skinLibrary } from '../electron/skins';
+import { readStyles, changeStyle } from '../electron/project-styles';
 import { documentBundlePath, moveDocumentAsset, readDocument, readPreviewImage, saveDocumentBundle, writeDocument } from '../electron/documents';
 import { openInterface, saveInterface } from '../electron/automation-files';
 import { createProject } from '../electron/projects';
@@ -94,6 +95,26 @@ test('模板版本冲突不提交皮肤，含嵌套皮肤的项目 UI 和模板�
   await assert.rejects(moveDocumentAsset(workspace, moved.path, 'templates', workspace, 'permanent'), /永久UI不能引用工程皮肤/);
   assert.equal((await readDocument(moved.path)).scripts.source, '-- external');
   assert.ok(!(await readdir(workspace)).includes('ui-assets'));
+});
+
+test('项目样式独立保存子树并保护仅样式引用的皮肤', async () => {
+  const { doc, button, skin } = fixture();
+  await mkdir('test-results', { recursive: true });
+  const workspace = await mkdtemp(resolve('test-results/style-'));
+  await saveSkins(workspace, { ...doc, skinDrafts: [{ skin, base: null }] }, []);
+  button.children.push(strategy.createNode('EUIImage'));
+  await changeStyle(workspace, strategy, '关闭按钮', button);
+  assert.deepEqual(await readStyles(workspace, strategy), [{ name: '关闭按钮', node: button }]);
+  assert.deepEqual(await readStyles(join(workspace, 'other'), strategy), []);
+  await assert.rejects(changeStyle(workspace, strategy, '关闭按钮', button), /同名/);
+  await assert.rejects(changeStyle(workspace, strategy, '根', doc.root));
+  const entry = (await skinLibrary(workspace)).entries[0];
+  await assert.rejects(skinLibrary(workspace, [{ ...entry, removed: true }]), /落盘引用/);
+  const updated = { ...button, name: 'Close' };
+  await changeStyle(workspace, strategy, '关闭按钮', updated, button);
+  await assert.rejects(changeStyle(workspace, strategy, '关闭按钮', undefined, button), /变化/);
+  await changeStyle(workspace, strategy, '关闭按钮', undefined, updated);
+  assert.deepEqual((await skinLibrary(workspace, [{ ...entry, removed: true }])).entries, []);
 });
 
 test('跨界面共享、复制、改名、保存冲突和不完整引用保护', async () => {
