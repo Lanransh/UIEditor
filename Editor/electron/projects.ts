@@ -82,7 +82,7 @@ export async function createProject(parent: string, templateSource?: string, sty
       const info = await lstat(root).catch(error => { if (code(error) === 'ENOENT') return null; throw error; });
       if (info && (!info.isDirectory() || info.isSymbolicLink())) throw new Error('来源工程的模板参考目录无效。');
       for (const asset of await listDocumentAssets(source.path, 'templates')) {
-        templates.push(...documentFiles(documentBundlePath(join('styles', 'templates', documentStem(relative(root, asset.path)) + '.json')), await readDocument(asset.path)));
+        templates.push(...documentFiles(documentBundlePath(join('styles', 'templates', documentStem(relative(root, asset.path)) + '.json')), await readDocument(asset.path, source.manifest.mode), mode));
       }
     }
     const { open } = await import('node:fs/promises');

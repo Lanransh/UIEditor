@@ -34,7 +34,7 @@ function color(hex: string, transparency: number) {
 
 export function miniTree(document: UIDocument, fontSizes: Record<string, number> = {}, warnings: string[] = []) {
   const onlineReward = miniExportPresentation(document) === 'onlineReward';
-  function visit(node: UINode, rect: PreviewRect, absorbed: boolean, buttonAncestor: boolean, path: string): Node | undefined {
+  function visit(node: UINode, rect: PreviewRect, buttonAncestor: boolean, path: string): Node | undefined {
     const p = node.properties;
     const group = node.className === 'CanvasGroup';
     if (group && p.GroupTransparency === 1) return;
@@ -47,12 +47,11 @@ export function miniTree(document: UIDocument, fontSizes: Record<string, number>
     const rewardTemplate = rewardContent && path === 'PopupPanelImg/ContentImg/RewardItemTemplate';
     const layout = layoutComponent(node);
     const list = rewardList || (node.className === 'ScrollingFrame' && !!layout);
-    const merge = ['titlebox', 'closebtn'].includes(node.name.trim().toLowerCase());
-    const stroke = auxiliary(node, 'UIStroke')?.properties;
+    const stroke = node.skinBinding ? undefined : auxiliary(node, 'UIStroke')?.properties;
     const selfVisual = Number(p.BackgroundTransparency) < 1 || Boolean(!text && stroke?.Enabled)
       || Boolean(node.className.startsWith('Image') && (p.Image || node.imageAssetId) && p.ImageTransparency !== 1)
       || node.className === 'ScrollingFrame';
-    const hasImage = !absorbed && (selfVisual || merge) && rect.width > 0 && rect.height > 0;
+    const hasImage = (selfVisual || !!node.skinBinding) && rect.width > 0 && rect.height > 0;
     const directText = text && !button && (!hasImage || rewardContent);
     const kind = list ? 'List' : button ? 'Button' : directText ? 'Text' : 'Image';
     const fields: Record<string, unknown> = {
@@ -63,12 +62,10 @@ export function miniTree(document: UIDocument, fontSizes: Record<string, number>
     };
     const entry: Node = { key: 'node:' + node.id, kind, name: node.name, action: node.miniAction, fields, children: [] };
     if (list) {
-      if (!absorbed) {
-        fields.FillColor = color(String(p.BackgroundColor3), Number(p.BackgroundTransparency));
-        const decorations = node.children.filter(child => child.className === 'UICorner'
+      fields.FillColor = color(String(p.BackgroundColor3), Number(p.BackgroundTransparency));
+      const decorations = node.children.filter(child => child.className === 'UICorner'
           || (['UIGradient', 'UIStroke'].includes(child.className) && child.properties.Enabled));
-        if (decorations.length) warnings.push(node.name + '：Mini 原生列表无法保留 ' + decorations.map(child => child.className).join('、') + ' 装饰。');
-      }
+      if (decorations.length) warnings.push(node.name + '：Mini 原生列表无法保留 ' + decorations.map(child => child.className).join('、') + ' 装饰。');
       const props = layout?.properties;
       const horizontal = props?.FillDirection === 'Horizontal';
       const grid = layout?.className === 'UIGridLayout';
@@ -86,7 +83,7 @@ export function miniTree(document: UIDocument, fontSizes: Record<string, number>
     if (hasImage && !list && !directText) {
       const width = Math.ceil(rect.width), height = Math.ceil(rect.height);
       if (width > 4096 || height > 4096) throw new Error(node.name + ' 的图片尺寸超过 4096 像素。');
-      entry.bake = { nodeId: node.id, width, height, mini: merge ? 'merged' : 'layer' };
+      entry.bake = { nodeId: node.id, width, height, mini: 'layer' };
     }
     if (text) {
       const label = {
@@ -109,16 +106,14 @@ export function miniTree(document: UIDocument, fontSizes: Record<string, number>
     const rectangles = layoutChildren(node, width, height);
     for (const child of children) {
       const r = rectangles.get(child.id)!;
-      const item = visit(child, { ...r, x: r.x - (scroll?.x ?? 0), y: r.y - (scroll?.y ?? 0) }, (absorbed || merge) && child.properties.Visible !== false, buttonAncestor || button, path + '/' + child.name);
+      const item = visit(child, { ...r, x: r.x - (scroll?.x ?? 0), y: r.y - (scroll?.y ?? 0) }, buttonAncestor || button, path + '/' + child.name);
       if (item) entry.children.push(item);
     }
-    // Decoration already absorbed in a merged bitmap carries the DOM clip and opacity.
     // Independently exported descendants need the target engine's clipping/compositing.
     if (entry.children.some(child => child.key.startsWith('node:'))) {
       if (clips) warnings.push(node.name + '：Mini 独立子节点无法保留容器裁剪，越界内容可能显示。');
       if (group && Number(p.GroupTransparency) > 0) warnings.push(node.name + '：独立子节点无法保留 GroupTransparency 的整组半透明效果。');
     }
-    if (absorbed && !text && !button && !entry.children.length) return;
     return entry;
   }
   function ordered(node: UINode) {
@@ -127,7 +122,7 @@ export function miniTree(document: UIDocument, fontSizes: Record<string, number>
   const root: Node = { key: 'node:' + document.root.id, kind: 'UIRoot', name: unique(document.name, new Set()), fields: { Visible: document.root.properties.Enabled }, children: [] };
   const rects = layoutChildren(document.root, document.canvas.width, document.canvas.height);
   for (const child of ordered(document.root)) {
-    const entry = visit(child, rects.get(child.id)!, false, false, child.name);
+    const entry = visit(child, rects.get(child.id)!, false, child.name);
     if (entry) root.children.push(entry);
   }
   function finalize(parent: Node) {

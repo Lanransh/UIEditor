@@ -1,15 +1,41 @@
+import { canvasContentSize, layoutChildren } from '../editor/layout';
 import { allNodes, type Skin, type SkinBinding, type SkinDraft, type UIDocument, type UINode, type Vector2 } from './uiDocument';
+import { eggyLayout } from '../editor/eggy';
+
+export const miniHosts = ['Frame', 'ImageLabel', 'ImageButton', 'TextButton'];
+
+export function hostSizes(document: UIDocument) {
+  const mini = document.format !== 'eggy-ui';
+  const round = mini ? Math.ceil : Math.round;
+  const sizes = new Map<string, Vector2>();
+  function visit(node: UINode, width: number, height: number) {
+    sizes.set(node.id, { x: round(width), y: round(height) });
+    if (!node.children.length) return;
+    const content = canvasContentSize(node, width, height);
+    const rects = mini ? layoutChildren(node, content.width, content.height) : eggyLayout(node, width, height);
+    for (const child of node.children) {
+      const rect = rects.get(child.id);
+      if (rect) visit(child, rect.width, rect.height);
+    }
+  }
+  visit(document.root, document.canvas.width, document.canvas.height);
+  return sizes;
+}
 
 export function references(document: UIDocument, file: string | null) {
+  const sizes = hostSizes(document);
   const rows: { file: string | null; documentId: string; path: string; nodeId: string; size: Vector2; binding: SkinBinding }[] = [];
   function visit(node: UINode, path: string) {
-    if (node.skinBinding) rows.push({ file, documentId: document.id, path, nodeId: node.id, size: node.properties.Size as Vector2, binding: node.skinBinding });
+    if (node.skinBinding) rows.push({ file, documentId: document.id, path, nodeId: node.id, size: sizes.get(node.id)!, binding: node.skinBinding });
     node.children.forEach(child => visit(child, path + ' / ' + child.name));
   }
   visit(document.root, document.name);
   return rows;
 }
-export interface SkinLibrary { entries: SkinDraft[]; uses: ReturnType<typeof references>; errors: string[] }
+export interface SkinLibrary { entries: SkinDraft[]; uses: ReturnType<typeof references>; errors: string[]; boundFile?: string }
+export function workingReferences(document: UIDocument, library?: SkinLibrary) {
+  return [...(library?.uses ?? []).filter(row => row.file !== library?.boundFile), ...references(document, null)];
+}
 export interface SkinRender { node: string; key: string; field?: string; png: string }
 
 export function exactKeys(value: unknown, keys: string[]) {
@@ -22,6 +48,14 @@ export function skinId(id: string) {
 export function checkBinding(node: UINode, binding: SkinBinding) {
   exactKeys(binding, ['skinId', 'images']);
   skinId(binding.skinId);
+  if (miniHosts.includes(node.className)) {
+    if (!Array.isArray(binding.images) || binding.images.length !== 1 || binding.images[0]?.key !== 'base')
+      throw Error(node.name + ' 只能绑定一张 base 底图。');
+    exactKeys(binding.images[0], ['imageId', 'key']);
+    skinId(binding.images[0].imageId);
+    if (node.imageAssetId || node.properties.Image) throw Error(node.name + ' 请先解除原图片绑定。');
+    return;
+  }
   const allowed = node.className === 'EUIButton' ? ['NormalImage', 'PressImage', 'DisableImage'] : node.className === 'EUIImage' ? ['Image'] : [];
   if (!allowed.length || !Array.isArray(binding.images) || !binding.images.length) throw Error('皮肤需要绑定按钮或图片及至少一个键。');
   const keys = new Set<string>(), fields = new Set<string>();

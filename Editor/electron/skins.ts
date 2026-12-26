@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
-import { validateSkin } from '../src/editor/skinBake';
+import { skinSize, validateSkin } from '../src/editor/skinBake';
 import { checkReferences, exactKeys, references, type SkinLibrary } from '../src/shared/skinBinding';
 import { allNodes, type SkinDraft, type UIDocument } from '../src/shared/uiDocument';
 import type { ImageAsset } from '../src/shared/imageAssets';
@@ -17,7 +17,7 @@ async function directory(workspace: string) {
   return path;
 }
 
-export async function skinLibrary(workspace: string, drafts: SkinDraft[] = [], scan = false, assets?: ImageAsset[]) {
+export async function skinLibrary(workspace: string, drafts: SkinDraft[] = [], scan = false, assets?: ImageAsset[], mode: 'mini' | 'eggy' = 'eggy') {
   const dir = await directory(workspace);
   const files = await readdir(dir, { withFileTypes: true }).catch(error => { if (error.code !== 'ENOENT') throw error; return []; });
   const entries = new Map<string, SkinDraft>();
@@ -53,12 +53,12 @@ export async function skinLibrary(workspace: string, drafts: SkinDraft[] = [], s
   const result: SkinLibrary = { entries: [...entries.values()], uses: [], errors: [] };
   if (scan || removed.size) for (const library of ['project', 'templates'] as const) {
     for (const { path } of await listDocumentAssets(workspace, library)) {
-      try { result.uses.push(...references(await readDocument(path), relative(workspace, path))); }
+      try { result.uses.push(...references(await readDocument(path, mode), relative(workspace, path))); }
       catch (error) { result.errors.push(`${path}：${error}`); }
     }
   }
   if (scan || removed.size) {
-    const strategy = projectStrategy('eggy');
+    const strategy = projectStrategy(mode);
     try {
       for (const { name, node } of await readStyles(workspace, strategy)) {
         result.uses.push(...references({ ...strategy.createDocument(name), id: 'style:' + name, root: node }, stylePath));
@@ -81,8 +81,12 @@ export async function saveSkins(workspace: string, document: UIDocument, assets:
 
 export async function prepareSkinSave(workspace: string, document: UIDocument, assets: ImageAsset[]) {
   const { skinDrafts = [], ...ui } = document;
-  const { entries } = await skinLibrary(workspace, skinDrafts, false, assets);
+  const { entries } = await skinLibrary(workspace, skinDrafts, false, assets, ui.format === 'eggy-ui' ? 'eggy' : 'mini');
   checkReferences(ui.root, entries.map(entry => entry.skin));
+  for (const { path, size } of references(ui, null)) {
+    try { skinSize(size.x, size.y); }
+    catch (error) { throw Error(`${path} (${size.x}×${size.y})：${error}`); }
+  }
   const used = new Set(allNodes(ui.root).map(node => node.skinBinding?.skinId));
   for (const { skin } of entries) if (used.has(skin.id)) validateSkin(skin, assets);
   return { document: ui, commitSkins: skinDrafts.length ? () => commitDrafts(workspace, skinDrafts, entries) : undefined };

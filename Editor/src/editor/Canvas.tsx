@@ -1,5 +1,7 @@
 import { adaptedDocument, eggyCanvases, updateMargins } from './eggyAdapt';
-import { EggyPreview } from './EggyPreview';
+import { skinFrame } from './skinBake';
+import { allNodes } from '../shared/uiDocument';
+import { EggyPreview, useSkinImages } from './EggyPreview';
 import { beginListDrag, eggyHits, moveListDrag } from './eggyInput';
 import { localDelta, layoutOwner, parentDelta } from './eggy';
 import { runtimeGeometry, localMousePoint, movedPointer } from './runtimeMouse';
@@ -287,11 +289,12 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
   </section>;
 }
 
-export function DocumentPreview({ document: shown, strategy, imageAssets, selected: selection, runtime, pressed, respectRootEnabled = runtime?.active, onNodePointerDown, onResize }: {
+export function DocumentPreview({ document: shown, strategy, imageAssets, isolated, selected: selection, runtime, pressed, respectRootEnabled = runtime?.active, onNodePointerDown, onResize }: {
   pressed?: string;
   document: UIDocument;
   strategy: ProjectStrategy;
   imageAssets?: ImageAsset[];
+  isolated?: boolean;
   selected?: UINode;
   runtime?: Pick<DocumentEditor['runtime'], 'active' | 'frame' | 'activate'>;
   respectRootEnabled?: boolean;
@@ -299,6 +302,8 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, select
   onResize?: (event: PointerEvent, node: UINode) => void;
 }) {
   const filterPrefix = useId();
+  const { images, error } = useSkinImages(strategy.mode === 'mini' && !isolated ? shown : undefined, imageAssets);
+  const pending = strategy.mode === 'mini' && !isolated && !images.length && !error && allNodes(shown.root).some(n => n.skinBinding);
   const [, fontsLoaded] = useState(0);
   useEffect(() => {
     let active = true;
@@ -312,9 +317,13 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, select
     if (!node.properties.Visible) return null;
     const p = node.properties;
     const previewImage = previewFor(node);
-    const corner = auxiliary(node, 'UICorner')?.properties.CornerRadius as UDim | undefined;
-    const stroke = auxiliary(node, 'UIStroke')?.properties;
-    const gradient = auxiliary(node, 'UIGradient')?.properties;
+    const binding = node.skinBinding;
+    const png = binding && images.find(i => i.node === node.id)?.png;
+    const source = isolated && binding ? shown.skinDrafts?.find(d => d.skin.id === binding.skinId)?.skin.images.find(i => i.id === binding.images[0].imageId) : undefined;
+    const frame = source && skinFrame(source.root, Math.ceil(rect.width), Math.ceil(rect.height), imageAssets);
+    const corner = binding ? undefined : auxiliary(node, 'UICorner')?.properties.CornerRadius as UDim | undefined;
+    const stroke = binding ? undefined : auxiliary(node, 'UIStroke')?.properties;
+    const gradient = binding ? undefined : auxiliary(node, 'UIGradient')?.properties;
     const textNode = node.className.startsWith('Text');
     const selected = selection && (selection.id === node.id || (strategy.nodes[selection.className].category === 'component' && findParent(shown.root, selection.id)?.id === node.id));
     const resizeLocked = layoutComponent(findParent(shown.root, node.id)!)?.className === 'UIGridLayout';
@@ -323,7 +332,7 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, select
       position: 'absolute', left: rect.x, top: rect.y, width: rect.width, height: rect.height,
       transform: `translate(${rect.width * rect.scale / 2}px, ${rect.height * rect.scale / 2}px) rotate(${p.Rotation}deg) translate(${-rect.width * rect.scale / 2}px, ${-rect.height * rect.scale / 2}px) scale(${rect.scale})`, transformOrigin: '0 0',
       zIndex: p.ZIndex as number, borderRadius: radius,
-      backgroundColor: gradient?.Enabled ? 'transparent' : rgba(p.BackgroundColor3 as string, p.BackgroundTransparency as number),
+      backgroundColor: binding || gradient?.Enabled ? 'transparent' : rgba(p.BackgroundColor3 as string, p.BackgroundTransparency as number),
       outline: stroke?.Enabled && !textNode ? `${stroke.Thickness}px solid ${rgba(stroke.Color as string, stroke.Transparency as number)}` : undefined,
       opacity: node.className === 'CanvasGroup' ? 1 - (p.GroupTransparency as number) : 1,
     };
@@ -349,10 +358,14 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, select
       role={runtime?.active && button ? 'button' : undefined} aria-label={runtime?.active && button ? node.name : undefined} aria-disabled={runtime?.active && button ? disabled : undefined}
       onPointerDown={event => onNodePointerDown?.(event, node)}>
       <div style={contentStyle}>
+        {png && <div className="preview-image" style={{ backgroundImage: `url("${png}")`, backgroundSize: '100% 100%', pointerEvents: 'none' }} />}
+        {frame && <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
+          <DocumentPreview document={frame.document} strategy={strategy} imageAssets={frame.assets} isolated />
+        </div>}
         {gradient?.Enabled && <div className="preview-background" style={{ position: 'absolute', inset: 0, borderRadius: radius, pointerEvents: 'none', ...gradientStyle(gradient, p.BackgroundColor3 as string, p.BackgroundTransparency as number, rect.width, rect.height) }} />}
         {textNode && stroke?.Enabled && <div className="preview-text preview-text-stroke" style={{ ...textStyle, color: 'transparent', WebkitTextStroke: `${2 * (stroke.Thickness as number)}px ${rgba(stroke.Color as string, stroke.Transparency as number)}` }}>{text}</div>}
         {textNode && <div className="preview-text preview-text-fill" style={{ ...textStyle, color: rgba(p.TextColor3 as string, p.TextTransparency as number), ...(gradient?.Enabled ? { ...gradientStyle(gradient, p.TextColor3 as string, p.TextTransparency as number, rect.width, rect.height), backgroundClip: 'text', color: 'transparent' } : {}) }}>{text}</div>}
-        {node.className.startsWith('Image') && (previewImage ? <>
+        {!binding && node.className.startsWith('Image') && (previewImage ? <>
           <svg width="0" height="0" aria-hidden="true" style={{ position: 'absolute' }}><defs><filter id={imageFilterId} colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%">
             <feColorMatrix type="matrix" values={`${tint[0]} 0 0 0 0 0 ${tint[1]} 0 0 0 0 0 ${tint[2]} 0 0 0 0 0 1 0`} result="tinted" />
             {gradient?.Enabled && <><feImage href={imageGradient(gradient, rect.width, rect.height)} result="gradient" preserveAspectRatio="none" /><feComposite in="tinted" in2="gradient" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" /></>}
@@ -370,5 +383,5 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, select
     </div>;
   }
   const rectangles = strategy.layout(shown.root, 1280, 720);
-  return <>{(!respectRootEnabled || shown.root.properties.Enabled) && shown.root.children.filter(isObject).map(node => renderNode(node, rectangles.get(node.id)!))}</>;
+  return <>{pending && <span hidden data-skin-pending />}{error && <div role="alert" data-skin-error>{error}</div>}{(!respectRootEnabled || shown.root.properties.Enabled) && shown.root.children.filter(isObject).map(node => renderNode(node, rectangles.get(node.id)!))}</>;
 }

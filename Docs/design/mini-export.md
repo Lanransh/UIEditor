@@ -2,7 +2,7 @@
 
 创建 Mini 工程时选择游戏项目根目录，编辑器在其中建立 `UIEditorWorkspace`。点击「导出」一次写入当前界面的节点、贴图、展示模块和客户端接入文件。节点写入同级的 `Code/ServiceNodes/StarterGui/<界面名>.json` 和同名子树目录，PNG 和纹理元数据写入 `Assets/UI/UIEditor/<界面名>/`。游戏里其他界面仍可引用原有 Figma 贴图。编辑器同步维护 StarterGui 和子树的 `childrenIndex`，每行格式为 `NodeId;名称`。首次导出遇到已有同名界面或资源目录会提示冲突。重复导出会替换该界面的节点子树和编辑器贴图目录。
 
-普通节点的底图只包含自身视觉。名称为 TitleBox 或 CloseBtn 的容器合并内部装饰，忽略名称大小写。需单独替换的图标放在合成范围外。文字从所有底图排除，以 UITextLabel 保存文案、字号、颜色、对齐与已启用的文字描边。带文字的按钮清空自身标题。隐藏节点保留层级和初始 Visible，隐藏模板的图片在独立预览窗口烘焙。布局使用设计画布尺寸计算。带 UIListLayout 或 UIGridLayout 的 ScrollingFrame 输出为原生 UIList。
+底图按显式绑定生成。Frame、ImageLabel、ImageButton、TextButton 支持一张工程皮肤底图，绑定键固定为 `base`，省略 field。使用设计布局的最终尺寸向上取整。未绑定节点仅绘制自身，TitleBox 和 CloseBtn 同样保留独立子层。宿主文字独立导出，以 UITextLabel 保存文案、字号、颜色、对齐与已启用的文字描边。带文字的按钮清空自身标题。隐藏节点保留层级和初始 Visible，隐藏模板的图片在独立预览窗口烘焙。布局使用设计画布尺寸计算。带 UIListLayout 或 UIGridLayout 的 ScrollingFrame 输出为原生 UIList。
 
 完全透明的 CanvasGroup 跳过整棵子树。滚动视口、CanvasGroup 和开启 ClipsDescendants 的容器如果包含独立导出的子节点，工作台和 MCP 导出结果会列出受影响的容器，提示越界内容可能显示。半透明 CanvasGroup 的独立子节点也会收到整组透明度提示。
 

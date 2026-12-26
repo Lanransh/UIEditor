@@ -13,7 +13,8 @@ export function skinSize(width: number, height: number) {
 
 export function validateSkin(skin: Skin, assets?: ImageAsset[]) {
   exactKeys(skin, ['format', 'version', 'id', 'name', 'size', 'images']);
-  if (skin.format !== 'eggy-skin' || skin.version !== 1 || !Array.isArray(skin.images)) throw Error('不支持的皮肤格式或版本。');
+  if (skin.format !== 'ui-skin' || skin.version !== 1 || !Array.isArray(skin.images)) throw Error(`不支持的皮肤格式或版本 ${skin.format} v${skin.version}，需要 ui-skin v1。`);
+  if (!skin.images.length) throw Error('皮肤需要至少一张图片。');
   skinId(skin.id);
   exactKeys(skin.size, ['width', 'height']);
   const { width, height } = skinSize(skin.size.width, skin.size.height);
@@ -51,7 +52,7 @@ export function skinFrame(root: UINode, width: number, height: number, library?:
     if (!skinClasses.includes(node.className)) throw new Error(`皮肤不支持 ${node.name} (${node.className})。`);
     if (node.className !== 'ImageLabel') continue;
     const id = node.imageAssetId;
-    if (node.properties.Image || !id || (/[\\/:]/.test(id) && id !== studId)) throw new Error(`${node.name} 请使用本地图片资产 ID。`);
+    if (node.properties.Image || !id || (/[\\/:]/.test(id) && id !== studId && !/^builtin:roblox:(stud|placeholder|close)$/.test(id))) throw new Error(`${node.name} 请使用本地图片资产 ID。`);
     if (library) {
       const asset = available.get(id);
       if (!asset?.previewImage.dataUrl) throw new Error(`${node.name} 缺少本地图片 ${id}。`);

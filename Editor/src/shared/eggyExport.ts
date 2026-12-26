@@ -99,6 +99,7 @@ export async function prepareEggy(document: UIDocument, assets: ImageAsset[], pr
   const native = new Map<string, Record<string, string>>();
   const hashes = new Map<string, Promise<string>>();
   async function visit(node: UINode, path: string) {
+    delete node.editorRole;
     if (node.skinBinding) {
       if (!renders) throw Error(path + ' 需要 Kit 支持节点 Attribute 写入与读回，已停止导出。');
       values.set(node.id, new Map());

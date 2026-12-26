@@ -8,7 +8,12 @@ local function log(kind, ...)
     for i = 1, select("#", ...) do parts[i] = tostring(select(i, ...)) end
     table.insert(logs, { kind = kind, message = table.concat(parts, "\t") })
 end
-local function changed()
+local layoutChanged = false
+local function invalidateLayout(scope)
+    if scope == document then layoutChanged = true end
+end
+local function changed(scope)
+    if scope then invalidateLayout(scope) end
     operations += 1
     assert(operations <= 5000, "Authoring operation limit exceeded")
 end
@@ -84,6 +89,7 @@ function nodes.setProperties(id, properties)
                     node.name .. "." .. key .. " 的 Offset 必须是整数。")
             end
         end
+        invalidateLayout(document)
         node.properties[key] = clone(encoded)
         if key == "Image" then node.imageAssetId = nil end
         if node.eggyImages and node.eggyImages[key] then
@@ -105,8 +111,8 @@ function nodes.create(className, options)
     if className == "TextLabel" or className == "TextButton" then node.limitToTextSize = true end
     for key, property in pairs(definition.properties) do node.properties[key] = clone(property.value) end
     table.insert(parent.children, node)
+    changed(document)
     if options.properties then nodes.setProperties(node.id, options.properties) end
-    changed()
     return snapshot(node)
 end
 function nodes.rename(id, name) required(id).name = name; changed() end
@@ -116,13 +122,13 @@ local function detach(node, parent)
 end
 function nodes.remove(id)
     local node, parent = required(id)
-    detach(node, parent); changed()
+    detach(node, parent); changed(document)
 end
 function nodes.reparent(id, parentId)
     local node, parent = required(id)
     local owner = required(parentId)
     assert(not get(parentId, node), "Hierarchy cycle")
-    detach(node, parent); table.insert(owner.children, node); changed()
+    detach(node, parent); table.insert(owner.children, node); changed(document)
 end
 function nodes.duplicate(id, parentId)
     local node, parent = required(id)
@@ -135,7 +141,7 @@ function nodes.duplicate(id, parentId)
     assign(copied)
     copied.name ..= " 副本"
     table.insert((parentId and required(parentId) or parent).children, copied)
-    changed(); return snapshot(copied)
+    changed(document); return snapshot(copied)
 end
 return table.freeze(nodes), required
 end
@@ -213,7 +219,7 @@ local function skinApi(input)
         end
         function ctx.rename(name) skin.name = name; changed() end
         function ctx.removeSource(imageId)
-            local refs = api.getBindings(id)
+            local refs = api.getBindings(id, true)
             assert(refs.complete, "Incomplete reference scan")
             for _, row in ipairs(refs.uses) do
                 for _, item in ipairs(row.binding.images) do
@@ -229,7 +235,7 @@ local function skinApi(input)
         return contexts[id]
     end
     function api.create(options)
-        local skin = {format="eggy-skin", version=1, id=newId(), name=options.name, size={width=options.width, height=options.height}, images={}}
+        local skin = {format="ui-skin", version=1, id=newId(), name=options.name, size={width=options.width, height=options.height}, images={}}
         table.insert(skinList, skin)
         changed()
         return api.get(skin.id)
@@ -247,17 +253,32 @@ local function skinApi(input)
         end
         return {skins=result, total=total, nextOffset=offset + limit < total and offset + limit or JSONNull}
     end
+    function api.setRole(id, role)
+        local node = required(id)
+        assert(node.className == "ImageLabel" or node.className == "EUIImage", "Expected an image")
+        assert(role == nil or role == "icon", "Expected icon or nil")
+        node.editorRole = role
+        changed()
+    end
     function api.getBinding(id)
         local binding = required(id).skinBinding
         if binding then return clone(binding) end
     end
-    function api.getBindings(id)
+    function api.getBindings(id, includeSaved)
         lookup(id)
         local uses = {}
-        for _, row in ipairs(input.uses) do if row.binding.skinId == id then table.insert(uses, clone(row)) end end
+        for _, row in ipairs(input.uses) do
+            if row.binding.skinId == id and (includeSaved or row.file ~= input.boundFile) then
+                local saved = clone(row)
+                saved.sizeAvailable = saved.size ~= nil
+                table.insert(uses, saved)
+            end
+        end
         local function visit(node, path)
             if node.skinBinding and node.skinBinding.skinId == id then
-                table.insert(uses, {documentId=document.id, nodeId=node.id, path=path, size=clone(node.properties.Size), working=true, binding=clone(node.skinBinding)})
+                local size = not layoutChanged and input.sizes[node.id] or nil
+                table.insert(uses, {documentId=document.id, nodeId=node.id, path=path, size=size and clone(size),
+                    sizeAvailable=size ~= nil, working=true, binding=clone(node.skinBinding)})
             end
             for _, child in ipairs(node.children) do visit(child, path .. " / " .. child.name) end
         end
@@ -275,7 +296,7 @@ local function skinApi(input)
         if node.skinBinding then node.skinBinding = nil; changed() end
     end
     function api.remove(id)
-        local refs = api.getBindings(id)
+        local refs = api.getBindings(id, true)
         assert(refs.complete, "Incomplete reference scan")
         if refs.uses[1] then error("Skin in use: " .. refs.uses[1].path) end
         for i, skin in ipairs(skinList) do

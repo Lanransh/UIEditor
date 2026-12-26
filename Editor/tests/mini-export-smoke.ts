@@ -22,6 +22,7 @@ delete (env as NodeJS.ProcessEnv).ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({ args: ['.'], env });
 try {
   const page = await app.firstWindow();
+  page.setDefaultTimeout(15000);
   await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, parent);
   await page.getByRole('button', { name: '创建工程', exact: true }).click();
   await page.getByLabel('工程类型').selectOption('mini');
@@ -67,6 +68,7 @@ end)`;
   await page.getByRole('button', { name: '停止', exact: true }).click();
   await page.getByRole('button', { name: '导出', exact: true }).click();
   await page.getByText(/已导出 .*Rewards\.json/).waitFor({ timeout: 60000 });
+  console.log('Mini evidence', parent);
   const files = new Map<string, Buffer>();
   async function collect(path: string) {
     for (const item of await readdir(join(parent, path), { withFileTypes: true })) {
@@ -101,9 +103,9 @@ end)`;
   assert.equal(fields('ClaimBtn/Label').Title, '领取奖励');
   assert.equal(fields('ClaimBtn/Label').IsNotifyEventStop, false);
   assert.equal(fields('TitleBox/Trim/Title').Title, '奖励');
-  assert.equal(fields('TitleBox/Trim').Icon, '');
+  assert.ok(fields('TitleBox/Trim').Icon);
   assert.notEqual(fields('Drop').Icon, fields('Drop-2').Icon);
-  assert.equal([...files.keys()].filter(name => name.endsWith('.png')).length, 4);
+  assert.equal([...files.keys()].filter(name => name.endsWith('.png')).length, 5);
   assert.equal(fields('Title').Visible, false);
   assert.equal(fields('Title').FontSize, 31);
   const bitmapColors = async (name: string) => app.evaluate(({ nativeImage }, source) => {
@@ -113,10 +115,8 @@ end)`;
     return [...colors].sort();
   }, 'data:image/png;base64,' + files.get('Assets/UI/UIEditor/Rewards/' + name + '.png')!.toString('base64'));
   assert.deepEqual(await bitmapColors('ClaimBtn'), [0xffff0000]);
-  const composite = await bitmapColors('TitleBox');
-  assert.ok(composite.includes(0xff0000ff) && composite.includes(0xffff0000));
-  // Device scaling may interpolate the red/blue boundary. Text would add green.
-  assert.ok(composite.every(pixel => (pixel & 0xff00) === 0));
+  assert.deepEqual(await bitmapColors('TitleBox'), [0xffff0000]);
+  assert.deepEqual(await bitmapColors('Trim'), [0xff0000ff]);
   const ledger = join(workspace, 'mini-node-batches.json');
   const previous = await readFile(ledger);
   const other = { ...doc, id: crypto.randomUUID(), name: doc.name.toLowerCase() };
@@ -137,5 +137,66 @@ end)`;
   const ids = JSON.parse(await readFile(ledger, 'utf8'))[0].ids;
   assert.equal(String(ids['node:' + button.id]), json(dir + '/ClaimBtn.json').NodeId);
   assert.equal(String(ids['label:' + button.id]), json(dir + '/ClaimBtn/Label.json').NodeId);
+  await page.getByRole('button', { name: '选择节点 ClaimBtn', exact: true }).click();
+  await page.screenshot({ path: join(parent, 'native-card.png') });
+  await page.getByText('选择或新建皮肤…').click();
+  await page.getByText('＋ 新建皮肤', { exact: true }).click();
+  await page.getByRole('img', { name: '皮肤预览' }).waitFor();
+  await page.getByText('应用并返回').click();
+  await page.locator('.skin-badge').waitFor();
+  await page.locator('.skin-card img').first().waitFor();
+  await page.locator(`[data-node-id="${button.id}"] .preview-image`).first().waitFor({ timeout: 10000 });
+  await page.screenshot({ path: join(parent, 'mini-card.png') });
+  await page.getByRole('button', { name: '选择节点 TitleBox', exact: true }).click();
+  await page.getByText('选择或新建皮肤…').click();
+  await page.getByRole('dialog', { name: '工程皮肤' }).getByRole('button', { name: /ClaimBtn 皮肤/ }).click();
+  await page.getByText('应用到 TitleBox', { exact: true }).click();
+  await page.getByText(/共享 2 处/).waitFor();
+  await page.getByTestId('ui-artboard').locator('.preview-image').first().waitFor();
+  await page.screenshot({ path: join(parent, 'shared-card.png') });
+  await page.keyboard.press('Control+z');
+  await page.getByRole('button', { name: '选择节点 ClaimBtn', exact: true }).click();
+  await page.locator('.skin-badge').click();
+  await page.getByRole('img', { name: '皮肤预览' }).waitFor();
+  await page.getByText('带文案', { exact: true }).click();
+  await page.locator('.skin-stage').getByText('领取奖励', { exact: true }).first().waitFor();
+  await page.getByRole('dialog', { name: '工程皮肤' }).screenshot({ path: join(parent, 'mini-stage.png') });
+  await page.getByRole('dialog', { name: '工程皮肤' }).getByText('取消', { exact: true }).click();
+  const save = async () => {
+    await page.keyboard.press('Control+s');
+    await page.getByText('界面已保存', { exact: true }).waitFor({ timeout: 10000 });
+  };
+  await save();
+  const bound = (await readDocument(file, 'mini')).root.children.find(n => n.id === button.id)!;
+  assert.ok(bound.skinBinding);
+  await page.keyboard.press('Control+z');
+  await page.locator('.skin-badge').waitFor({ state: 'detached' });
+  await save();
+  assert.equal((await readDocument(file, 'mini')).root.children.find(n => n.id === button.id)!.skinBinding, undefined);
+  await page.keyboard.press('Control+y');
+  await page.locator('.skin-badge').waitFor();
+  await save();
+  assert.deepEqual((await readDocument(file, 'mini')).root.children.find(n => n.id === button.id)!.skinBinding, bound.skinBinding);
+  const root = strategy.createNode('Frame');
+  root.properties.BackgroundColor3 = '#00ff00';
+  root.properties.Size = { x: { scale: 1, offset: 0 }, y: { scale: 1, offset: 0 } };
+  doc.skinDrafts = [{ base: null, skin: { format: 'ui-skin', version: 1, name: '草绿', id: 'grass',
+    size: { width: 160, height: 48 }, images: [{ name: '底板', id: 'base', root }] } }];
+  button.skinBinding = title.skinBinding = { skinId: 'grass', images: [{ imageId: 'base', key: 'base' }] };
+  title.properties.Size = dim2(160, 48);
+  button.properties.Size = dim2(224, 68);
+  const skinned = await page.evaluate(doc => window.projects.exportMini(doc, {}), doc);
+  assert.ok(skinned.ok, JSON.stringify(skinned));
+  await collect('Assets');
+  await collect('Code');
+  for (const [name, w, h] of [['TitleBox', 160, 48], ['ClaimBtn', 224, 68]] as const) {
+    const png = files.get('Assets/UI/UIEditor/Rewards/' + name + '.png')!;
+    assert.equal(png.readUInt32BE(16), w);
+    assert.equal(png.readUInt32BE(20), h);
+    assert.deepEqual(await bitmapColors(name), [0xff00ff00]);
+  }
+  assert.equal(fields('ClaimBtn/Label').Title, '领取奖励');
+  assert.equal(json(dir + '/ClaimBtn.json').NodeId, String(ids['node:' + button.id]));
+  assert.ok(fields('TitleBox/Trim').Icon);
   console.log('Mini project export, node and asset references, composite pixels, editable text and batch allocation passed.');
 } finally { await app.close(); }

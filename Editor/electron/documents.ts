@@ -1,3 +1,4 @@
+import type { ProjectManifest } from '../src/shared/project';
 import { readFile, writeFile, mkdir, rename, unlink, stat, readdir, copyFile, lstat, rmdir, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, basename, join } from 'node:path';
@@ -30,20 +31,20 @@ export async function listDocumentAssets(rootPath: string, library: DocumentLibr
   return (await collect(directory)).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN') || a.path.localeCompare(b.path, 'zh-CN'));
 }
 
-export async function openDocumentAsset(rootPath: string, path: unknown, library: DocumentLibrary = 'project') {
+export async function openDocumentAsset(rootPath: string, path: unknown, library: DocumentLibrary = 'project', mode?: ProjectManifest['mode']) {
   const asset = (await listDocumentAssets(rootPath, library)).find(item => item.path === path);
   if (!asset) throw new Error(library === 'templates' ? '界面资产不在模板参考库中，请刷新后重试。' : library === 'permanent' ? '界面资产不在永久UI库中，请刷新后重试。' : '界面资产不在当前工程中，请刷新后重试。');
-  return { path: asset.path, document: await readDocument(asset.path) };
+  return { path: asset.path, document: await readDocument(asset.path, mode) };
 }
 
 export function checkPermanentDocument(document: UIDocument) {
-  if (document.format === 'eggy-ui' && allNodes(document.root).some(node => node.skinBinding))
+  if (allNodes(document.root).some(node => node.skinBinding))
     throw Error('永久UI不能引用工程皮肤，请先解除皮肤绑定并保存，或使用项目UI、模板参考。');
 }
 
-export async function moveDocumentAsset(sourceRoot: string, path: unknown, sourceLibrary: DocumentLibrary, targetRoot: string, targetLibrary: DocumentLibrary): Promise<DocumentAsset> {
+export async function moveDocumentAsset(sourceRoot: string, path: unknown, sourceLibrary: DocumentLibrary, targetRoot: string, targetLibrary: DocumentLibrary, mode?: ProjectManifest['mode']): Promise<DocumentAsset> {
   if (sourceLibrary === targetLibrary) throw new Error('请选择其他资产文件夹。');
-  const source = await openDocumentAsset(sourceRoot, path, sourceLibrary);
+  const source = await openDocumentAsset(sourceRoot, path, sourceLibrary, mode);
   if (targetLibrary === 'permanent') checkPermanentDocument(source.document);
   const target = documentBundlePath(join(documentAssetDirectory(targetRoot, targetLibrary), basename(source.path)));
   await mkdir(dirname(dirname(target)), { recursive: true });
@@ -128,12 +129,12 @@ export function documentBundlePath(path: string): string {
   const stem = documentStem(basename(path));
   return basename(dirname(path)) === stem ? path : join(dirname(path), stem, basename(path));
 }
-export async function saveDocumentBundle(path: string, source: unknown, commitSkins?: () => Promise<void>) {
-  const document = validateDocument(source);
+export async function saveDocumentBundle(path: string, source: unknown, commitSkins?: () => Promise<void>, mode?: ProjectManifest['mode']) {
+  const document = validateDocument(source, mode);
   const oldStem = documentStem(basename(path));
   const oldDirectory = dirname(path);
-  if (basename(oldDirectory) !== oldStem || document.name === (await readDocument(path)).name || safeFileName(document.name) === oldStem) {
-    return { path, document: await writeDocument(path, document, commitSkins) };
+  if (basename(oldDirectory) !== oldStem || document.name === (await readDocument(path, mode)).name || safeFileName(document.name) === oldStem) {
+    return { path, document: await writeDocument(path, document, commitSkins, mode) };
   }
   const name = safeFileName(document.name);
   const directory = join(dirname(oldDirectory), name);
@@ -159,7 +160,7 @@ export async function saveDocumentBundle(path: string, source: unknown, commitSk
       const from = join(directory, basename(oldFiles[index])), to = newFiles[index];
       await rename(from, to); moved.push({ from, to });
     }
-    return { path: target, document: await writeDocument(target, document, commitSkins) };
+    return { path: target, document: await writeDocument(target, document, commitSkins, mode) };
   } catch (error) {
     for (const file of moved.reverse()) await rename(file.to, file.from);
     await rename(directory, oldDirectory);
@@ -175,24 +176,24 @@ async function fileInfo(path: string) {
   if (info && (!info.isFile() || info.isSymbolicLink())) throw new Error(`界面文件或脚本必须是普通文件：${path}`);
   return info;
 }
-function validateDocument(source: unknown) {
+function validateDocument(source: unknown, mode?: ProjectManifest['mode']) {
   if (source && typeof source === 'object' && 'skinDrafts' in source) throw Error('界面文件不能包含皮肤草稿，请先保存工程皮肤。');
-  return projectStrategy((source as Partial<UIDocument> | null)?.format === 'eggy-ui' ? 'eggy' : 'roblox').validate(source);
+  return projectStrategy(mode ?? ((source as Partial<UIDocument> | null)?.format === 'eggy-ui' ? 'eggy' : 'roblox')).validate(source);
 }
-export function documentFiles(path: string, source: unknown): { path: string; content: string }[] {
-  const document = validateDocument(source);
+export function documentFiles(path: string, source: unknown, mode?: ProjectManifest['mode']): { path: string; content: string }[] {
+  const document = validateDocument(source, mode);
   const { scripts, ...ui } = document;
   const paths = documentScriptPaths(path);
   const content = JSON.stringify({ ...ui, version: 4 }, null, 2) + '\n';
   if (Buffer.byteLength(content) > 32 * 1024 * 1024) throw new Error('界面文件超过 32 MiB。');
   return [{ path: paths.source, content: scripts.source }, { path: paths.integration, content: scripts.integration }, { path, content }];
 }
-export async function readDocument(path: string): Promise<UIDocument> {
+export async function readDocument(path: string, mode?: ProjectManifest['mode']): Promise<UIDocument> {
   if ((await fileInfo(path) ?? await stat(path)).size > 32 * 1024 * 1024) throw new Error('界面文件超过 32 MiB。');
   let source: unknown;
   try { source = JSON.parse(await readFile(path, 'utf8')); } catch { throw new Error('界面 JSON 无法解析，请检查文件。'); }
   const split = !!source && typeof source === 'object' && (source as { version?: unknown }).version === 4;
-  if (!split) return validateDocument(source);
+  if (!split) return validateDocument(source, mode);
   const ui = source as Record<string, unknown>;
   if (Object.hasOwn(ui, 'scripts')) throw new Error('版本 4 的界面 JSON 不应包含 scripts，请使用同名 Luau 文件。');
   const scripts = {} as UIDocument['scripts'];
@@ -202,11 +203,11 @@ export async function readDocument(path: string): Promise<UIDocument> {
     if (info.size > 1024 * 1024) throw new Error('单份脚本不能超过 1 MiB。');
     scripts[kind as keyof typeof scripts] = await readFile(scriptPath, 'utf8');
   }
-  return validateDocument({ ...ui, version: 3, scripts });
+  return validateDocument({ ...ui, version: 3, scripts }, mode);
 }
-export async function writeDocument(path: string, source: unknown, commitSkins?: () => Promise<void>): Promise<UIDocument> {
-  const document = validateDocument(source);
-  const files = documentFiles(path, document);
+export async function writeDocument(path: string, source: unknown, commitSkins?: () => Promise<void>, mode?: ProjectManifest['mode']): Promise<UIDocument> {
+  const document = validateDocument(source, mode);
+  const files = documentFiles(path, document, mode);
   // Stage all three before replacing any destination; restore earlier replacements on failure.
   await mkdir(dirname(path), { recursive: true });
   const staged: { path: string; temporary: string; previous: Buffer | null }[] = [];

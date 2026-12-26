@@ -1,3 +1,4 @@
+import { skinSaveHistory } from './skinSaveHistory';
 import type { MouseAction } from '../shared/runtime-mouse';
 import { documentLocation } from '../shared/documents';
 import { useEffect, useRef } from 'react';
@@ -66,7 +67,7 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
         }
         switch (request.name) {
           case 'uie.skins.preview': {
-            if (e.strategy.mode !== 'eggy') throw Error('请先打开蛋仔工程。');
+            if (e.strategy.mode === 'roblox') throw Error('当前工程不支持皮肤。');
             return await window.automation.invoke('skins:preview', { ...a, drafts: h.state.skinDrafts });
           }
           case 'uie.runtime.batch': return { ...await executeRuntimeBatch(a, handle, () => current.current.editor.runtime.inspect().frame, verify, () => current.current.editor.runtime.inspect().interaction), ...state() };
@@ -174,8 +175,10 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
             writable(); f.busy(true);
             try {
               const document = await e.refreshSavedDocument(), revision = e.history.inspect().revision;
+              const committed = await skinSaveHistory(document, e.history);
+              verify(revision);
               const result = await window.automation.invoke('file:save', { document, relativePath: a.relativePath }); verify(revision);
-              if (document.skinDrafts) e.history.reset(result.document);
+              committed?.(result.document);
               f.markSaved(result.document, result.path); return state();
             } finally { f.busy(false); }
           }

@@ -4,6 +4,7 @@ export interface EditorCommand<State> {
   readonly label: string;
   execute(state: State): State;
   undo(state: State): State;
+  mapSnapshots?(map: (state: State) => State): void;
 }
 
 export class CommandHistory<State> {
@@ -39,6 +40,10 @@ export class CommandHistory<State> {
     this.redoStack.pop();
     this.undoStack.push(command);
     return next;
+  }
+
+  mapSnapshots(map: (state: State) => State) {
+    for (const command of [...this.undoStack, ...this.redoStack]) command.mapSnapshots?.(map);
   }
 
   clear() {

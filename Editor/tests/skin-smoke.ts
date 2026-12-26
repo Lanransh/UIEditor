@@ -19,6 +19,7 @@ try {
   await app.evaluate(({ dialog }, dir) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] }); }, path);
   await button('创建工程').click();
   await page.getByLabel('工程类型').selectOption({ label: '蛋仔派对' });
+  assert.equal(await page.getByLabel('工程类型').inputValue(), 'eggy');
   await page.getByRole('radio', { name: /多彩棋格风格/ }).click();
   await button('下一步').click();
   await button('文件').waitFor();
@@ -230,8 +231,11 @@ world:CreateUnit("EUIButton", {
   await mutate('uie.runtime.control', { action: 'stop' });
   assert.equal((await state()).root.children[0].properties.NormalImage, '');
   await button('选择节点 ClaimButton').click();
+  await page.screenshot({ path: join(path, 'eggy-card.png') });
   await page.getByRole('button', { name: /编辑皮肤 ·/ }).click();
   await page.getByRole('img', { name: '皮肤预览' }).waitFor();
+  await button('带文案').click();
+  await page.locator('.skin-stage [data-eui-hit]').first().waitFor();
   await page.getByRole('dialog', { name: '工程皮肤' }).screenshot({ path: join(path, 'skin-editor.png') });
   await button('复制皮肤，仅改此节点').click();
   await button('应用并返回').click();
@@ -318,7 +322,7 @@ world:CreateUnit("EUIButton", {
   await page.getByText('重开核验通过').waitFor();
   assert.equal(await page.getByText(/全部上传/).count(), 0);
   await button('导出 UI 和脚本').click();
-  await button('恢复原任务').click();
+  await button('重新核验并继续').click();
   const upload = page.getByRole('progressbar', { name: '上传图片' });
   await upload.waitFor();
   assert.equal(await upload.getAttribute('value'), '3');
@@ -336,7 +340,7 @@ world:CreateUnit("EUIButton", {
   await button('导出到蛋仔').click();
   await button('继续查询').click();
   await page.getByText(/没有对应任务或计划已过期/).waitFor();
-  await button('重新投递 UI').click();
+  await button('重新检查').click();
   await page.getByText('请在蛋仔世界编辑器保存地图。').waitFor();
   const report = page.locator('dialog.eggy-export');
   assert.equal(await report.getByRole('progressbar', { name: '界面写入' }).getAttribute('value'), '1');

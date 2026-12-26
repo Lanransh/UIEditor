@@ -22,8 +22,7 @@ interface Props {
   onResize?: (event: PointerEvent, node: UINode) => void;
 }
 
-export function EggyPreview({ canvas, root, selected, running, onDown, onResize, design, assets, pressed, renderLayer }: Props) {
-  const prefix = useId();
+export function useSkinImages(design?: UIDocument, assets?: ImageAsset[]) {
   const [images, setImages] = useState<SkinRender[]>([]);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -35,6 +34,12 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
     }));
     return () => { current = false; cancelAnimationFrame(frame); };
   }, [design, assets]);
+  return { images, error };
+}
+
+export function EggyPreview({ canvas, root, selected, running, onDown, onResize, design, assets, pressed, renderLayer }: Props) {
+  const prefix = useId();
+  const { images, error } = useSkinImages(design, assets);
   function children(parent: UINode, width: number, height: number, table?: Map<string, PreviewRect>) {
     const rects = table ?? eggyLayout(parent, width, height);
     return parent.children.map(node => {

@@ -51,6 +51,7 @@ export function useEditorHistory<State>(initialState: State) {
   }, [session, refresh]);
 
   return {
+    mapSnapshots: (map: (state: State) => State) => session.history.mapSnapshots(map),
     state: session.state, execute, undo, redo, clear, reset, refreshResources,
     inspect: () => ({ state: session.state, revision: session.revision, canUndo: session.history.canUndo, canRedo: session.history.canRedo, undoLabel: session.history.undoLabel, redoLabel: session.history.redoLabel }),
     canUndo: session.history.canUndo, canRedo: session.history.canRedo,

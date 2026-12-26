@@ -15,12 +15,13 @@ import { startBridge } from '../electron/automation-bridge';
 import { getCapabilities } from '../src/editor/automationCapabilities';
 
 const directory = resolve('native-bin');
-test('仅蛋仔能力包含皮肤制作步骤，摘要也保留设计和复查要求', () => {
+test('蛋仔和 Mini 提供各自的皮肤能力，摘要也保留设计和复查要求', () => {
   for (const detail of ['summary', 'full']) {
     const eggy = getCapabilities(projectStrategy('eggy'), { detail });
     assert.match(eggy.skins!.workflow[0], /同类界面/);
     assert.match(eggy.skins!.workflow.at(-1)!, /整页/);
-    for (const mode of ['roblox', 'mini'] as const) assert.equal(getCapabilities(projectStrategy(mode), { detail }).skins, undefined);
+    assert.equal(getCapabilities(projectStrategy('roblox'), { detail }).skins, undefined);
+    assert.deepEqual(getCapabilities(projectStrategy('mini'), { detail }).skins?.hosts.TextButton, ['base']);
   }
 });
 test('authoring rejects removed preview image options and API without committing changes', async () => {
