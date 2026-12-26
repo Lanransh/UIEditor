@@ -64,7 +64,7 @@ export class RobloxImageAssetStore {
     const ownerId = String(settings.robloxOwnerId ?? '');
     if (['user', 'group'].includes(settings.robloxOwnerType) && /^[1-9]\d*$/.test(ownerId)) return { ownerType: settings.robloxOwnerType, ownerId };
   }
-  private async entries(): Promise<Entry[]> {
+  private async entries(readOnly = false): Promise<Entry[]> {
     if (!await this.checkRoot()) return [];
     const owner = this.eggyProject ? undefined : await this.owner();
     const entries: Entry[] = [];
@@ -89,6 +89,7 @@ export class RobloxImageAssetStore {
               throw new Error(item.name + ' 的 .eggy.meta 格式无效，请核对或恢复原文件。');
             }
           } else {
+            if (readOnly) continue;
             meta = { schemaVersion: 1, id: randomUUID().replaceAll('-', ''), kind: 'Image', tags: [], uploads: [] };
             await writeFile(metaPath, JSON.stringify(meta, null, 2) + '\n', { flag: 'wx' });
           }
@@ -119,7 +120,7 @@ export class RobloxImageAssetStore {
     if (new Set(entries.map(entry => entry.asset.id)).size !== entries.length) throw new Error('图片资产 ID 重复。');
     return entries.sort((a, b) => a.path.localeCompare(b.path, 'zh-CN'));
   }
-  async list(): Promise<ImageAsset[]> { return (await this.entries()).map(entry => entry.asset); }
+  async list(readOnly = false): Promise<ImageAsset[]> { return (await this.entries(readOnly)).map(entry => entry.asset); }
   async directory(id: string): Promise<string> {
     const entry = (await this.entries()).find(entry => entry.asset.id === id);
     if (!entry) throw new Error('图片资产不存在。');

@@ -103,12 +103,12 @@ export class ImageAssetStore {
     try { await writeFile(temp, content, { flag: 'wx' }); await rename(temp, path); }
     finally { await rm(temp, { force: true }); }
   }
-  async list(): Promise<ImageAsset[]> {
+  async list(readOnly = false): Promise<ImageAsset[]> {
     const permanent = await withCatalog(this.directory('permanent'), async () => {
-      await this.migratePermanent();
+      if (!readOnly) await this.migratePermanent();
       return this.read('permanent');
     });
-    const project = this.project ? { assets: await withCatalog(this.directory('project'), () => this.projectStore().list()) } : empty();
+    const project = this.project ? { assets: await withCatalog(this.directory('project'), () => this.projectStore().list(readOnly)) } : empty();
     const assets = new Map((builtins as ImageAsset[]).map(a => [a.id, validateAsset(a)]));
     for (const a of permanent.assets) assets.set(a.id, a);
     if (this.eggy) {

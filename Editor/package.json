@@ -25,6 +25,7 @@
     "test:docs": "npm run build:mcp && tsx --test tests/documentation.test.ts tests/agent-workspace.test.ts tests/project-types.test.ts",
     "test:mcp": "npm run build && tsx tests/automation-smoke.ts",
     "test:project-opening": "npm run build && tsx --test tests/project-opening.test.ts && tsx tests/project-opening-smoke.ts",
+    "test:play": "npm run build && tsx tests/play-smoke.ts",
     "test:screenshot": "npm run build && tsx tests/screenshot-background-smoke.ts",
     "test:mcp:packaged": "tsx tests/automation-smoke.ts --packaged",
     "test:asset-refresh": "npm run build && tsx --test tests/asset-watcher.test.ts && tsx tests/asset-refresh-smoke.ts",

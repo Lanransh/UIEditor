@@ -37,7 +37,8 @@ let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
 try {
   assert.equal((await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1' } })).serverInfo.name, 'ui-editor');
   const listed = (await rpc('tools/list')).tools;
-  assert.equal(listed.length, 33); assert.ok(listed.some((tool: any) => tool.name === 'uie.document.export')); assert.ok(listed.some((tool: any) => tool.name === 'uie.assets.import')); assert.ok(listed.some((tool: any) => tool.name === 'uie.runtime.batch')); assert.ok(listed.some((tool: any) => tool.name === 'uie.scripts.set')); assert.ok(!listed.some((tool: any) => tool.name.startsWith('uie.history.')));
+  assert.ok(listed.some((tool: any) => tool.name === 'uie.play.execute'));
+  assert.equal(listed.length, 34); assert.ok(listed.some((tool: any) => tool.name === 'uie.document.export')); assert.ok(listed.some((tool: any) => tool.name === 'uie.assets.import')); assert.ok(listed.some((tool: any) => tool.name === 'uie.runtime.batch')); assert.ok(listed.some((tool: any) => tool.name === 'uie.scripts.set')); assert.ok(!listed.some((tool: any) => tool.name.startsWith('uie.history.')));
   assert.ok(listed.some((tool: any) => tool.name === 'uie.skins.preview'));
   assert.equal((await raw('uie.history.undo')).isError, true);
   assert.equal((await raw('uie.editor.get_state')).isError, true);

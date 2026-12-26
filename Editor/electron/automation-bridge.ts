@@ -5,8 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { toolNames, type AutomationRequest } from '../src/shared/automation';
 import { validateTool } from '../src/shared/automation-tools';
 
-export async function startBridge(discoveryPath: string, dispatch: (request: AutomationRequest) => Promise<unknown>, activeMode: () => string | null = () => null) {
+export async function startBridge(discoveryPath: string, dispatch: (request: AutomationRequest & { playOwner?: string }) => Promise<unknown>, activeMode: () => string | null = () => null) {
   const token = randomUUID(); let queue: Promise<unknown> = Promise.resolve();
+  let playQueue: Promise<unknown> = Promise.resolve();
   const server = createServer(async (request, response) => {
     response.setHeader('content-type', 'application/json');
     if (request.method !== 'POST' || request.url !== '/call' || request.headers.authorization !== `Bearer ${token}`) { response.writeHead(403); response.end(JSON.stringify({ ok: false, error: 'Forbidden' })); return; }
@@ -20,7 +21,14 @@ export async function startBridge(discoveryPath: string, dispatch: (request: Aut
       }
       if (!toolNames.includes(input.name) || !input.arguments || typeof input.arguments !== 'object' || Array.isArray(input.arguments)) throw new Error('无效的 MCP 请求。');
       validateTool(input.name, input.arguments);
-      const operation = queue.then(() => dispatch(input)); queue = operation.catch(() => {});
+      // A background script may wait for animation. Keep the foreground editor responsive to other clients.
+      const play = input.name === 'uie.play.execute';
+      const operation = (play ? playQueue : queue).then(() => {
+        if (response.destroyed) throw Error('客户端已断开。');
+        return dispatch(input);
+      });
+      if (play) playQueue = operation.catch(() => {});
+      else queue = operation.catch(() => {});
       response.end(JSON.stringify({ ok: true, value: await operation }));
     } catch (error) { response.end(JSON.stringify({ ok: false, error: error instanceof Error ? error.message : String(error) })); }
   });

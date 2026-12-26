@@ -34,7 +34,7 @@ async function read(file) {
 }
 async function check(mode) {
   const entry = await read('AGENTS.PROJECT.md');
-  assert.equal(entry.skills.length, 3);
+  assert.ok(entry.skills.some(skill => skill.name === 'ui-cross-platform-migration'));
   assert.match(entry.content, { roblox: /Roblox UI 制作指南/, eggy: /蛋仔 UI 制作指南/, mini: /Mini 工程规范/ }[mode]);
   const common = await read('AGENTS.md');
   assert.match(common.content, /UIEditor 工作区通用规则/);

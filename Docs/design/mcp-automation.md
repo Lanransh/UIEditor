@@ -4,7 +4,7 @@
 
 制作前先用 `uie.styles.list({})` 查询当前工程的样式名称、节点名和类型，未打开界面也能查询。已有关闭按钮必须复用，除非用户明确要求重做。`uie.styles.insert` 接收 name 和 parentId，返回新节点 id，插入可撤销。`uie.styles.save` 接收 name 和已有节点 id，只新增样式，重名拒绝。两项写操作要求当前 sessionId 和 revision，停止运行后执行。保存样式不保存界面，不携带脚本，引用的皮肤草稿须先随界面保存。
 
-`ui-editor` stdio MCP 服务通过 Electron 本机桥接操作当前编辑会话。工具目录静态声明，App 未启动时也可以发现；docs.read/search 由 stdio 服务直接提供，其他调用读取 Runtime/ui-editor-automation.json，连接随机回环端口并使用随机令牌。除显式 project.open 可启动 App 并打开工程外，其他工具不启动 App；Hub 不隐式激活工程。桥接和渲染 IPC 都校验来源或令牌，非 docs 请求串行执行，文档切换和会话卸载使旧请求失效。
+`ui-editor` stdio MCP 服务通过 Electron 本机桥接操作当前编辑会话。工具目录静态声明，App 未启动时也可以发现；docs.read/search 由 stdio 服务直接提供，其他调用读取 Runtime/ui-editor-automation.json，连接随机回环端口并使用随机令牌。除显式 project.open 可启动 App 并打开工程外，其他工具不启动 App；Hub 不隐式激活工程。桥接和渲染 IPC 都校验来源或令牌，同一 stdio 服务的非 docs 请求串行执行。主进程分别排队处理 Play 和前台请求，避免后台脚本等待阻塞其他客户端的前台操作。前台文档切换和会话卸载使旧编辑请求失效。
 
 工程策略声明制作语言、版本、API、节点属性、父子规则和运行能力。Roblox 使用 Luau 0.694。Mini 的制作命令沿用 Luau，运行预览使用 Lua 5.4 和 Click 事件，详见[平台运行时](ui-runtime.md)。主进程的 CodeAdapter 提供执行器，通用 executeCode 检查语言后路由；其他语言需要自己的适配器，不自动翻译或降级。MCP 工具和通用查询不包含 Roblox 节点规则。当前文档格式仍为 version 3。
 
@@ -13,7 +13,7 @@
 每次读取或搜索通过本机桥接查询活动平台，建立本次 Markdown 快照。共享层直接读取完整的 ai-docs 目录，不按平台过滤，以后迁入的 Markdown 文档和技能会自动可读可搜；活动平台只叠加各自的 AGENTS.PROJECT.md 与 Docs。切换工程或重连后重新读取，不跨请求缓存。编辑器未运行或停在 Hub 时叠加默认 Roblox 平台规则，ai-docs 仍完整可用。
 共享目录或当前平台缺少必要资料时明确报错；平台自己的 Docs 仍禁止跨平台查找。拒绝根目录链接，跳过子链接和非 Markdown 文件，不执行包内脚本。
 
-AGENTS.PROJECT.md 返回当前平台规范，并附上对应的 Docs/Roblox.md 或 Docs/Eggy.md；附加指南中的相对链接按 Docs/ 路径重写。两份指南也可在各自平台按原路径读取。所有平台都可读取 ai-docs/AGENTS.md 通用规则及 ai-docs/skills/ 中的 Roblox 公共技能，技能摘要随 AGENTS.PROJECT.md 返回，不因活动工程过滤。蛋仔按任务读取自带的制作、脚本和文案资料，Mini 使用自己的平台规范；不把 Roblox 技能安装到蛋仔或 Mini 工作区。
+AGENTS.PROJECT.md 返回当前平台规范，并附上对应的 Docs/Roblox.md 或 Docs/Eggy.md；附加指南中的相对链接按 Docs/ 路径重写。两份指南也可在各自平台按原路径读取。所有平台都可读取 ai-docs/AGENTS.md 通用规则及 ai-docs/skills/ 中的 Roblox 公共技能与跨工程迁移技能，技能摘要随 AGENTS.PROJECT.md 返回，不因活动工程过滤。蛋仔按任务读取自带的制作、脚本和文案资料，Mini 使用自己的平台规范；不把 Roblox 技能安装到蛋仔或 Mini 工作区。
 切换工程后应重新读取入口。工程根目录的通用 AGENTS.md 是共享入口的安装副本，styles/ 中的项目资产不属于随包 MCP 文档。
 
 `uie.docs.read({files:["AGENTS.PROJECT.md"]})` 显式读取入口；只接受必填非空字符串数组 files，
@@ -64,7 +64,7 @@ get_capabilities 省略参数或 detail="full" 保持完整能力返回；detail
 
 nodes.get/find 可传 compact=true，JSON 节点摘要仅保留 id/name/className，省略重复 path/parentId；get 仍保留属性、图片引用、children 和截断信息，find 保留分页。文本树不受 compact 影响。省略或传 false 保持原返回。
 
-固定工具包含 docs.read/search、editor.get_state/get_capabilities、nodes.get/find、code.execute、scripts.get/set、document.list/new/open/save/delete/export、runtime.control/click/hover/scroll/drag/batch、debug.get_diagnostics/screenshot、assets.search/get/configure/import 和 project.list/open，均带 uie 前缀。不提供选中节点、MCP undo/redo 或制作代码内部的历史 API。尚未新建或打开界面时，get_state 返回 nodeCount=0，full 详情的 document 为 null；状态同时返回 projectId、projectName 和当前 documentId（无文档时为 null），当前文件 library、库内 relativePath 和 mode（edit/unsaved），以及绝对路径 workspacePath、agentWorkspacePath、gameDesignPath 和 gameDesignExists；文档编辑、保存、运行及当前画布截图要求先新建或打开界面。图片查询、配置、本地导入和 ui.assets.apply 见 [图片资产](image-assets.md)。
+固定工具包含 docs.read/search、editor.get_state/get_capabilities、nodes.get/find、code.execute、play.execute、scripts.get/set、document.list/new/open/save/delete/export、runtime.control/click/hover/scroll/drag/batch、debug.get_diagnostics/screenshot、assets.search/get/configure/import 和 project.list/open，均带 uie 前缀。不提供选中节点、MCP undo/redo 或制作代码内部的历史 API。尚未新建或打开界面时，get_state 返回 nodeCount=0，full 详情的 document 为 null；状态同时返回 projectId、projectName 和当前 documentId（无文档时为 null），当前文件 library、库内 relativePath 和 mode（edit/unsaved），以及绝对路径 workspacePath、agentWorkspacePath、gameDesignPath 和 gameDesignExists；文档编辑、保存、运行及当前画布截图要求先新建或打开界面。图片查询、配置、本地导入和 ui.assets.apply 见 [图片资产](image-assets.md)。
 
 scripts.get 读取交互代码 source、接入代码 integration，可用 kind 指定其中一份，省略时读取两份。scripts.set 要求 sessionId/revision，可传 source、integration 或同时传两者，未传字段保持原值。源码长度及结构校验沿用文档边界；语法错误允许保存并在运行时反馈。运行中禁止修改源码。code.execute 内的 ui.scripts.get/set 仍可将源码与节点修改组合提交。
 
@@ -93,6 +93,14 @@ nodes.get/find、scripts.get 和 debug.screenshot 共用可选 target：`{projec
 目标文件在主进程按 UUID 查找、校验，不接受任意文件路径；库根禁止符号链接，遍历跳过链接。图片引用使用来源工程与永久图片库解析；永久UI只使用永久图片及文件内快照。assets.search/get 增加 projectId?，省略使用当前工程，library=permanent 是全局；不通过查询改变资产配置。
 
 保存文件截图使用独立隐藏、不可聚焦窗口，复用 DocumentPreview 渲染器，等待图片、字体和绘制完成。输出固定 1280×720 PNG（规范化 Windows DPI）、来源 target 和 view=saved-design；不执行文档脚本、不影响前台画布。未传 target 的截图保持现有视口与缩放行为。写入工具及 runtime.control/click、debug.get_diagnostics、get_capabilities 继续绑定当前会话，不接受跨工程目标。
+
+## Play 跨工程后台实例
+
+`uie.play.execute({source})` 在 App 已启动时执行一段受限 Lua 5.4。AI 用 `uie.docs.read({files:["skills/ui-cross-platform-migration/SKILL.md"]})` 读取[迁移流程和完整对象接口](../../ai-docs/skills/ui-cross-platform-migration/SKILL.md)。详细设计见 [UI Play 方案](../implementation/UIPlay跨工程多实例脚本API方案.md)。
+
+每个 stdio 服务进程有独立的实例命名空间。操作脚本执行完即释放，具名对象可跨调用取回。每个对象使用来源平台的运行管理器、已保存文档和资源快照，以独立隐藏窗口处理预览、交互和截图。创建和重新加载不激活工程，不生成图片 meta。前台编辑、撤销和运行会话保持独立。脚本正常结束不释放实例，显式 destroy、stdio 正常 EOF 或 App 退出时释放。异常强杀服务后新进程不能接管旧实例。
+
+操作步骤按调用顺序生效，失败保留已完成的截图及交互。返回首个文本块和 structuredContent 给出结果、错误与截图元数据，后续 PNG 块按调用顺序排列。签名、输入能力、资源上限和示例以随包 Skill 为准。用 `npm run test:play` 验证独立临时工程、三平台运行、跨调用状态、真实截图像素、客户端隔离及清理。
 
 ## 稳定鼠标接口
 

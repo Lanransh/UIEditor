@@ -1,4 +1,4 @@
-import { relative } from 'node:path';
+import { isAbsolute, relative } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import type { Project } from '../src/shared/project';
 import type { DocumentLibrary } from '../src/shared/documents';
@@ -76,6 +76,28 @@ export class AutomationReader {
     return { projectId: storage.project?.manifest.id ?? null, library: storage.library,
       interfaces: entries.slice(offset, offset + limit).map(({ path, ...entry }) => ({ ...entry, relativePath: relative(storage.directory, path).replaceAll('\\', '/') })),
       total: entries.length, nextOffset: offset + limit < entries.length ? offset + limit : null };
+  }
+  async playSource(options: Record<string, unknown>) {
+    if (!options || (options.project === undefined) === (options.projectId === undefined)
+      || (options.interface === undefined) === (options.documentId === undefined))
+      throw Error('需要 project 或 projectId，以及 interface 或 documentId。');
+    if (options.project !== undefined && (typeof options.project !== 'string' || !isAbsolute(options.project)))
+      throw Error('project 必须是 UIEditorWorkspace 的绝对路径。');
+    const project = typeof options.project === 'string' ? await openProject(options.project) : await this.project(options.projectId);
+    const reader = new AutomationReader(this.runtime, this.recent, () => project, this.permanentImages);
+    const storage = await reader.storage(undefined);
+    const entries = await reader.documents(storage);
+    const matches = entries.filter(entry => options.documentId !== undefined
+      ? entry.documentId === options.documentId : entry.name === options.interface);
+    if (matches.length !== 1) {
+      const choices = (matches.length ? matches : entries).slice(0, 50).map(e => [relative(storage.directory, e.path), e.documentId]);
+      throw Error('界面不存在或名称不唯一，请使用 documentId：' + JSON.stringify(choices));
+    }
+    const entry = matches[0];
+    if (entry.problem) throw Error(entry.problem);
+    const document = await readDocument(entry.path);
+    if (document.id !== entry.documentId) throw Error('界面身份已变化。');
+    return { project, document };
   }
   async eggyDocuments(ids: unknown) {
     validateDocumentIds(ids);
