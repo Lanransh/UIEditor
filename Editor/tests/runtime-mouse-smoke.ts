@@ -62,6 +62,20 @@ try {
   await page.keyboard.down('Control'); await page.mouse.wheel(0, 100); await page.keyboard.up('Control');
   assert.equal(await artboard.getAttribute('style'), fitted);
   await mutate('uie.runtime.hover', { id: null });
+  const drag = { id: fixture.button.id, targetId: fixture.child.id };
+  const cross = await mutate('uie.runtime.drag', { ...drag, steps: 4 });
+  assert.ok(cross.dispatched && cross.updates >= 4 && cross.elapsedMs > 0);
+  const paused = await mutate('uie.runtime.batch', { steps: [
+    { action: 'drag', id: drag.id, phase: 'down' },
+    { action: 'drag', ...drag, phase: 'move' },
+    { action: 'assert', id: drag.id, pressed: true, properties: { Text: 'drag' } },
+  ] });
+  assert.equal(paused.success, true, JSON.stringify(paused));
+  assert.ok(!(await raw('uie.debug.screenshot')).isError);
+  const released = await mutate('uie.runtime.drag', { id: drag.id, phase: 'up' });
+  assert.equal(released.interaction.pressedId, null);
+  assert.deepEqual(released.point, { x: 540, y: 100 });
+  await mutate('uie.runtime.hover', { id: null });
   const batch = await mutate('uie.runtime.batch', { steps: [
     { action: 'hover', id: fixture.button.id },
     { action: 'assert', id: fixture.button.id, hovered: true, properties: { Text: 'hover' } },
@@ -143,6 +157,20 @@ try {
   await page.waitForFunction(id => Number(document.querySelector(`[data-testid="ui-artboard"] [data-node-id="${id}"] [data-scroll-axis="y"]`)?.getAttribute('data-position')) === 100, fixture.scroll.id);
   const afterBurst = await call('uie.nodes.get', { id: fixture.scroll.id, view: 'runtime' });
   assert.equal(afterBurst.frameSequence - beforeBurst.frameSequence, 1);
+  const start = (await artboard.locator(`[data-node-id="${fixture.scroll.id}"]`).boundingBox())!;
+  const x = start.x + 20, y = start.y + start.height / 2;
+  await page.mouse.move(x, y); await page.mouse.down();
+  await viewport.evaluate((element, { x, y }) => {
+    for (let i = 1; i <= 50; i++) element.dispatchEvent(new PointerEvent('pointermove', {
+      bubbles: true, pointerId: 1, buttons: 1, clientX: x + i * 2, clientY: y,
+    }));
+  }, { x, y });
+  await page.mouse.move(x + 100, y); await page.mouse.up();
+  const dropped = await mutate('uie.runtime.hover', { id: null });
+  assert.equal(dropped.interaction.pressedId, null);
+  assert.ok(dropped.frameSequence - afterBurst.frameSequence <= 4);
+  const moved = await call('uie.nodes.get', { id: fixture.scroll.id, view: 'runtime' });
+  assert.ok(Math.abs(moved.node.properties.Position.x.offset - 400 - 100 / Number(await viewport.getAttribute('data-zoom'))) < 2);
   await mutate('uie.runtime.control', { action: 'stop' });
   await mutate('uie.scripts.set', { source: fixture.document.scripts.source });
   // Direction applies to the rendered bars and MCP scrolling, including gutter-induced overflow.

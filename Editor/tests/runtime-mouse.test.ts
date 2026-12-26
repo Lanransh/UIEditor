@@ -430,3 +430,81 @@ for (const scenario of ['no overflow', 'horizontal swipe in vertical list', 'swi
     } finally { await started.session.stop(); }
   });
 }
+
+test('32 drag moves update Position before DragContinue in one command per move', async () => {
+  const { document, child, button } = mouseFixture();
+  child.children.push(robloxStrategy.createNode('UIDragDetector'));
+  for (let i = 0; i < 200; i++) document.root.children.push(robloxStrategy.createNode('Frame'));
+  document.scripts.source = document.scripts.source.replace('    local b = root.Button', `    local b = root.Button
+    local item = root.List.Content
+    self:TrackConnection(item.UIDragDetector.DragContinue:Connect(function(p)
+        assert(math.abs(item.Position.X.Offset + 540 - p.X) <= 0.5)
+        b.Text = tostring(p.X)
+    end))`);
+  const started = await LuauSession.start(resolve('native-bin'), document);
+  let frame = started.frame, commands = 0;
+  const mouse = new RuntimeMouse(() => frame, async cmd => { commands++; frame = await started.session.command(cmd); }, robloxStrategy);
+  try {
+    const start = performance.now();
+    await mouse.perform({ action: 'drag', id: child.id, from: { x: .5, y: .5 }, to: { x: 1, y: .5 }, steps: 32 });
+    console.log('32 moves (ms)', Math.round(performance.now() - start));
+    assert.equal(findNode(frame.document.root, button.id)!.properties.Text, '680');
+    assert.equal(commands, 32);
+  } finally { await started.session.stop(); }
+});
+
+test('cross-node drop hits the intended slot and Position listeners can still cancel before DragContinue', async () => {
+  const { document, child, button } = mouseFixture();
+  child.children.push(robloxStrategy.createNode('UIDragDetector'));
+  document.scripts.source = document.scripts.source.replace('    local b = root.Button', `    local b = root.Button
+    local item = root.List.Content
+    local detector = item.UIDragDetector
+    self:TrackConnection(detector.DragEnd:Connect(function(p)
+        if table.find(root.Parent:GetGuiObjectsAtPosition(p.X, p.Y), b) then
+            b.Text = "dropped"
+            item.Position = UDim2.fromOffset(0, 0)
+            self:TrackConnection(item:GetPropertyChangedSignal("Position"):Connect(function() detector.Enabled = false end))
+        end
+    end))
+    self:TrackConnection(detector.DragContinue:Connect(function() assert(detector.Enabled) end))`);
+  const started = await LuauSession.start(resolve('native-bin'), document);
+  let frame = started.frame;
+  const mouse = new RuntimeMouse(() => frame, async cmd => { frame = await started.session.command(cmd); }, robloxStrategy);
+  try {
+    await assert.rejects(started.session.command({ type: 'set', node: child.id, property: 'Position', value: { x: { scale: 0, offset: .5 }, y: { scale: 0, offset: 0 } } }), /Position/);
+    const drag = { action: 'drag' as const, id: child.id, targetId: button.id };
+    await mouse.perform(drag);
+    assert.equal(findNode(frame.document.root, button.id)!.properties.Text, 'dropped');
+    await mouse.perform(drag);
+    assert.equal(findNode(frame.document.root, child.children[0].id)!.properties.Enabled, false);
+    assert.equal(mouse.inspect().pressedId, null);
+  } finally { await started.session.stop(); }
+});
+
+test('drag to another node, pause, release and cancel with validated coordinates', async () => {
+  const { document, child, button } = mouseFixture();
+  const stamp = { sessionId: 's', revision: 0 };
+  const drag = { action: 'drag' as const, id: button.id, targetId: child.id };
+  validateTool('uie.runtime.batch', { ...stamp, steps: [drag] });
+  for (const extra of [{ targetId: '' }, { targetId: child.id, canvasTo: { x: 1, y: 1 } }, { canvasTo: { x: 1 } }, { phase: 'bad' }])
+    assert.throws(() => validateTool('uie.runtime.drag', { ...stamp, id: button.id, ...extra }));
+  const started = await LuauSession.start(resolve('native-bin'), document);
+  let frame = started.frame;
+  const logs: string[] = [];
+  const mouse = new RuntimeMouse(() => frame, async cmd => { frame = await started.session.command(cmd); logs.push(...frame.logs.map(log => log.message)); }, robloxStrategy);
+  try {
+    await mouse.perform(drag);
+    assert.ok(logs.some(line => line.startsWith('move\t540\t')));
+    await mouse.perform({ action: 'drag', id: button.id, phase: 'down' });
+    await mouse.perform({ ...drag, phase: 'move' });
+    assert.equal(mouse.inspect().pressedId, button.id);
+    assert.equal(findNode(frame.document.root, button.id)!.properties.Text, 'drag');
+    await mouse.perform({ action: 'drag', id: button.id, phase: 'up' });
+    assert.equal(mouse.inspect().pressedId, null);
+    await assert.rejects(mouse.perform({ ...drag, phase: 'move' }));
+    await mouse.perform({ action: 'drag', id: button.id, phase: 'down' });
+    await mouse.perform({ action: 'drag', id: button.id, phase: 'move', canvasTo: { x: 900, y: 300 } });
+    await mouse.perform({ action: 'drag', id: button.id, phase: 'cancel' });
+    assert.ok(logs.includes('end\tCancel'));
+  } finally { await started.session.stop(); }
+});

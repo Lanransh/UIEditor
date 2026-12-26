@@ -30,6 +30,10 @@ App 使用真实 Luau 和模拟节点，覆盖公开支持的属性与接口；�
 - `uie.runtime.scroll({sessionId,revision,id,to:{y:300}})`：定位 ScrollingFrame；也可使用 delta:{y:120} 测试滚轮路径，不能同时传 to/delta。单位为逻辑内容像素，自动限制范围。
 - `uie.runtime.drag({sessionId,revision,id,from:{x:0.1,y:0.5},to:{x:0.9,y:0.5},steps:8,holdMs:350})`：起止点使用节点局部归一化坐标。holdMs 是按下到首次移动的模拟毫秒数，默认 0，执行时无需等待。移动端在列表道具上用 0 模拟轻划，用 350 模拟长按拖动。steps 为 1–32，批处理中的 drag 支持同样的参数。
 
+跨节点使用 `uie.runtime.drag({sessionId,revision,id:itemId,targetId:slotId})`，起止点默认各自中心。to 相对 targetId，省略 targetId 时相对源节点。也可用 canvasTo:{x:900,y:300} 指定逻辑画布像素，此时省略 targetId 和 to。elapsedMs 和 updates 记录输入处理耗时及运行更新次数，不能代替渲染性能测试。
+
+需要检查中途状态时，每次沿用同一 sessionId、revision 和源 id。先传 phase:"down"，再传 phase:"move" 和 targetId 或 canvasTo，可附 holdMs:350 模拟长按。调用 uie.debug.screenshot 检查跟随图和高亮，最后传 phase:"up" 在当前位置松开，或 phase:"cancel" 取消。分段不传 steps。通过运行节点属性或日志核实落点结果，dispatched 只表示输入分发。
+
 在道具节点下添加启用的 UIDragDetector。DragStart、DragContinue、DragEnd 提供逻辑画布位置 Vector2。PC 默认按 Offset 移动，滚轮滚动时抓取点跟随指针。移动端沿可滚方向轻划会滚动；横向、向列表边界外轻划或按住至少 350 ms 后移动可拖动道具。取消或禁用时以画布外坐标结束拖动。
 
 网格中让格子参与 UIGridLayout，道具挂在格子下。下面的 SlotA 和 SlotB 允许内容溢出；通过 ScreenGui.Parent（PlayerGui）查询命中节点，按格子身份放置。命中查询反映当前回调内的布局。PlayerGui 支持 Name、ClassName、IsA，其 Parent 为 nil。

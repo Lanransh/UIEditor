@@ -62,6 +62,8 @@ export async function performEggyInput(board: HTMLElement, input: MouseAction, s
     return { dispatched: true, reason: null, ...metrics(element) };
   }
 
+  if (!input.from || !input.to || input.phase || input.targetId || input.canvasTo)
+    throw new Error('EUI 拖动需要 from 和 to，不支持 phase、targetId 或 canvasTo。');
   // The rendered center includes ancestor scrolling and anchors. Apply the
   // linear part of each transform to the displacement from that center.
   const bounds = board.getBoundingClientRect(), rect = node.getBoundingClientRect();
