@@ -5,6 +5,9 @@ import { documentationDefinitions, validateDocumentationArgs } from './documenta
 const uuid = { type: 'string', pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$' };
 const target = { type: 'object', properties: { projectId: uuid, library: { enum: ['project', 'templates', 'permanent'] }, documentId: uuid }, required: ['documentId'], additionalProperties: false };
 const properties = {
+  operation: { enum: ['plan', 'apply', 'progress', 'resume'] },
+  documentIds: { type: 'array', items: uuid, minItems: 1, maxItems: 500, uniqueItems: true },
+  taskId: uuid, mapId: { type: 'string', minLength: 1 },
   skinId: { type: 'string' }, imageId: { type: 'string' },
   width: { type: 'integer', minimum: 1, maximum: 4096 }, height: { type: 'integer', minimum: 1, maximum: 4096 },
   path: { type: 'string' }, minimized: { type: 'boolean', default: true },
@@ -42,7 +45,7 @@ const fields: Record<string, string[]> = {
   'uie.assets.search': ['query', 'library', 'offset', 'limit', 'projectId'], 'uie.assets.get': ['id', 'library', 'projectId'],
   'uie.assets.configure': ['sessionId', 'revision', 'id', 'name', 'tags', 'robloxId'],
   'uie.assets.import': ['sessionId', 'revision', 'library', 'filePath'],
-  'uie.document.export': [],
+  'uie.document.export': ['operation', 'documentIds', 'taskId', 'mapId'],
   'uie.document.delete': ['sessionId', 'revision', 'target', 'discardChanges'],
 };
 const descriptions = [
@@ -68,7 +71,7 @@ const descriptions = [
   'Scroll a ScrollingFrame or enabled EUIListView by ID. Supply exactly one of to or delta in canvas pixels; to preserves unspecified axes. Returns clamped position and range.',
   'Drag a runtime node using normalized local from/to points (0–1), with 1–32 moves (default 8). EUI uses preview touch hit testing and reports actual list position and range. Roblox sends mouse begin/change/end without activating a button.',
   'Import a local PNG/JPEG/WebP/GIF (up to 8 MiB) by absolute filePath into the current project or permanent image library. Saves immediately, without uploading or assigning a Roblox ID; not a document undo operation. Read fresh state after importing, then use ui.assets.apply(nodeId,assetId) in code.execute.',
-  'Export the current design snapshot and interaction script to Roblox through the existing Toolkit flow. Takes no arguments and exports the latest current design, including unsaved changes. Requires edit mode, configured Roblox image IDs and exactly one connected target. Does not save, upload images or change history. Returns target and task receipt; awaiting_studio is not success and Studio must still save the scene.',
+  'Export in edit mode. Roblox and Mini take no arguments and export the current snapshot including unsaved changes. Roblox requires configured image IDs and one Toolkit target. awaiting_studio still requires Studio confirmation and save. Eggy defaults to operation=plan (no writes): omit documentIds for the current design or supply saved project UI UUIDs for a batch. Check target.mapId, task.taskId, warnings and blocked pages. Only with user authorization use operation=apply with taskId and mapId to upload baked skins and write UI and scripts. Use progress with the same IDs after submission or timeout. Use resume only for the original interrupted task, never resubmit blindly. waitingSave still requires SE map save and reopen. Does not publish.',
   'Launch UIEditor if needed and open an existing UIEditorWorkspace by absolute path. minimized defaults to true; false shows the window normally. Reuses the same workspace without reloading. Unsafe switches require human intervention to save and close the existing editor. Never discards changes or force-kills. Returns ready state including workspacePath.',
   'Permanently delete a saved UI and its two companion Luau scripts by UUID target in the current project or permanent library. Template deletion requires user request or agreement. Requires session/revision and stopped preview. Deleting the open UI clears the canvas; unsaved changes require discardChanges=true. No dialog or document undo.',
   'Read-only Eggy skin PNG preview. Supply skinId, optional imageId and optional pixel width and height. Defaults to every image at design size.',
@@ -84,6 +87,16 @@ export function validateTool(name: string, args: unknown) {
   if (!tool) throw new Error('Unknown tool');
   if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('工具参数必须是对象。');
   const values = args as Record<string, unknown>;
+  if (name === 'uie.document.export') {
+    if (values.operation === undefined || values.operation === 'plan') {
+      if (values.mapId !== undefined || values.taskId !== undefined) throw Error('预检不接受指定任务或地图。');
+      if (values.documentIds !== undefined) validateDocumentIds(values.documentIds);
+    } else {
+      if (values.documentIds !== undefined) throw Error('只有预检可指定界面列表。');
+      validateUUID(values.taskId);
+      if (typeof values.mapId !== 'string' || !values.mapId.trim()) throw Error('请提供预检返回的 mapId。');
+    }
+  }
   if (name === 'uie.document.open') {
     if ((values.target === undefined) === (values.relativePath === undefined)) throw new Error('必须提供 relativePath 或 target，且不能同时提供。');
     if (values.target !== undefined) {
@@ -105,6 +118,7 @@ export function validateTool(name: string, args: unknown) {
     if (!definition) throw new Error(`不支持的参数 ${key}`);
     if (value === undefined) continue;
     if (key === 'target') { validateTarget(value); continue; }
+    if (key === 'documentIds') continue;
     if (key === 'steps' || ['to', 'from', 'delta'].includes(key) || (name === 'uie.runtime.hover' && key === 'id')) continue;
     if (key === 'projectId') validateUUID(value);
     if (definition.enum && !definition.enum.includes(value)) throw new Error(`参数 ${key} 无效。`);
@@ -114,6 +128,11 @@ export function validateTool(name: string, args: unknown) {
   }
 }
 
+export function validateDocumentIds(value: unknown): asserts value is string[] {
+  if (!Array.isArray(value) || !value.length || value.length > 500) throw Error('请指定 1 至 500 个项目界面 UUID。');
+  for (const id of value) validateUUID(id);
+  if (new Set(value.map(id => id.toLowerCase())).size !== value.length) throw Error('界面 UUID 重复。');
+}
 export function validateUUID(value: unknown) {
   if (typeof value !== 'string' || !new RegExp(uuid.pattern).test(value)) throw new Error('UUID 无效。');
 }

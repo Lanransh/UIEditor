@@ -4,6 +4,7 @@ import { resolve, join } from 'node:path';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { LuaFactory } from 'wasmoon';
+import { eggyBase } from '../src/shared/eggyView';
 import { readDocument, writeDocument } from '../electron/documents';
 import { RuntimeManager } from '../electron/runtime/manager';
 import { adaptedDocument, adaptFields, updateMargins } from '../src/editor/eggyAdapt';
@@ -12,13 +13,121 @@ import { projectStrategy } from '../src/editor/roblox';
 import type { RuntimeFrame } from '../src/shared/runtime';
 
 const se = projectStrategy('eggy');
+test('Egg_Z1 实际 FX 组件注册、画布隔离、失败清理与重新挂载', { skip: !process.env.EGGY_FRAMEWORK }, async t => {
+  const lua = await new LuaFactory().createEngine();
+  t.after(() => lua.global.close());
+  const modules: Record<string, string> = { 'client.UI.Generated.CUIView': eggyBase };
+  for (const name of ['common.Framework.Shared.Core.FXEvent', 'common.Framework.Shared.Object.FXObject',
+    'client.Framework.Client.Player.FCPlayerCompClass', 'client.Framework.Client.Player.FCUICompClass'])
+    modules[name] = await readFile(join(process.env.EGGY_FRAMEWORK!, name.replaceAll('.', '/') + '.lua'), 'utf8');
+  for (const name of ['Rebirth', 'Collection']) {
+    const page = name + 'UI';
+    const doc = await readDocument(join(process.env.EGGY_FRAMEWORK!, '../../UIEditorWorkspace/interfaces', page, page + '.json'));
+    modules['client.UI.Generated.C' + name + 'View'] = doc.scripts.source;
+  }
+  lua.global.set('sources', modules);
+  await lua.doString(`
+    game = { GenerateGUID = function() return "test" end }
+    local cache = {}
+    function require(path)
+        if not cache[path] then cache[path] = assert(load(assert(sources[path]), path, "t"))() end
+        return cache[path]
+    end
+    local FX = require("common.Framework.Shared.Object.FXObject")
+    cache["common.Framework.FShared"] = FX
+    local player = FX.BaseObject.New()
+    local roots = {{Name="SGTK_1"}, {Name="RebirthUI"}, {Name="CollectionUI"}}
+    local screen = { GetChildren = function() return roots end }
+    function player:GetPlayerNode()
+        return { PlayerGui = { EuiManager = { GetRootNode = function() return screen end } } }
+    end
+    local active = 0
+    for _, name in ipairs({"Rebirth", "Collection"}) do
+        local base = require("client.UI.Generated.C" .. name .. "View")
+        local class = FX.Class(name, base)
+        function class:BindControls()
+            active = active + 1
+            self:TrackConnection({Disconnect = function() active = active - 1 end})
+        end
+        function class:Render() self.count = (self.count or 0) + 1 end
+        player:AddComponent(name)
+    end
+    player:CallAllCompMethod("OnReady")
+    local a = player:RequireComponent("CRebirthUIComp")
+    local b = player:RequireComponent("CCollectionUIComp")
+    a:Show()
+    assert(a.Root == roots[2] and b.Root == roots[3] and not b.Root.Visible)
+    assert(active == 2 and a.count == 1 and b.count == 1)
+    table.insert(roots, {Name="RebirthUI"})
+    assert(not pcall(a.RefreshUI, a))
+    table.remove(roots)
+    player:RemoveComponent("Rebirth")
+    assert(active == 1 and not roots[2].Visible)
+    local broken = player:AddComponent("Rebirth")
+    function broken:BindUIData() error("data") end
+    assert(not pcall(broken.OnReady, broken) and active == 1)
+    player:RemoveComponent("Rebirth")
+    player:AddComponent("Rebirth"):OnReady()
+    assert(active == 2)
+    player:Dtor()
+    assert(active == 0)
+  `);
+});
+test('CUIView 只初始化一次，重开不重复绑定，销毁恢复透明度并释放连接', async t => {
+  const runtime = new RuntimeManager(resolve('native-bin'), () => {});
+  t.after(() => runtime.abort());
+  const doc = se.createDocument('TestUI');
+  const button = se.createNode('EUIButton');
+  button.properties.Opacity = .5;
+  doc.root.children.push(button);
+  doc.scripts.integration = `
+    local root, View, owner = ...
+    local b = root:GetChildren()[1]
+    local renders, disposed = 0, 0
+    function View:BindControls()
+        self:BindClick(b, function() print("click") end)
+        self:TrackCleanup(function() disposed = disposed + 1 end)
+    end
+    function View:BindUIData() self:RefreshUI() end
+    function View:Render()
+        renders = renders + 1
+        self:SetButtonEnabled(b, false)
+        assert(b.Disabled and not b.TouchEnabled and b.Opacity == .3)
+        self:SetButtonEnabled(b, true)
+    end
+    local first = View.New(owner)
+    first:OnReady()
+    assert(not root.Visible and first:GetCompName() == "CTestUIComp")
+    first:OnReady()
+    first:Show()
+    assert(renders == 1)
+    first:Hide()
+    first:Show()
+    assert(renders == 2 and b.Opacity == .5)
+    first:Dtor()
+    first:Dtor()
+    assert(disposed == 1 and not root.Visible)
+    local next = View.New(owner)
+    next:OnReady()
+    next:Show()
+    return next
+  `;
+  for (let i = 0; i < 2; i++) {
+    const { session } = await runtime.start('eggy', doc, async () => []);
+    const frame = await runtime.command(session, { type: 'event', node: button.id }) as RuntimeFrame;
+    assert.deepEqual(frame.logs.map(log => log.message), ['click']);
+    await runtime.stop(session);
+  }
+  doc.scripts.integration = 'require("io")';
+  await assert.rejects(runtime.start('eggy', doc, async () => []), /预览不支持/);
+});
 test('蛋仔指南按业务状态控制领取，未收到回执时仍可操作', async t => {
   const runtime = new RuntimeManager(resolve('native-bin'), () => {});
   t.after(() => runtime.abort());
   const guide = await readFile('../ProjectTypes/Eggy/Docs/script-contract-example.md', 'utf8');
   const scripts = [...guide.matchAll(/```lua\r?\n([\s\S]*?)```/g)].map(match => match[1]);
   assert.equal(scripts.length, 3);
-  const doc = se.createDocument('在线奖励');
+  const doc = se.createDocument('RewardUI');
   const panel = se.createNode('EUILayout');
   panel.name = 'Panel';
   doc.root.children.push(panel);
@@ -43,7 +152,10 @@ test('蛋仔指南按业务状态控制领取，未收到回执时仍可操作',
   assert.deepEqual((await click('ClaimBtn')).logs, []);
   await runtime.stop(session);
 
-  doc.scripts.integration = scripts[1]
+  const legacy = await readFile('tests/fixtures/eggy-legacy-reward.md', 'utf8');
+  const [source, integration] = [...legacy.matchAll(/```lua\r?\n([\s\S]*?)```/g)].map(match => match[1]);
+  doc.scripts.source = source;
+  doc.scripts.integration = integration
     .replace(/CRewardPreview:Ctor\(root\)\r?\nCRewardPreview:OnReady\(\)/, `
     CRewardPreview:Dtor()
     CRewardPreview:Ctor(root)
@@ -75,7 +187,7 @@ test('蛋仔指南按业务状态控制领取，未收到回执时仍可操作',
 });
 
 test('蛋仔 SE 接入支持销毁、初始化失败回滚和重新挂载', async t => {
-  const guide = await readFile('../ProjectTypes/Eggy/Docs/script-contract-example.md', 'utf8');
+  const guide = await readFile('tests/fixtures/eggy-legacy-reward.md', 'utf8');
   const [source] = [...guide.matchAll(/```lua\r?\n([\s\S]*?)```/g)].map(match => match[1]);
   const client = await readFile('tests/fixtures/eggy-reward-client.lua', 'utf8');
   const lua = await new LuaFactory().createEngine();

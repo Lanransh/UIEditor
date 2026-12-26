@@ -8,18 +8,20 @@
 
 真实业务由游戏工程处理。View 只约定输入状态和动作输出。
 
+新页面沿用 FCUICompClass → CUIView → 页面 View → 接入组件。Ctor(owner) 由框架传入玩家对象。玩家只挂载接入组件并统一广播 OnReady。公共类隐藏画布、执行 BindControls 和 BindUIData，最后刷新一次。页面用 BindClick 注册一次点击并检查最新业务状态。WatchDataChanged 自动托管，其他连接用 TrackConnection，临时资源用 TrackCleanup 登记，返回值可提前释放。禁止替换框架的 _connections。
+
 ## 随 View 交付的接入契约
 
 在 source 文件头或 Render 附近写分节注释，让游戏接入者只读 View 就能完成以下工作。按页面实际情况填写，模拟专用字段留在 integration。[完整脚本示例](script-contract-example.md)
 
 - **准备数据。** 列出 Config/State 的嵌套字段、类型、单位、必填项、可选默认值、枚举和字典键对应的业务 ID。给一份可用于首次刷新的最小完整数据；说明加载、空列表和后续更新方式。
-- **接入生命周期。** 按执行顺序写明挂载、准备依赖、绑定、首次显示、订阅刷新、重开和销毁。默认 GetUIConfig/GetUIState 读取 self.Config/self.State，RefreshUI 调用 Render(GetUIState())。
+- **接入生命周期。** 默认 GetUIConfig/GetUIState 读取 self.Config/self.State。RefreshUI 调用 Render(state, config)。首次 Show 复用首次刷新，Hide 保留绑定，重开刷新。Dtor 释放本页资源并调用父类。初始化失败后重新创建实例。
 - **实现接口。** 区分必须实现、条件覆写、继承、仅调用及 View 内部方法。列出实际签名、参数和返回值、调用时机及父方法调用顺序（使用继承时）。简单值直接用字段；页面专用查询和格式化方法给出默认行为，必需方法未实现时明确报错。
-- **处理状态与动作。** 说明状态优先级、展示属性、点击许可、动作名及 payload。锁定状态仍可能允许点击查看原因。按钮按当前业务状态决定可用性。点击发送请求，界面按服务端同步的业务状态刷新。不添加“领取中”等临时提示，也不在 View 或客户端接入中用 `pending` / `busy` 等待回执来禁用业务操作。服务端拒绝请求或未发送回执时，按钮仍按当前状态工作。公共 OnUIAction 默认无操作，有业务动作的页面应声明接入处理方法。
+- **处理状态与动作。** 说明点击许可、动作名和 payload。SetButtonEnabled 同步禁用、触摸与透明度。EmitUIAction 转给接入类的 OnUIAction，未实现时报错。按最新状态刷新。需要防重的动作由接入层提供请求状态和失败恢复，页面不得推断结算成功。
 
 ## 通用打开与关闭动画
 
-窗口使用 Show()/Hide()，Render 只更新内容。若需要记录窗口状态，在 OnShow/OnHide 同步。覆写 Show/Hide 时调用父方法，关闭动画结束前保持窗口主体可见。
+公共类即时显隐，布局沿用 EUI 约束。下列动画及额外适配字段仅适用于自行实现这些能力的项目。
 
 | View 类字段 | 默认行为 | 何时设为 false |
 | --- | --- | --- |

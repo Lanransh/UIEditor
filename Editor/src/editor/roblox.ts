@@ -5,6 +5,7 @@ import { validateEggyImages } from '../shared/imageAssets';
 import type { NodeDefinition, PreviewRect, ProjectStrategy, PropertyDefinition } from './strategy';
 import { adaptFields, eggyCanvases } from './eggyAdapt';
 import { eggyNodes, eggyLayout } from './eggy';
+import { eggyScripts } from '../shared/eggyView';
 import { layoutChildren } from './layout';
 import { miniAutomation, robloxAutomation } from './automationCapabilities';
 
@@ -110,10 +111,7 @@ class DocumentStrategy implements ProjectStrategy {
       properties: Object.fromEntries(Object.entries(definition.properties).map(([key, property]) => [key, structuredClone(property.value)])), children: [] };
   }
   createDocument(name = 'Untitled'): UIDocument {
-    return { format: this.mode === 'eggy' ? 'eggy-ui' : 'roblox-ui', version: 3, id: crypto.randomUUID(), name: name.trim(), canvas: this.mode === 'eggy' ? { ...eggyCanvases[0] } : { width: 1280, height: 720 }, root: this.createNode(this.rootType), scripts: this.mode === 'eggy' ? {
-      source: 'local root = game:GetService("Players").LocalPlayer.PlayerGui.EuiManager:GetRootNode()\nreturn root',
-      integration: 'local root, view = ...',
-    } : this.mode === 'mini' ? {
+    return { format: this.mode === 'eggy' ? 'eggy-ui' : 'roblox-ui', version: 3, id: crypto.randomUUID(), name: name.trim(), canvas: this.mode === 'eggy' ? { ...eggyCanvases[0] } : { width: 1280, height: 720 }, root: this.createNode(this.rootType), scripts: this.mode === 'eggy' ? eggyScripts(name.trim()) : this.mode === 'mini' ? {
       source: '-- Mini Lua 5.4：用 root:WaitForChild("节点名") 查找子节点。\nlocal root = ...',
       integration: '-- 第二个参数是交互脚本的返回值。\nlocal root, view = ...',
     } : emptyScripts(name) };

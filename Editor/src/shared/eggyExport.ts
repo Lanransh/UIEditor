@@ -5,11 +5,13 @@ import type { Result } from './project';
 import type { SkinRender } from './skinBinding';
 export interface AttributeRow { nodeId: string; attributes: Record<string, string> }
 export interface EggyTarget {
+  viewProtocol?: 1;
+  nativeSkin?: 1;
   projectId: string; mapId: string; mapName: string; pid: number; workspace: string; skinAttributes?: 1; overwrite?: 1;
   deletion?: boolean; deletionReason?: string; saveVerification?: 'reopen';
 }
 export interface EggyBatch {
-  documents: { document: UIDocument; attributes: AttributeRow[] }[];
+  documents: { document: UIDocument; attributes: AttributeRow[]; native?: Record<string, Record<string, string>> }[];
   images: Record<string, string>;
 }
 export interface EggyPlan {
@@ -19,6 +21,7 @@ export interface EggyPlan {
   changes: { documentId: string; nodeId: string; key: string; kind: string; old: string; sha256: string }[];
 }
 export interface EggyTask {
+  scripts?: { cls: string; documentId: string | null; path: string; old: string | null; target: string; intent?: boolean; readback?: string }[];
   plan?: EggyPlan; planId?: string; digest?: string; phase?: string; resumeId?: string;
   uploaded?: number; warnings?: Record<string, string>; step?: string;
   deleted?: string[]; canRestore?: boolean;
@@ -86,11 +89,14 @@ export async function prepareEggy(document: UIDocument, assets: ImageAsset[], pr
   const warnings: string[] = [];
   const locations = new Map<string, UINode>();
   const values = new Map<string, Map<string, string>>();
+  const native = new Map<string, Record<string, string>>();
   const hashes = new Map<string, Promise<string>>();
   async function visit(node: UINode, path: string) {
     if (node.skinBinding) {
       if (!renders) throw Error(path + ' 需要 Kit 支持节点 Attribute 写入与读回，已停止导出。');
       values.set(node.id, new Map());
+      const fields = node.skinBinding.images.filter(image => image.field);
+      if (fields.length) native.set(node.id, Object.fromEntries(fields.map(image => [image.field!, image.key])));
       for (const { key } of node.skinBinding.images) {
         const label = path + ' / Attribute ' + key;
         const png = renders.find(r => r.node === node.id && r.key === key)?.png;
@@ -158,7 +164,7 @@ export async function prepareEggy(document: UIDocument, assets: ImageAsset[], pr
     const index = missing.indexOf(group);
     if (index >= 0) missing.splice(index, 1);
   }
-  return { snapshot, missing, warnings, reused, known, resolveGroup, groups: [...groups.values()],
+  return { snapshot, native, missing, warnings, reused, known, resolveGroup, groups: [...groups.values()],
     get attributes() {
       if (!renders) return undefined;
       if (missing.length) throw Error('图片上传尚未完成。');
@@ -179,7 +185,8 @@ export function eggyBatch(plans: Awaited<ReturnType<typeof prepareEggy>>[]): Egg
       rows.get(use.node)!.set(use.key, group.sha256);
       images[group.sha256] = group.preview.split(',')[1];
     }
-    return { document: plan.snapshot, attributes: [...rows].map(([nodeId, values]) => ({ nodeId, attributes: Object.fromEntries(values) })) };
+    return { document: plan.snapshot, native: Object.fromEntries(plan.native),
+      attributes: [...rows].map(([nodeId, values]) => ({ nodeId, attributes: Object.fromEntries(values) })) };
   });
   return { documents, images };
 }

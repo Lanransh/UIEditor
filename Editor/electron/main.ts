@@ -450,6 +450,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           return { deleted: true, current, target: saved.target };
         }
         case 'file:list': return reader.listDocuments(argument ?? {});
+        case 'file:eggy-export': return reader.eggyDocuments(argument);
         case 'file:new': if (!automationReady) throw new Error('请先打开工程。'); documentPath = null; return null;
         case 'file:save': {
           if (!activeProject || !automationReady) throw new Error('请先打开工程。');

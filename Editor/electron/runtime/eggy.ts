@@ -44,7 +44,7 @@ class EggySession extends LuaWorkerSession {
     };
     add(root, 0);
     const defaults = Object.fromEntries(Object.keys(eggyNodes).map(type => [type, strategy.createNode(type).properties]));
-    return this.request({ type: 'start', canvas: this.frame.document.canvas, nodes, defaults, ...scripts });
+    return this.request({ type: 'start', name: this.frame.document.name, canvas: this.frame.document.canvas, nodes, defaults, ...scripts });
   }
 
   protected async execute(command: RuntimeCommand) {

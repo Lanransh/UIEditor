@@ -9,6 +9,7 @@ import { writeDocument } from '../electron/documents';
 import { robloxStrategy } from '../src/editor/roblox';
 import { ImageAssetStore } from '../electron/image-assets';
 import { rewardExample } from '../src/editor/scriptExample';
+import { checkEggyExport } from './eggy-mcp-export';
 
 await mkdir(resolve('test-results'), { recursive: true });
 const root = await mkdtemp(resolve('test-results/mcp-smoke-'));
@@ -67,7 +68,13 @@ try {
   const settings = page.getByRole('button', { name: '设置', exact: true });
   const settingsBounds = await settings.boundingBox(), titleBounds = await page.locator('#hub-title').boundingBox();
   assert.ok(settingsBounds && titleBounds && settingsBounds.x > titleBounds.x + titleBounds.width && settingsBounds.y < titleBounds.y);
-  await page.screenshot({ path: join(root, 'hub.png') });
+  // Hidden packaged windows can stop producing frames for Playwright screenshots.
+  const hub = await app.evaluate(async ({ BrowserWindow }) => {
+    const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage(undefined, { stayHidden: true });
+    if (image.isEmpty()) throw Error('Empty Hub screenshot');
+    return image.toPNG().toString('base64');
+  });
+  await writeFile(join(root, 'hub.png'), Buffer.from(hub, 'base64'));
   await settings.click();
   await page.getByRole('region', { name: 'Codex MCP', exact: true }).getByRole('button', { name: '启用 MCP', exact: true }).click();
   await page.getByRole('region', { name: 'Codex MCP', exact: true }).getByRole('button', { name: '禁用 MCP', exact: true }).waitFor();
@@ -337,6 +344,7 @@ print("Created reward UI")`;
   assert.equal((await call('uie.document.list', { projectId: initial.projectId, library: 'templates' })).interfaces[0].documentId, reference.id);
   assert.equal((await call('uie.nodes.get', { target: { library: 'permanent', documentId: reference.id }, format: 'tree' })).target.documentId, reference.id);
   assert.ok(!(await raw('uie.debug.screenshot', { target: { library: 'permanent', documentId: reference.id } })).isError);
+  await checkEggyExport(app, root, call);
   assert.deepEqual(pageErrors, []);
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every(window => !window.isVisible() && !window.isFocused())), true);
   console.log(`MCP ${packaged ? 'packaged' : 'development'} smoke passed: ${root}`);

@@ -248,21 +248,26 @@ world:CreateUnit("EUIButton", {
   const copy = await mutate('uie.styles.insert', { name: '领取按钮', parentId: (await state()).root.id });
   assert.notEqual(copy.id, btn.id);
   assert.deepEqual((await state()).root.children.at(-1).skinBinding, btn.skinBinding);
-  await page.keyboard.press('Control+z');
+  const inserted = page.locator(`.preview-node[data-node-id="${copy.id}"]`).first();
+  await inserted.waitFor({ state: 'attached' });
+  // Send undo to the editor after the automation mutation has rendered.
+  await button('项目样式').press('Control+z');
+  await inserted.waitFor({ state: 'detached' });
   assert.equal((await state()).root.children.some((child: { id: string }) => child.id === copy.id), false);
   await button('UI 资产').click();
   // Replace the main-process transport before opening any delivery controls.
   await app.evaluate(() => {
-    const state = globalThis as typeof globalThis & { uploads: number; exports: unknown[]; releasePlan?: () => void };
+    const state = globalThis as typeof globalThis & { uploads: number; exports: unknown[]; releasePlan?: () => void; finishRecovery?: () => void };
+    const recovery = new Promise<void>(resolve => { state.finishRecovery = resolve; });
     state.uploads = 0; state.exports = [];
     const uris: Record<string, string> = {};
     const prior = crypto.randomUUID();
-    let recover = true, disconnect = true, rejected = 0;
+    let recover = true, disconnect = true, rejected = 0, uploading = true;
     let batch: any;
     globalThis.fetch = async (url, options) => {
       const body = JSON.parse(String(options!.body));
       const { taskId } = body;
-      if (String(url).endsWith('/target')) return Response.json({ projectId: 'mock', mapId: 'map', mapName: '模拟地图', pid: disconnect ? 12 : 13, skinAttributes: 1, overwrite: 1,
+      if (String(url).endsWith('/target')) return Response.json({ projectId: 'mock', mapId: 'map', mapName: '模拟地图', pid: disconnect ? 12 : 13, skinAttributes: 1, nativeSkin: 1, overwrite: 1,
         saveVerification: 'reopen', deletion: false, deletionReason: '缺少独占证据' });
       if (String(url).endsWith('/verify-save')) return Response.json({ taskId, state: 'success', phase: 'verified', message: '重开核验通过' });
       if (String(url).endsWith('/plan')) {
@@ -275,9 +280,14 @@ world:CreateUnit("EUIButton", {
       }
       if (String(url).endsWith('/resume') && taskId === prior) {
         recover = false;
-        return Response.json({ taskId, state: 'running' });
+        return Response.json({ taskId, state: 'running', step: '上传图片 3/9，剩余 6 · 123456' });
       }
       if (String(url).endsWith('/progress')) {
+        if (taskId === prior && uploading) {
+          uploading = false;
+          return Response.json({ taskId, state: 'running', step: '测试 · 创建节点 12/40，剩余 28 · 标题' });
+        }
+        if (taskId === prior) await recovery;
         if (taskId === prior) return Response.json({ taskId, state: 'success', phase: 'waitingSave', uris,
           results: { other: { attributes: [] } }, plan: { changes: [], blocked: {}, protected: {} } });
         if (body.pid !== 13) throw Error('未使用重开后的 SE 窗口');
@@ -290,12 +300,16 @@ world:CreateUnit("EUIButton", {
       const changes: unknown[] = [];
       for (const row of doc.attributes) for (const key of Object.keys(row.attributes)) {
         const sha256 = row.attributes[key];
-        changes.push({ nodeId: row.nodeId, documentId: doc.documentId, key, sha256, old: '' });
+        changes.push({ nodeId: row.nodeId, documentId: doc.documentId, key, sha256, old: '', kind: 'add' });
         row.attributes[key] = uris[sha256];
       }
       state.exports.push(doc);
       return Response.json({ taskId, state: 'success', phase: 'waitingSave', uris, results: { [doc.documentId]: doc },
-        plan: { changes, blocked: {}, protected: {} } });
+        message: '已更新，等待保存地图 · 本次执行 22017 ms · 恢复 1 次 · 累计画布调用 29 次 · 最长创建批次 3995 ms',
+        warnings: { other: '引用未核实，保留旧图：CollectionUI / [string "MCP_EVAL"]:100: 同名冲突，已保留原画布' },
+        uploaded: state.uploads, deleted: [],
+        plan: { changes, blocked: {}, protected: {}, stats: { collected: changes.length, unique: state.uploads, reused: 0,
+          added: state.uploads, replaced: 0, recyclable: 0, writes: changes.length, unbinds: 0 } } });
     };
   });
   await button('导出到蛋仔').click();
@@ -305,6 +319,16 @@ world:CreateUnit("EUIButton", {
   assert.equal(await page.getByText(/全部上传/).count(), 0);
   await button('导出 UI 和脚本').click();
   await button('恢复原任务').click();
+  const upload = page.getByRole('progressbar', { name: '上传图片' });
+  await upload.waitFor();
+  assert.equal(await upload.getAttribute('value'), '3');
+  assert.equal(await upload.getAttribute('max'), '9');
+  const progress = page.getByRole('progressbar', { name: '创建节点' });
+  await progress.waitFor();
+  assert.equal(await progress.getAttribute('value'), '12');
+  assert.equal(await progress.getAttribute('max'), '40');
+  await page.locator('dialog.eggy-export').screenshot({ path: join(path, 'progress.png') });
+  await app.evaluate(() => (globalThis as typeof globalThis & { finishRecovery: () => void }).finishRecovery());
   await page.getByText(/当前界面尚未导出/).waitFor();
   assert.equal(await page.getByText('请在蛋仔世界编辑器保存地图。').count(), 0);
   await button('导出 UI 和脚本').click();
@@ -314,6 +338,17 @@ world:CreateUnit("EUIButton", {
   await page.getByText(/没有对应任务或计划已过期/).waitFor();
   await button('重新投递 UI').click();
   await page.getByText('请在蛋仔世界编辑器保存地图。').waitFor();
+  const report = page.locator('dialog.eggy-export');
+  assert.equal(await report.getByRole('progressbar', { name: '界面写入' }).getAttribute('value'), '1');
+  assert.match(await report.innerText(), /CollectionUI.*同名冲突/);
+  assert.doesNotMatch(await report.innerText(), /MCP_EVAL|累计画布调用/);
+  await report.screenshot({ path: join(path, 'export.png') });
+  await report.getByText(/图片差异与保留原因/).click();
+  await report.getByRole('cell', { name: '新增' }).first().waitFor();
+  assert.ok(await report.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await report.getByText('技术信息', { exact: true }).click();
+  await report.locator('pre').filter({ hasText: 'MCP_EVAL' }).waitFor();
+  assert.ok(await button('关闭').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
   await button('关闭').click();
   await button('批量导出').click();
   await button('检查旧图片').click();

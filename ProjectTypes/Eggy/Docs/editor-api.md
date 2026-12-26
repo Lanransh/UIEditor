@@ -1,6 +1,14 @@
 # 制作 API
 
-蛋仔工程使用世界编辑器状态同步（SE）。App 通过 UIEditor MCP 编辑 eggy-ui 设计，不直接导出原生节点。
+蛋仔工程使用世界编辑器状态同步（SE）。通过 UIEditor MCP 编辑 eggy-ui 设计，由 App 和 Kit 交付画布、皮肤和展示脚本。
+
+## 用 uie.document.export 导出到蛋仔
+
+1. 单页用 `{}` 预检当前设计，包含未保存修改。批量用 `{"operation":"plan","documentIds":["<界面 UUID 1>","<界面 UUID 2>"]}`，从 `uie.document.list` 选择当前工程已保存的界面，按顺序读取磁盘版本。预检不会上传图片或写地图。
+2. 核对 `target.mapName`、`target.mapId`、`pages` 的警告及 `task.plan` 的变更和冲突。原图需要可用的资源 URI。若 `canApply` 为 false，不可提交部分页面。设计变化或重新预检后，旧预检失效。
+3. 用户已授权对应地图和变更且 `canApply` 为 true 时，用 `{"operation":"apply","taskId":"<task.taskId>","mapId":"<target.mapId>"}` 提交一次。Kit 按需上传烘焙图片，交付画布和 View，批次共用一份 CUIView。模拟脚本不写入游戏。
+4. 保留同一组 ID，将 operation 改为 `progress` 查询，超时或断线也先查原任务。预检提示存在未完成任务时，使用返回的原任务 ID。确认中断任务和恢复范围已获授权后才用 `resume` 续传原批次。不要通过重复提交或清理画布解决冲突。
+5. `waitingSave` 表示仍需在 SE 保存地图、重开并核验。单独报告 App 预览、投递、保存重开和 SE 试玩结果。导出不会发布地图。
 
 ## 在 UIEditor 中绘制
 

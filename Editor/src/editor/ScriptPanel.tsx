@@ -47,7 +47,7 @@ export function ScriptPanel({ editor, mode }: { editor: DocumentEditor; mode: 's
   }, [text, editor.busy]);
   return <section className="script-panel" aria-label={`${label}面板`}>
     <div className="script-code" ref={container} />
-    {editor.strategy.mode === 'eggy' ? <div className="script-help">SE Lua 5.4 · 通过 EuiManager:GetRootNode() 获取根节点，使用 node.OnClicked:Connect 绑定点击。</div> : editor.strategy.mode === 'mini'
+    {editor.strategy.mode === 'eggy' ? <div className="script-help">SE Lua 5.4 · 新页面继承 CUIView，在 BindControls 中通过 self.Root 查找控件，用 BindClick 绑定点击。</div> : editor.strategy.mode === 'mini'
       ? <div className="script-help">Mini Lua 5.4 · {mode === 'source' ? '用 local root = ... 获取根节点，通过 button.Click:Connect 绑定点击。' : '用 local root, view = ... 获取根节点与交互脚本返回值。'} 脚本仅用于预览。</div>
       : <div className="script-help"><span>{mode === 'source' ? '交互类继承 FCUICompClass；使用 OnReady 绑定节点与事件，Render 更新展示。' : '接入类继承交互类；在 Ctor 中定义临时 Config、State，在动作处理中维护状态并 RefreshUI。'}</span><button disabled={editor.busy} onClick={() => { if (window.confirm('载入奖励示例将替换当前界面，可通过撤销恢复。')) editor.execute('载入奖励脚本示例', () => rewardExample()); }}>载入奖励示例</button></div>}
   </section>;

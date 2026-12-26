@@ -4,7 +4,7 @@ import type { Project } from '../src/shared/project';
 import type { DocumentLibrary } from '../src/shared/documents';
 import { integer } from '../src/shared/automation';
 import { resolveImageAssets } from '../src/shared/imageAssets';
-import { validateTarget, validateUUID } from '../src/shared/automation-tools';
+import { validateDocumentIds, validateTarget, validateUUID } from '../src/shared/automation-tools';
 import { openProject, RecentProjects, describeError } from './projects';
 import { documentAssetDirectory, listDocumentAssets, readDocument } from './documents';
 import { ImageAssetStore } from './image-assets';
@@ -76,6 +76,22 @@ export class AutomationReader {
     return { projectId: storage.project?.manifest.id ?? null, library: storage.library,
       interfaces: entries.slice(offset, offset + limit).map(({ path, ...entry }) => ({ ...entry, relativePath: relative(storage.directory, path).replaceAll('\\', '/') })),
       total: entries.length, nextOffset: offset + limit < entries.length ? offset + limit : null };
+  }
+  async eggyDocuments(ids: unknown) {
+    validateDocumentIds(ids);
+    const storage = await this.storage(undefined, 'project');
+    if (storage.project?.manifest.mode !== 'eggy') throw Error('请先打开蛋仔工程。');
+    const entries = await this.documents(storage);
+    const documents = [];
+    for (const id of ids) {
+      const entry = entries.find(item => item.documentId?.toLowerCase() === id.toLowerCase());
+      if (!entry || entry.problem) throw Error(id + ' / ' + (entry?.problem ?? '当前项目未找到界面'));
+      const document = await readDocument(entry.path);
+      if (document.id.toLowerCase() !== id.toLowerCase() || document.format !== 'eggy-ui')
+        throw Error(id + ' / 界面身份或平台已变化，请重新查询。');
+      documents.push(document);
+    }
+    return documents;
   }
   async read(target: unknown) {
     validateTarget(target);

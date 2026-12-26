@@ -116,10 +116,19 @@ test('Codex settings preserve unrelated entries and invalid TOML is never modifi
   const settings = createCodexMcpSettingsStore({ filePath, serverPath: resolve('mcp-dist/server.mjs'), discoveryPath: join(root, 'bridge.json') });
   await assert.rejects(settings.setEnabled(true), /TOML/); assert.equal(await readFile(filePath, 'utf8'), 'bad = [');
 });
-test('MCP export takes no arguments and accepts no alternate source or target', () => {
+test('MCP export keeps default arguments and limits Eggy batches and task actions', () => {
   const tool = definitions.find(tool => tool.name === 'uie.document.export')!;
   assert.deepEqual(tool.inputSchema.required, []);
-  assert.deepEqual(tool.inputSchema.properties, {});
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ['operation', 'documentIds', 'taskId', 'mapId']);
+  const id = crypto.randomUUID();
+  validateTool(tool.name, { operation: 'plan', documentIds: [id] });
+  for (const operation of ['apply', 'progress', 'resume']) {
+    validateTool(tool.name, { operation, taskId: id, mapId: 'abc' });
+    assert.throws(() => validateTool(tool.name, { operation, taskId: id }));
+    assert.throws(() => validateTool(tool.name, { operation, taskId: id, mapId: 'abc', documentIds: [id] }));
+  }
+  for (const documentIds of [[], [id, id.toUpperCase()], ['../test'], Array(501).fill(id)])
+    assert.throws(() => validateTool(tool.name, { documentIds }));
   validateTool(tool.name, {});
   for (const invalid of [{ sessionId: 'session' }, { revision: 0 },
     { targetId: 'other' }, { relativePath: 'other.json' }, { target: {} }]) {

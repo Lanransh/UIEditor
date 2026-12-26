@@ -119,6 +119,18 @@ local function create(kind, id, name, parent, props)
     return node
 end
 
+function methods:Clone(deep, parent)
+    local m, props = meta[self], {}
+    for key in pairs(defaults[m.kind]) do props[key] = self[key] end
+    local node = create(m.kind, "eggy-runtime-" .. (#items + 1), self.Name, parent or self.Parent, props)
+    meta[node].attributes = m.attributes
+    if deep ~= false then
+        for _, child in ipairs(self:GetChildren()) do child:Clone(true, node) end
+    end
+    return node
+end
+
+local preview
 local function start(data)
     defaults = data.defaults
     canvas = vector(data.canvas.width, data.canvas.height)
@@ -150,15 +162,57 @@ local function start(data)
         tostring = tostring, type = type, math = math, string = string, table = table, utf8 = utf8, _VERSION = _VERSION,
     }
     env._G = env
+    local registry, FX = {}, {}
+    function FX.Class(name, base)
+        assert(not registry[name], "重复类 " .. name)
+        if type(base) == "string" then base = assert(registry[base], base) end
+        local cls = setmetatable({ ClassName = name, Super = base }, { __index = base })
+        cls.__index = cls
+        registry[name] = cls
+        function cls.New(...)
+            local instance = setmetatable({}, cls)
+            instance:Ctor(...)
+            return instance
+        end
+        return cls
+    end
+    local parent = FX.Class("FCUICompClass")
+    function parent:Ctor(owner) self._owner, self._connections = owner, {} end
+    function parent:GetOwner() return self._owner end
+    function parent:TrackConnection(connection)
+        table.insert(self._connections, connection)
+        return connection
+    end
+    function parent:Dtor()
+        for _, connection in ipairs(self._connections) do connection:Disconnect() end
+        self._connections, self._owner = {}, nil
+    end
+    local modules = { ["common.Framework.FShared"] = FX, ["client.Framework.Client.Player.FCUICompClass"] = parent }
+    function env.require(path) return assert(modules[path], "预览不支持该模块 " .. tostring(path)) end
+    modules["client.UI.Generated.CUIView"] = assert(load([==[
+-- UIEDITOR_SHARED_BASE
+]==], "@CUIView", "t", setmetatable({ pcall = pcall }, { __index = env })))()
+    if not data.source:find("client.UI.Generated.CUIView", 1, true) then env.require = nil end
     local view = assert(load(data.source, "@interface", "t", env))(root)
-    assert(load(data.integration, "@integration", "t", env))(root, view)
+    local owner
+    if type(view) == "table" and view.Super == modules["client.UI.Generated.CUIView"] then
+        assert(view.CanvasName == data.name, "页面画布名与文档不一致")
+        root.Name = data.name
+        local screen = { GetChildren = function() return { root } end }
+        function manager:GetRootNode() return screen end
+        owner = { GetPlayerNode = function() return player end }
+    end
+    local result = assert(load(data.integration, "@integration", "t", env))(root, view, owner)
+    if owner then preview = result end
 end
 
 local events = { InputBegan = "OnTouchBegan", InputChanged = "OnTouchMoved", InputEnded = "OnTouchEnded" }
 function dispatch(data)
     logs = {}
     if data.type == "start" then start(data)
-    elseif data.type == "show" or data.type == "hide" then root.Visible = data.type == "show"
+    elseif data.type == "show" or data.type == "hide" then
+        if not preview then root.Visible = data.type == "show"
+        elseif data.type == "show" then preview:Show() else preview:Hide() end
     elseif data.type == "set" then byId[data.node][data.property] = data.value
     elseif data.type == "event" then meta[byId[data.node]].fire.OnClicked(player)
     elseif data.type == "touch" then

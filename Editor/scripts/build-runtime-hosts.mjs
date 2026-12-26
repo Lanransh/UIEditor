@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir, copyFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { resolve, join } from 'node:path';
 import { uiEditorCompSource } from '../src/shared/uiCompClass.ts';
+import { eggyBase } from '../src/shared/eggyView.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const output = join(root, 'native-bin');
@@ -16,7 +17,8 @@ await build({
   entryPoints: [join(root, 'native', 'mini-worker.mjs')], bundle: true, platform: 'node',
   format: 'cjs', outfile: join(output, 'mini-worker.cjs'),
 });
-await copyFile(join(root, 'native', 'eggy.lua'), join(output, 'eggy.lua'));
+const eggy = await readFile(join(root, 'native', 'eggy.lua'), 'utf8');
+await writeFile(join(output, 'eggy.lua'), eggy.replace(marker, () => eggyBase));
 await copyFile(join(root, 'native', 'mini.lua'), join(output, 'mini.lua'));
 await copyFile(join(root, 'node_modules/wasmoon/dist/glue.wasm'), join(output, 'glue.wasm'));
 await copyFile(join(root, 'node_modules/wasmoon/LICENSE'), join(output, 'wasmoon-LICENSE.txt'));

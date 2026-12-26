@@ -1,0 +1,106 @@
+import { useState } from 'react';
+import type { EggyPlan, EggyTask } from '../shared/eggyExport';
+import { findNode, type UIDocument } from '../shared/uiDocument';
+import { taskMessage } from './eggyDelivery';
+import './eggyExport.css';
+
+type Report = { task?: EggyTask; plan?: EggyPlan };
+const stages: Record<string, string> = {
+  inspect: '检查画布', locate: '定位画布', create: '创建画布', build: '创建节点',
+  finish: '整理画布', attributes: '写入属性', commit: '提交画布', confirm: '确认写入',
+};
+const kinds: Record<string, string> = { add: '新增', replace: '替换', same: '未变化', unbind: '解绑' };
+
+// Kit reports counts for the current step only. Other steps have no known duration.
+function Progress({ step = '', fallback }: { step?: string; fallback: string }) {
+  const match = step.match(/(?:^| · )(上传图片|创建节点) (\d+)\/(\d+)/);
+  const stage = stages[step.split(' · ').at(-1) ?? ''];
+  const label = match?.[1] ?? stage ?? (step.startsWith('delete:') ? '回收旧图' : fallback);
+  const total = Number(match?.[3]);
+  const done = Number(match?.[2]);
+  const counted = total > 0 && done <= total;
+  return <section className="eggy-running" role="status">
+    <strong>{label}</strong>
+    {counted && <b>{done} / {total}</b>}
+    <progress aria-label={label} max={counted ? total : 1} value={counted ? done : undefined} />
+  </section>;
+}
+
+const timing = / · 本次执行 \d+ ms · 恢复 \d+ 次 · 累计画布调用 \d+ 次 · 最长创建批次 \d+ ms/;
+
+export function ExportReport({ task, plan, busy, connected }: Report & { busy: boolean; connected: boolean }) {
+  const stats = plan?.stats;
+  const warnings = Object.values(task?.warnings ?? {});
+  const message = task?.message?.replace(timing, '');
+  const success = task?.state === 'success';
+  const running = task?.state === 'running';
+  const metrics = stats && [
+    ['收集', stats.collected], ['去重后', stats.unique], ['复用', stats.reused],
+    ['新增', stats.added], ['替换', stats.replaced], ['可回收', stats.recyclable],
+  ];
+  return <>
+    {running || busy ? <Progress step={running ? task.step : undefined}
+      fallback={!connected ? '连接编辑器' : running ? '正在写入界面' : !task ? '正在处理请求' : '等待编辑器响应'} />
+      : success ? <section className="eggy-success" role="status">
+        <strong>{message || (task.phase === 'saved' ? '已核验保存' : '界面已写入，等待保存地图')}</strong>
+        <progress aria-label="界面写入" value={1} max={1} />
+        {task.phase !== 'saved' && <p>请在蛋仔世界编辑器保存地图。</p>}
+      </section> : task && <section role="alert">
+        <strong>{task.state === 'unknown' ? '待确认导出结果' : '导出失败'}</strong>
+        <p>{message || '请检查连接后继续处理原任务。'}</p>
+      </section>}
+    {(running || task?.state === 'unknown') && <p>取消等待不会撤销已开始的写入。</p>}
+    {warnings.length > 0 && <section className="eggy-warning">
+      <strong>注意事项（{warnings.length}）</strong>
+      {warnings.map((warning, index) => <p key={index}>{warning.replace(/^[\da-f-]{36} /i, '')
+        .replace(/ \[string "MCP_EVAL"\]:\d+: /g, ' ')}</p>)}
+    </section>}
+    {metrics && <section>
+      <strong>图片处理计划</strong>
+      <dl>{metrics.map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
+      {(task?.uploaded !== undefined || task?.deleted) && <div className="eggy-receipts">
+        {task.uploaded !== undefined && <span>已获上传回执 {task.uploaded}</span>}
+        {task.deleted && <span>已确认回收 {task.deleted.length}</span>}
+      </div>}
+    </section>}
+  </>;
+}
+
+export function ExportDetails({ task, plan, document, mapId }: Report & { document: UIDocument; mapId?: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const [showLog, setShowLog] = useState(false);
+  const [copy, setCopy] = useState('');
+  const technical = [mapId && '地图 ID ' + mapId, task && !task.phase && '任务 ID ' + task.taskId,
+    task && taskMessage(task)].filter(Boolean).join('\n');
+  const times = task?.message?.match(timing)?.[0].slice(3).split(' · ');
+  return <div className="eggy-details">
+    {plan && <details onToggle={event => setExpanded(event.currentTarget.open)}>
+      <summary>图片差异与保留原因（{plan.changes.length}）</summary>
+      {expanded && <>
+        {Object.values(plan.blocked).map((reason, i) => <p key={i}>{reason}</p>)}
+        <table>
+          <thead><tr><th>节点</th><th>图片类型</th><th>变更</th></tr></thead>
+          <tbody>{plan.changes.map((row, i) => {
+            const node = row.documentId === document.id && findNode(document.root, row.nodeId);
+            const reason = plan.protected[row.old.slice(9)];
+            return <tr key={i}>
+              <td title={row.nodeId}>{node ? node.name : row.nodeId}
+                {row.old && <small>{row.old}</small>}{reason && <small>{reason}</small>}</td>
+              <td>{row.key}</td><td>{kinds[row.kind] ?? row.kind ?? '—'}</td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </>}
+    </details>}
+    {times && <details><summary>执行详情（{times[0]}）</summary>
+      {times.slice(1).map(item => <p key={item}>{item}</p>)}
+    </details>}
+    {technical && <details onToggle={event => setShowLog(event.currentTarget.open)}><summary>技术信息</summary>
+      {showLog && <pre>{technical}</pre>}
+      <button className="secondary" onClick={async () => {
+        try { await navigator.clipboard.writeText(technical); setCopy('已复制'); }
+        catch { setCopy('请手动复制'); }
+      }}>复制技术信息</button> {copy}
+    </details>}
+  </div>;
+}

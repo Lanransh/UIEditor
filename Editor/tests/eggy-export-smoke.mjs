@@ -44,6 +44,12 @@ try {
   await menu('新建界面');
   await field('新界面名称').fill('TestUI');
   await button('创建').click();
+  // Exercise the legacy delivery path with a v0 page and a v0 Kit.
+  await button('交互脚本').click();
+  await page.getByRole('textbox', { name: '交互脚本', exact: true }).focus();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText('local CTestView = {}\nreturn CTestView');
+  await button('界面').click();
   await button('图片资产').click();
   await button('项目图片').click();
   const source = join(root, 'Local.png');

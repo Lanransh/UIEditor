@@ -6,3 +6,4 @@ UIEditor 负责可编辑布局、皮肤、Lua 展示和模拟预览。所需规�
 - 用 uie.editor.get_state 核对工程、未保存内容和修订号。按[制作 API](editor-api.md)用 Luau 编辑设计，不直接改 UI JSON。模拟和展示脚本按 Lua 5.4 执行。只在获明确授权时修改模板原件。
 - 展示层发送动作和稳定业务 ID。模拟只改示例数据，不进入游戏。App 验证不能证明设备表现或真实业务结果。
 - 导出绑定皮肤的界面要求 Kit 支持 `skinAttributes: 1`。该协议也拒绝无皮肤页面的官方图和旧 Stud。能力缺失时报告版本问题。
+- 按[制作 API](editor-api.md)调用 `uie.document.export`。无参数仅预检，确认用户授权、地图和变更后再提交。任务处于 `waitingSave` 时仍需在 SE 保存并重开核验。

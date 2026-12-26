@@ -2,8 +2,7 @@
 
 ## 节点和类
 
-在 OnReady 中从传入的 root 用 FindFirstChild 逐层查找子节点。必需节点缺失时报告完整路径。
-App 调用 source 时传入 root，调用 integration 时传入 root 和 source 的返回值。示例中的 View、生命周期与连接托管由项目 Lua 定义。显隐、适配、Render 和接入层的职责见[展示与业务接入](presentation-contract.md)。
+新页面使用 CUIView v1。正式运行时，GetRootNode 在所属玩家 PlayerGui.EuiManager:GetRootNode() 的直接子节点中精确查找 CanvasName，重名、失效和临时画布会报错。BindControls 从 self.Root 逐层查找面板。预览中 integration 接收 root、页面类和模拟 owner，返回已就绪的预览实例。旧脚本仍接收原参数。详见[展示与业务接入](presentation-contract.md)。
 
 ## 控制与诊断
 
@@ -17,7 +16,7 @@ App 调用 source 时传入 root，调用 integration 时传入 root 和 source 
 固定控件直接绑定。新增动态业务 ID 时，按运行环境使用设计原型：
 
 - SE 客户端：用 `template:Clone(true, listContainer)` 深拷贝条目原型及子节点，再设置名称、数据和可见性。每个实例独立绑定事件。
-- App 预览：用 `game:GetService("World"):CreateUnit` 按原型逐层创建，指定 Name 和 Parent，位置用 Vector2.New。
+- App 预览支持同一 Clone 调用，复制属性、Attribute 和子节点，事件需重新绑定。
 
 依据稳定 ID 复用、排序和移除，移除前释放连接。RemoveFromParent 仅处理层级，不替代资源清理。
 

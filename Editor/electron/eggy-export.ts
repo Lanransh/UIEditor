@@ -4,6 +4,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { allNodes } from '../src/shared/uiDocument';
 import type { AttributeRow } from '../src/shared/eggyExport';
 import { createHash } from 'node:crypto';
+import { LuaFactory } from 'wasmoon';
+import { eggyBase, usesEggyView } from '../src/shared/eggyView';
 import { projectStrategy } from '../src/editor/roblox';
 import { eggyFields, eggyUri } from '../src/shared/imageAssets';
 import type { EggyRequest, EggyTarget, EggyTask } from '../src/shared/eggyExport';
@@ -31,12 +33,50 @@ async function post(workspace: string, action: string, fields: object) {
 }
 
 export async function eggyTarget(workspace: string): Promise<EggyTarget> {
-  const { projectId, mapId, mapName, pid, skinAttributes, overwrite, deletion, deletionReason, saveVerification } = await post(workspace, 'target', {});
+  const { projectId, mapId, mapName, pid, skinAttributes, nativeSkin, overwrite, deletion, deletionReason, saveVerification, viewProtocol } = await post(workspace, 'target', {});
   if (!projectId || !mapId || !Number.isSafeInteger(pid) || pid <= 0) throw new Error('Kit 未返回唯一地图窗口，请检查工程绑定。');
   return { workspace, projectId, mapId, mapName, pid, ...(skinAttributes === 1 && { skinAttributes }),
+    ...(nativeSkin === 1 && { nativeSkin }),
+    ...(viewProtocol === 1 && { viewProtocol }),
     ...(skinAttributes === 1 && overwrite === 1 && { overwrite, deletion: deletion === true,
       deletionReason: typeof deletionReason === 'string' ? deletionReason : undefined,
       saveVerification: saveVerification === 'reopen' ? saveVerification : undefined }) };
+}
+
+const sha = (source: string) => createHash('sha256').update(source).digest('hex');
+
+export async function viewBundle(target: EggyTarget, docs: { name: string; source: string; documentId: string }[]) {
+  const pages = docs.filter(doc => usesEggyView(doc.source));
+  if (!pages.length) return {};
+  if (target.viewProtocol !== 1 || !target.overwrite) throw Error('请升级 Kit 以支持 CUIView v1。');
+  if (pages.length !== docs.length) throw Error('新旧 View 请分批导出。');
+  const names = new Set<string>();
+  const engine = await new LuaFactory(typeof __dirname === 'string'
+    ? join(__dirname, __dirname.includes('app.asar') ? '../../native-bin' : '../native-bin', 'glue.wasm')
+    : undefined).createEngine({ enableProxy: false });
+  function compile(source: string) {
+    engine.global.set('source', source);
+    engine.doStringSync('assert(load(source, "@View", "t", {}))');
+    engine.global.setTop(0);
+    return sha(source);
+  }
+  try {
+    const views = pages.map(({ source, name, documentId }) => {
+      const header = /^\s*local FX = require\("common\.Framework\.FShared"\)\s+local CUIView = require\("client\.UI\.Generated\.CUIView"\)\s+local (C\w+View) = FX\.Class\("\1", CUIView\)\s+\1\.CanvasName = "(\w+)"\s+\1\.ComponentName = "(C\w+Comp)"\s/.exec(source);
+      const cls = header?.[1];
+      if (!header || !cls || cls.length > 120 || cls.toLowerCase() === 'cuiview' || header[2] !== name
+        || !/^[a-zA-Z_]\w{0,99}$/.test(name) || /^SGTK_/i.test(name)
+        || !new RegExp('\\breturn\\s+' + cls + '\\s*;?\\s*$').test(source))
+        throw Error(name + ' 请核对 CUIView 声明、画布名和返回类。');
+      for (const [field, key] of Object.entries({ cls, component: header[3], name, documentId })) {
+        const id = field + '/' + key.toLowerCase();
+        if (names.has(id)) throw Error('重复页面标识 ' + key);
+        names.add(id);
+      }
+      return { documentId, cls, component: header[3], canvas: name, sha256: compile(source) };
+    });
+    return { viewBundle: { version: 1, source: eggyBase, sha256: compile(eggyBase), pages: views } };
+  } finally { engine.global.close(); }
 }
 
 function receiptFolder(runtime: string, target: EggyTarget) {
@@ -74,7 +114,7 @@ function attributeMap(rows: AttributeRow[], nodes?: UINode[]) {
   return result;
 }
 const pending = new Map<string, { sha256?: string; attributes?: AttributeRow[] }>();
-const batches = new Map<string, { id: string; attributes: AttributeRow[] }[]>();
+const batches = new Map<string, { id: string; attributes: AttributeRow[]; script?: string }[]>();
 export async function eggySend(workspace: string, store: ImageAssetStore, request: EggyRequest, runtime?: string): Promise<EggyTask> {
   const { action, target, taskId } = request;
   if (!target || workspace !== target.workspace || !/^[\da-f-]{36}$/i.test(taskId)
@@ -95,16 +135,27 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
         if (!data.startsWith('iVBORw0KGgo') || bytes.length > 8 * 1024 * 1024 || bytes.toString('base64') !== data
           || createHash('sha256').update(bytes).digest('hex') !== hash) throw Error('PNG 或摘要无效。');
       }
-      const documents = request.batch.documents.map(({ document, attributes }) => {
+      const documents = request.batch.documents.map(({ document, attributes, native = {} }) => {
         const { name, canvas, root, scripts } = projectStrategy('eggy').validate(document);
         const nodes = allNodes(root);
         if (nodes.some(n => n.skinBinding || n.eggyImages || eggyFields.some(k => n.properties[k] && !/^custom:\/\/[A-Za-z0-9_-]+$/.test(String(n.properties[k])))))
           throw Error('请先解析图片和皮肤。');
         attributeMap(attributes.map(row => ({ nodeId: row.nodeId, attributes: Object.fromEntries(
           Object.entries(row.attributes).map(([k, h]) => [k, Object.hasOwn(images, h) ? 'custom://' + h : ''])) })), nodes);
-        return { name, canvas, tree: root, source: scripts.source, documentId: document.id, attributes };
+        for (const [id, fields] of Object.entries(native)) {
+          if (!target.nativeSkin) throw Error('请升级 Kit 以支持静态皮肤。');
+          const node = nodes.find(n => n.id === id);
+          const attrs = attributes.find(row => row.nodeId === id)?.attributes;
+          for (const [field, key] of Object.entries(fields)) {
+            if (!node || !attrs || !Object.hasOwn(attrs, key) || node.properties[field] ||
+                !(node.className === 'EUIImage' ? field === 'Image' :
+                  node.className === 'EUIButton' && ['NormalImage', 'PressImage', 'DisableImage'].includes(field)))
+              throw Error(id + ' / ' + key + ' 原生图片字段冲突 ' + field);
+          }
+        }
+        return { name, canvas, tree: root, source: scripts.source, documentId: document.id, attributes, native };
       });
-      Object.assign(payload, { images, documents });
+      Object.assign(payload, { images, documents }, await viewBundle(target, documents));
     }
     if (action === 'apply') Object.assign(payload, { planId: request.planId, digest: request.digest });
   }
@@ -144,6 +195,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
     const input = structuredClone(request.document);
     check(input.root);
     const { name, canvas, root, scripts } = projectStrategy('eggy').validate(input);
+    if (usesEggyView(scripts.source)) throw Error('请升级 Kit 并使用整批预检交付 CUIView。');
     function mark(node: UINode) {
       if (studs.has(node.id)) Object.assign(node, { stud: true });
       node.children.forEach(mark);
@@ -169,7 +221,8 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
       const blocked = task.plan.blocked;
       batches.clear();
       batches.set(batchKey, request.batch.documents.filter(d => !Object.hasOwn(blocked, d.document.id))
-        .map(({ document, attributes }) => ({ id: document.id, attributes })));
+        .map(({ document, attributes }) => ({ id: document.id, attributes,
+          script: usesEggyView(document.scripts.source) ? sha(document.scripts.source) : undefined })));
     }
     if (task.state === 'success' && ['apply','progress','resume'].includes(action)) {
       if (!task.plan || !task.uris || !task.results || !['waitingSave','saved'].includes(task.phase ?? ''))
@@ -181,6 +234,15 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
         const rows = doc.attributes.map(row => ({ nodeId: row.nodeId, attributes: Object.fromEntries(
           Object.entries(row.attributes).map(([k, h]) => [k, task.uris![h]])) }));
         if (!isDeepStrictEqual(attributeMap(rows), actual.get(doc.id))) throw Error(doc.id + ' 与原快照不一致。');
+      }
+      if (frozen?.some(d => d.script) || task.scripts?.length) {
+        const scripts = task.scripts ?? [];
+        if (scripts.length !== actual.size + 1 || scripts[0]?.cls !== 'CUIView'
+          || (frozen && scripts[0].target !== sha(eggyBase))
+          || scripts.some(s => s.target !== s.readback || !/^[a-f0-9]{64}$/.test(s.target))
+          || [...actual.keys()].some(id => !scripts.some(s => s.documentId === id
+            && (!frozen || s.target === frozen.find(d => d.id === id)?.script))))
+          throw Error('公共类或页面脚本与原快照不一致。');
       }
       for (const row of task.plan.changes) {
         const uri = row.sha256 ? task.uris[row.sha256] : undefined;

@@ -4,6 +4,7 @@ import { allNodes, findNode, type UIDocument } from '../shared/uiDocument';
 import type { SkinRender } from '../shared/skinBinding';
 import type { DocumentEditor } from './useDocumentEditor';
 import { documentCommand } from './commands';
+import { usesEggyView } from '../shared/eggyView';
 
 export async function connectEggy(workspace: string, original?: EggyTarget, recoverBatch = false) {
   const result = await window.eggyKit.target();
@@ -27,10 +28,13 @@ export async function sendEggy(request: EggyRequest): Promise<EggyTask> {
 }
 
 export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], project: string, target?: EggyTarget, known = new Map<string, string>()) {
+  if (target && usesEggyView(document.scripts.source) && (!target.overwrite || target.viewProtocol !== 1))
+    throw Error('请升级 Kit 以支持 CUIView v1，再导出界面。');
   const bound = allNodes(document.root).some(n => n.skinBinding);
   if (!target?.skinAttributes) return prepareEggy(document, assets, project, known);
   let renders: SkinRender[] = [];
   if (bound) {
+    if (!target.nativeSkin || !target.overwrite) throw Error('请升级 Kit 以支持静态皮肤图片写入和读回。');
     const result = await window.imageAssets.skinImages(document);
     if (!result.ok) throw Error(result.error);
     renders = result.value;
@@ -126,7 +130,7 @@ export class EggyBatchDelivery {
 
 export function retirementMessage(target: EggyTarget) {
   if (!target.overwrite) return '当前 Kit 使用旧协议，请升级以支持整批预检。不会回收旧图。';
-  if (target.deletion) return '自动回收已开启。仅回收已获授权且核实独占的托管图片。';
+  if (target.deletion) return '自动回收已开启。保存并核验重开地图后，仅回收已获授权且核实独占的托管图片。';
   return '真实回收未启用，旧图保留。' + (target.deletionReason ?? '');
 }
 
@@ -143,8 +147,9 @@ export function taskMessage(task: EggyTask) {
   const message = task.message || ({ running: '等待蛋仔世界编辑器写入…', failed: '导出失败', saveFailed: '保存地址失败',
     unknown: '结果未知，请继续查询原任务。', success: '已写入' })[task.state];
   const s = task.plan?.stats;
-  return [message, task.step, task.canvasName && '画布 ' + task.canvasName, task.scriptPath && '脚本 ' + task.scriptPath,
+  return [message, task.step, task.phase && '任务 ' + task.taskId, task.canvasName && '画布 ' + task.canvasName, task.scriptPath && '脚本 ' + task.scriptPath,
     s && `预计收集 ${s.collected} · 去重 ${s.unique} · 复用 ${s.reused} · 新增 ${s.added} · 替换 ${s.replaced} · 可回收 ${s.recyclable} · 写入 ${s.writes} · 解绑 ${s.unbinds}`,
+    ...(task.scripts ?? []).map(s => [s.path, s.intent ? '写入' : '复用', s.readback ?? '待读回'].join(' ')),
     task.uploaded !== undefined && '已获上传回执 ' + task.uploaded,
     task.deleted && '已确认回收 ' + task.deleted.length, ...Object.values(task.warnings ?? {})].filter(Boolean).join(' · ');
 }

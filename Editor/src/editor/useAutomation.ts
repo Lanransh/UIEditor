@@ -6,6 +6,7 @@ import { getNode, nodeTree, findNodes, integer, type AutomationRequest } from '.
 import { findNode, allNodes, type UIDocument } from '../shared/uiDocument';
 import { getCapabilities } from './automationCapabilities';
 import { eggyAuthoringIssues } from './eggyAuthoring';
+import { createEggyExport } from './eggyAutomation';
 import { cloneNode, documentCommand, insertNode } from './commands';
 import { listStyles, saveStyle } from './styleLibrary';
 import { resolveImageAssets } from '../shared/imageAssets';
@@ -22,6 +23,7 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
   useEffect(() => {
     if (!window.automation) return;
     let alive = true;
+    const exportEggy = createEggyExport();
     const handle = async (request: AutomationRequest & { requestId?: string }): Promise<any> => {
       const { editor: e, files: f } = current.current;
       const a = request.arguments, h = e.history.inspect();
@@ -53,9 +55,14 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
           const items = await listStyles(e.projectId);
           return { ...stamp(), styles: items.map(({ name, node }) => ({ name, nodeName: node.name, className: node.className })) };
         }
+        if (request.name === 'uie.document.export' && e.strategy.mode === 'eggy') {
+          writable(); f.busy(true);
+          try { return { ...await exportEggy(e, a, sessionId.current, verify), ...stamp() }; }
+          finally { f.busy(false); }
+        }
         if (!e.hasDocument && !['uie.editor.get_state', 'uie.editor.get_capabilities', 'uie.document.list', 'uie.document.delete', 'uie.document.new', 'uie.document.open', 'uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import', 'uie.debug.get_diagnostics'].includes(request.name)) throw new Error('请先新建或打开界面。');
-        if (e.strategy.mode === 'eggy' && ['uie.assets.configure', 'uie.assets.import', 'uie.document.export'].includes(request.name)) {
-          throw new Error('蛋仔工程不支持 Roblox 图片资产工具或界面导出。');
+        if (e.strategy.mode === 'eggy' && ['uie.assets.configure', 'uie.assets.import'].includes(request.name)) {
+          throw new Error('蛋仔工程不支持 Roblox 图片资产工具。');
         }
         switch (request.name) {
           case 'uie.skins.preview': {
@@ -173,6 +180,7 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
             } finally { f.busy(false); }
           }
           case 'uie.document.export': {
+            if (Object.keys(a).length) throw Error('当前平台导出不接受参数。');
             writable(); f.busy(true);
             try {
               const snapshot = structuredClone(resolved());

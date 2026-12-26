@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { ImageAssetStore } from '../electron/image-assets';
-import { eggySend, eggyTarget, skinReceipts } from '../electron/eggy-export';
+import { eggySend, eggyTarget, skinReceipts, viewBundle } from '../electron/eggy-export';
 import { imageRequest, planBatch, retirementMessage } from '../src/editor/eggyDelivery';
 import { applyImageAsset, resolveImageAssets, studId, type ImageAsset } from '../src/shared/imageAssets';
 import { eggyBatch, prepareEggy } from '../src/shared/eggyExport';
@@ -11,8 +11,46 @@ import { projectStrategy } from '../src/editor/roblox';
 import { eggyNodes } from '../src/editor/eggy';
 import { runSequentialExport } from '../src/editor/batchExport';
 import { readDocument, writeDocument } from '../electron/documents';
+import { allNodes } from '../src/shared/uiDocument';
 
 const strategy = projectStrategy('eggy');
+test('CUIView v1 按批次校验父类、返回值、语法与版本，只交付一个公共类', async () => {
+  const target = { workspace: '', projectId: 'p', mapId: 'm', mapName: '地图', pid: 1, overwrite: 1 as const, viewProtocol: 1 as const };
+  const pages = ['RebirthUI', 'CollectionUI'].map(name => ({ name, documentId: crypto.randomUUID(), source: strategy.createDocument(name).scripts.source }));
+  const bundle = (await viewBundle(target, pages)).viewBundle!;
+  assert.deepEqual(bundle.pages.map(p => p.cls), ['CRebirthView', 'CCollectionView']);
+  assert.equal(bundle.sha256, '96f131d8ba34a5f17d31868df36dae17a5fa70bfcd9ce4c439399dbe73956d51');
+  await assert.rejects(viewBundle({ ...target, viewProtocol: undefined }, pages), /升级/);
+  await assert.rejects(viewBundle(target, [...pages, pages[0]]), /重复/);
+  for (const source of ['return {}', pages[1].source.replace(', CUIView)', ', Other)'),
+    pages[1].source.replace('return CCollectionView', 'return CInvalidView'),
+    pages[1].source.replace('function', 'oops function')]) {
+    await assert.rejects(viewBundle(target, [pages[0], { ...pages[1], source }]));
+  }
+});
+test('重生源文件的静态字段与手工图片分离', { skip: !process.env.REBIRTH_UI_FILE }, async () => {
+  const doc = await readDocument(process.env.REBIRTH_UI_FILE!);
+  const nodes = allNodes(doc.root);
+  assert.equal(doc.name, 'RebirthUI');
+  for (const [parent, child, expected] of [
+    ['CurrentImg', 'StrengthValueTxt', '7 倍'], ['NextImg', 'StrengthValueTxt', '7.5 倍'],
+    ['CurrentMoneyImg', 'MoneyValueTxt', '3.4 倍'], ['NextMoneyImg', 'MoneyValueTxt', '3.6 倍'],
+    ['ProgressBarGroup', 'Value', '等级  317 / 325'], ['PaidPurchaseBtn', 'CostTxt', '60'],
+    ['Close', 'CloseMark', ''],
+  ]) {
+    const node = nodes.find(n => n.name === parent)?.children.find(n => n.name === child);
+    assert.equal(node?.properties.Text, expected, parent);
+  }
+  const bindings = nodes.flatMap(n => (n.skinBinding?.images ?? []).map(image => ({ n, image })));
+  assert.equal(bindings.length, 11);
+  for (const { n, image } of bindings) {
+    assert.equal(image.field, n.className === 'EUIButton' ? 'NormalImage' : 'Image');
+    assert.ok(!n.eggyImages?.[image.field!]);
+    assert.ok(!n.properties[image.field!]);
+  }
+  assert.deepEqual(nodes.find(n => n.name === 'Close')?.properties.Size, { x: 60, y: 60 });
+  assert.equal(nodes.flatMap(n => Object.values(n.eggyImages ?? {})).filter(ref => ref?.uri.startsWith('custom://')).length, 8);
+});
 async function fixture() {
   await mkdir('test-results', { recursive: true });
   const root = await mkdtemp(resolve('test-results/eggy-assets-'));
@@ -115,16 +153,23 @@ test('主进程仅向 Kit 发送设计树、交互脚本和指定目标，断连
   });
   const target = await eggyTarget(workspace);
   const doc = strategy.createDocument('Example');
+  doc.scripts.source = 'local CExampleView = {}\nreturn CExampleView';
   for (const type of Object.keys(eggyNodes).slice(1)) doc.root.children.push(strategy.createNode(type));
   doc.root.children[1].properties.Image = studId;
+  const label = doc.root.children.find(n => n.className === 'EUITextLabel')!;
+  label.properties.Text = '等级  317 / 325';
   const images = store();
   await images.update(config((await images.list()).find(x => x.id === studId)!, 'custom://tile'));
-  const { snapshot } = await prepareEggy(doc, await images.list(), 'p');
+  const plan = await prepareEggy(doc, await images.list(), 'p');
+  const { snapshot } = plan;
+  const batchRoot = eggyBatch([plan]).documents[0].document.root;
+  assert.equal(batchRoot.children.find(n => n.id === label.id)?.properties.Text, '等级  317 / 325');
   const taskId = crypto.randomUUID();
   assert.equal((await eggySend(workspace, images, { action: 'export', target, taskId, document: snapshot })).state, 'unknown');
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[0], { root });
   assert.equal(calls[1].tree.children.length, 15);
+  assert.equal(calls[1].tree.children[doc.root.children.indexOf(label)].properties.Text, '等级  317 / 325');
   assert.equal(calls[1].tree.children[1].stud, true);
   assert.equal(calls[1].tree.children[1].properties.Image, 'custom://tile');
   assert.equal(calls[1].source, doc.scripts.source);
@@ -172,6 +217,7 @@ test('皮肤按最终字节去重，跨节点回填，校验 Kit 能力和读回
   });
   const target = await eggyTarget(workspace);
   const doc = strategy.createDocument('Reward');
+  doc.scripts.source = 'local CRewardView = {}\nreturn CRewardView';
   const keys = ['正常图片', '按下图片', '禁用图片', '已领取图片'];
   const png = await Promise.all(['Frame', 'ScreenGui', 'ImageLabel', 'TextButton', 'ScrollingFrame'].map(async icon =>
     'data:image/png;base64,' + (await readFile('src/assets/roblox-node-icons/' + icon + '.png')).toString('base64')));
@@ -225,7 +271,7 @@ test('整批快照保留四状态键，按成图字节跨页合并，忽略本�
   async function page(name: string, first: string) {
     const doc = strategy.createDocument(name);
     const node = strategy.createNode('EUIButton');
-    node.skinBinding = { skinId: 'skin', images: keys.map(key => ({ key, imageId: key })) };
+    node.skinBinding = { skinId: 'skin', images: keys.map((key, i) => ({ key, imageId: key, ...(!i && { field: 'NormalImage' as const }) })) };
     doc.root.children.push(node);
     return prepareEggy(doc, [], 'p', new Map(), keys.map((key, i) => ({ node: node.id, key, png: i ? preview.dataUrl : first })));
   }
@@ -234,6 +280,7 @@ test('整批快照保留四状态键，按成图字节跨页合并，忽略本�
   const batch = eggyBatch([shop, bag]);
   assert.equal(Object.keys(batch.images).length, 2);
   const [a,b] = batch.documents.map(d => d.attributes[0].attributes);
+  assert.deepEqual(Object.values(batch.documents[0].native!), [{ NormalImage: keys[0] }]);
   assert.deepEqual(Object.keys(a), keys);
   assert.deepEqual(keys.filter(k => a[k] !== b[k]), ['正常']);
   assert.throws(() => imageRequest(target, shop.missing[0]), /整批预检/);
@@ -242,7 +289,7 @@ test('整批快照保留四状态键，按成图字节跨页合并，忽略本�
 
 test('取消整批预检不会投递，缺失界面读回不能标为成功', async t => {
   const { workspace, store } = await fixture();
-  const target = { workspace, projectId: 'kit', mapId: 'map', mapName: '测试', pid: 1, overwrite: 1 as const };
+  const target = { workspace, projectId: 'kit', mapId: 'map', mapName: '测试', pid: 1, overwrite: 1 as const, viewProtocol: 1 as const };
   const controller = new AbortController();
   controller.abort();
   await assert.rejects(planBatch(target, [], controller.signal), /abort/i);
