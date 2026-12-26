@@ -145,7 +145,7 @@ export function EggyExportDialog({ editor, onClose }: Props) {
         if (task?.state === 'failed') await d.deliver({ ...original, taskId: crypto.randomUUID() });
         else {
           const result = await d.deliver({ ...original, target }, task);
-          if (original.action === 'resume' && result.state === 'success') {
+          if (original.action === 'resume' && !preview?.autoResume && result.state === 'success') {
             d.record();
             setPreview(undefined);
             setRecovered(true);
@@ -159,7 +159,7 @@ export function EggyExportDialog({ editor, onClose }: Props) {
       if (target.overwrite) {
         const next = await planBatch(target, [fresh]);
         setPreview(next.preview);
-        if (next.request.action === 'resume') {
+        if (next.request.action === 'resume' && !next.preview.autoResume) {
           d.record({ request: next.request, task: { ...next.preview, taskId: next.request.taskId, state: 'unknown', phase: 'paused' } });
           return;
         }

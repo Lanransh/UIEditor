@@ -287,6 +287,38 @@ test('整批快照保留四状态键，按成图字节跨页合并，忽略本�
   assert.deepEqual(eggyBatch([shop]).documents[0], batch.documents[0]);
 });
 
+test('同名画布先选择再确认，取消不投递，自动化只返回候选', async t => {
+  const target = { workspace: '', projectId: 'kit', mapId: 'map', mapName: '测试', pid: 1 };
+  const page = await prepareEggy(strategy.createDocument('Test'), [], 'p', new Map(), []);
+  const uid = page.snapshot.id;
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'window', original);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+  const choices: boolean[] = [];
+  const prompts: string[] = [];
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    confirm(message: string) { prompts.push(message); return choices.shift(); },
+    eggyKit: { async send({ action, canvasIds, taskId }: any) {
+      assert.equal(action, 'plan');
+      if (!canvasIds) return { ok: true, value: { taskId, state: 'failed',
+        candidates: { [uid]: { name: 'Test', ids: ['1', '2'] } } } };
+      assert.deepEqual(canvasIds, { [uid]: '2' });
+      const adoptions = { [uid]: { canvasId: '2', name: 'Test', nodes: 2, properties: ['Title / Text'] } };
+      return { ok: true, value: { taskId, state: 'success', plan: { changes: [], adoptions }, planId: 'p', digest: 'd' } };
+    } },
+  } });
+  const preview = await planBatch(target, [page], undefined, {});
+  assert.equal(preview.request.action, 'plan');
+  assert.equal(prompts.length, 0);
+  choices.push(false, true, false);
+  await assert.rejects(planBatch(target, [page]), /取消接管/);
+  assert.match(prompts.at(-1)!, /Title \/ Text/);
+  choices.push(false, true, true);
+  assert.equal((await planBatch(target, [page])).request.action, 'apply');
+});
+
 test('取消整批预检不会投递，缺失界面读回不能标为成功', async t => {
   const { workspace, store } = await fixture();
   const target = { workspace, projectId: 'kit', mapId: 'map', mapName: '测试', pid: 1, overwrite: 1 as const, viewProtocol: 1 as const };

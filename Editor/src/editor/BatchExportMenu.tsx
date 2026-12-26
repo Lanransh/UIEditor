@@ -165,7 +165,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
           const next = previous ? undefined : await planBatch(target, entries.map(e => e.plan), signal);
           const items = previous ? batch.filter(item => item.task?.id === previous.id) : entries.map(e => e.item);
           if (next) setSummary(next.preview);
-          if (next) priorTaskId.current = next.request.action === 'resume' ? next.request.taskId : undefined;
+          if (next) priorTaskId.current = next.request.action === 'resume' && !next.preview.autoResume ? next.request.taskId : undefined;
           const taskId = previous?.id ?? next!.request.taskId;
           const show = (result: EggyTask) => {
             if (result.plan) setSummary(result);
@@ -179,7 +179,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
                 message: blocked || (missing ? '原任务已恢复，请重新导出当前界面。' : task.message) });
             }
           };
-          if (next?.request.action === 'resume') {
+          if (next?.request.action === 'resume' && !next.preview.autoResume) {
             show({ ...next.preview, taskId, state: 'unknown' });
             return;
           }

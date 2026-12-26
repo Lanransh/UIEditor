@@ -46,13 +46,39 @@ export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], p
   return prepareEggy(document, assets, project, known, renders);
 }
 
-export async function planBatch(target: EggyTarget, plans: Awaited<ReturnType<typeof deliveryPlan>>[], signal?: AbortSignal) {
+export async function planBatch(target: EggyTarget, plans: Awaited<ReturnType<typeof deliveryPlan>>[], signal?: AbortSignal,
+  automation?: { canvasIds?: Record<string, string> }) {
   const taskId = crypto.randomUUID();
   signal?.throwIfAborted();
-  const result = await sendEggy({ action: 'plan', target, taskId, batch: eggyBatch(plans) });
+  const request: EggyRequest = { action: 'plan', target, taskId, batch: eggyBatch(plans), canvasIds: automation?.canvasIds };
+  let result = await sendEggy(request);
   signal?.throwIfAborted();
+  if (result.candidates) {
+    if (automation) return { preview: result, request };
+    const canvasIds: Record<string, string> = {};
+    for (const [uid, { name, ids }] of Object.entries(result.candidates)) {
+      const selected = ids.length === 1 ? ids[0] : ids.find(id =>
+        window.confirm(`地图「${target.mapName}」有多个同名画布「${name}」。\n选择 ID ${id} 查看覆盖差异？取消可查看下一个候选。`));
+      if (!selected) throw Error('未选择接管画布，未写入地图。');
+      canvasIds[uid] = selected;
+    }
+    result = await sendEggy({ ...request, canvasIds });
+    signal?.throwIfAborted();
+    if (result.candidates) throw Error('候选画布已变化，请重新预检。');
+  }
   if (result.resumeId) return { preview: result, request: { action: 'resume', target, taskId: result.resumeId } as EggyRequest };
   if (result.state !== 'success' || !result.planId || !result.digest || !result.plan) throw Error(result.message || 'Kit 预检失败');
+  if (!automation && result.plan.adoptions) {
+    const details = Object.entries(result.plan.adoptions).map(([uid, item]) => {
+      if (item.rebuild) return `${item.name} · 原画布 ID ${item.canvasId.slice(8)} 已找不到，将新建 ${item.nodes} 个节点。外部引用需核对新 ID。`;
+      const bindings = result.plan!.changes.filter(row => row.documentId === uid && row.kind !== 'same').length;
+      return [`${item.name} · ID ${item.canvasId} · 保留 ${item.nodes} 个节点`,
+        `更新 ${item.properties.length} 个属性、${bindings} 个图片绑定`, ...item.properties.slice(0, 8)].join('\n');
+    });
+    if (!window.confirm([`确认接管或重建「${target.mapName}」中的画布？地图 ID ${target.mapId}`,
+      ...details, '确认后将按当前设计写入，后续导出按画布 ID 更新。'].join('\n\n')))
+      throw Error('已取消接管，未写入地图。');
+  }
   return { preview: result, request: { action: 'apply', target, taskId, planId: result.planId, digest: result.digest } as EggyRequest };
 }
 

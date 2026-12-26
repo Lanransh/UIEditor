@@ -6,6 +6,8 @@ const uuid = { type: 'string', pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-f
 const target = { type: 'object', properties: { projectId: uuid, library: { enum: ['project', 'templates', 'permanent'] }, documentId: uuid }, required: ['documentId'], additionalProperties: false };
 const properties = {
   operation: { enum: ['plan', 'apply', 'progress', 'resume'] },
+  canvasIds: { type: 'object', propertyNames: uuid, minProperties: 1, maxProperties: 500,
+    additionalProperties: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,128}$' } },
   documentIds: { type: 'array', items: uuid, minItems: 1, maxItems: 500, uniqueItems: true },
   taskId: uuid, mapId: { type: 'string', minLength: 1 },
   skinId: { type: 'string' }, imageId: { type: 'string' },
@@ -45,7 +47,7 @@ const fields: Record<string, string[]> = {
   'uie.assets.search': ['query', 'library', 'offset', 'limit', 'projectId'], 'uie.assets.get': ['id', 'library', 'projectId'],
   'uie.assets.configure': ['sessionId', 'revision', 'id', 'name', 'tags', 'robloxId'],
   'uie.assets.import': ['sessionId', 'revision', 'library', 'filePath'],
-  'uie.document.export': ['operation', 'documentIds', 'taskId', 'mapId'],
+  'uie.document.export': ['operation', 'documentIds', 'canvasIds', 'taskId', 'mapId'],
   'uie.document.delete': ['sessionId', 'revision', 'target', 'discardChanges'],
 };
 const descriptions = [
@@ -71,7 +73,7 @@ const descriptions = [
   'Scroll a ScrollingFrame or enabled EUIListView by ID. Supply exactly one of to or delta in canvas pixels; to preserves unspecified axes. Returns clamped position and range.',
   'Drag a runtime node using normalized local from/to points (0–1), with 1–32 moves (default 8). EUI uses preview touch hit testing and reports actual list position and range. Roblox sends mouse begin/change/end without activating a button.',
   'Import a local PNG/JPEG/WebP/GIF (up to 8 MiB) by absolute filePath into the current project or permanent image library. Saves immediately, without uploading or assigning a Roblox ID; not a document undo operation. Read fresh state after importing, then use ui.assets.apply(nodeId,assetId) in code.execute.',
-  'Export in edit mode. Roblox and Mini take no arguments and export the current snapshot including unsaved changes. Roblox requires configured image IDs and one Toolkit target. awaiting_studio still requires Studio confirmation and save. Eggy defaults to operation=plan (no writes): omit documentIds for the current design or supply saved project UI UUIDs for a batch. Check target.mapId, task.taskId, warnings and blocked pages. Only with user authorization use operation=apply with taskId and mapId to upload baked skins and write UI and scripts. Use progress with the same IDs after submission or timeout. Use resume only for the original interrupted task, never resubmit blindly. waitingSave still requires SE map save and reopen. Does not publish.',
+  'Export in edit mode. Roblox and Mini take no arguments and export the current snapshot including unsaved changes. Roblox requires configured image IDs and one Toolkit target. awaiting_studio still requires Studio confirmation and save. Eggy defaults to operation=plan (no writes): omit documentIds for the current design or supply saved project UI UUIDs for a batch. For task.candidates, ask which canvas to adopt and repeat plan with canvasIds mapping document UUIDs to selected canvas IDs. Review plan.adoptions before apply. Check target.mapId, task.taskId, warnings and blocked pages. Only with user authorization use operation=apply with taskId and mapId to upload baked skins and write UI and scripts. Use progress with the same IDs after submission or timeout. Use resume only for the original interrupted task, never resubmit blindly. waitingSave still requires SE map save and reopen. Does not publish.',
   'Launch UIEditor if needed and open an existing UIEditorWorkspace by absolute path. minimized defaults to true; false shows the window normally. Reuses the same workspace without reloading. Unsafe switches require human intervention to save and close the existing editor. Never discards changes or force-kills. Returns ready state including workspacePath.',
   'Permanently delete a saved UI and its two companion Luau scripts by UUID target in the current project or permanent library. Template deletion requires user request or agreement. Requires session/revision and stopped preview. Deleting the open UI clears the canvas; unsaved changes require discardChanges=true. No dialog or document undo.',
   'Read-only Eggy skin PNG preview. Supply skinId, optional imageId and optional pixel width and height. Defaults to every image at design size.',
@@ -91,7 +93,15 @@ export function validateTool(name: string, args: unknown) {
     if (values.operation === undefined || values.operation === 'plan') {
       if (values.mapId !== undefined || values.taskId !== undefined) throw Error('预检不接受指定任务或地图。');
       if (values.documentIds !== undefined) validateDocumentIds(values.documentIds);
+      if (values.canvasIds !== undefined) {
+        const ids = values.canvasIds;
+        if (!ids || typeof ids !== 'object' || Array.isArray(ids)) throw Error('画布选择无效。');
+        validateDocumentIds(Object.keys(ids));
+        for (const id of Object.values(ids))
+          if (typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id)) throw Error('画布 ID 无效。');
+      }
     } else {
+      if (values.canvasIds !== undefined) throw Error('只有预检可选择画布。');
       if (values.documentIds !== undefined) throw Error('只有预检可指定界面列表。');
       validateUUID(values.taskId);
       if (typeof values.mapId !== 'string' || !values.mapId.trim()) throw Error('请提供预检返回的 mapId。');

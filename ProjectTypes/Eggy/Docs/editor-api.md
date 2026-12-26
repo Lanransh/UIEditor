@@ -10,6 +10,8 @@
 4. 保留同一组 ID，将 operation 改为 `progress` 查询，超时或断线也先查原任务。预检提示存在未完成任务时，使用返回的原任务 ID。确认中断任务和恢复范围已获授权后才用 `resume` 续传原批次。不要通过重复提交或清理画布解决冲突。
 5. `waitingSave` 表示仍需在 SE 保存地图、重开并核验。单独报告 App 预览、投递、保存重开和 SE 试玩结果。导出不会发布地图。
 
+若预检返回 `task.candidates`，先按界面 UUID 展示同名画布 ID。让用户选择接管目标，使用原预检参数加 `canvasIds` 再次预检，例如 `{"operation":"plan","canvasIds":{"<界面 UUID>":"<所选 ID>"}}`。多个候选不能默认选择第一项。若返回 `missingId` 且唯一选项是 `rebuild-<旧 ID>`，表示原画布找不到，确认重建会产生新 ID。只使用 Kit 返回的选项。核对 `task.plan.adoptions`、属性差异和图片绑定变化，得到接管或重建授权后再提交。
+
 ## 在 UIEditor 中绘制
 
 1. 用 `uie.editor.get_state` 核实工作区、`projectType: eggy` 和未保存状态。调用 `uie.editor.get_capabilities` 查看制作接口，按 className 查询属性与子节点限制。若 authoring.api 为空，检查正在运行的版本。

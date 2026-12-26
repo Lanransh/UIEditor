@@ -10,7 +10,7 @@ export async function checkEggyExport(app: ElectronApplication, root: string, ca
   const { project } = await createProject(parent, undefined, undefined, 'eggy');
   // Replace the network boundary in this isolated process. Keep the real IPC and Lua checks.
   await app.evaluate(() => {
-    const qa = { calls: [] as string[], batch: null as any, conflict: false, interrupted: false };
+    const qa = { calls: [] as string[], batch: null as any, conflict: false, interrupted: false, select: false };
     (globalThis as any).eggyQA = qa;
     globalThis.fetch = async (url, options) => {
       const action = String(url).split('/').at(-1)!;
@@ -21,6 +21,8 @@ export async function checkEggyExport(app: ElectronApplication, root: string, ca
         overwrite: 1, nativeSkin: 1, skinAttributes: 1, viewProtocol: 1 });
       const plan = { changes: [], blocked: qa.conflict ? { second: 'conflict' } : {} };
       if (action === 'plan') {
+        if (qa.select && !body.canvasIds) return Response.json({ taskId, state: 'failed',
+          candidates: { [body.documents[0].documentId]: { name: 'Test', ids: ['123'] } } });
         if (qa.interrupted) return Response.json({ taskId, state: 'failed', resumeId: qa.batch.taskId });
         qa.batch = body;
         return Response.json({ taskId, state: 'success', planId: 'frozen', digest: 'digest', plan });
@@ -98,8 +100,13 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   await assert.rejects(send({ operation: 'apply', taskId: blocked.task.taskId, mapId: 'map' }), /预检/);
   assert.equal((await read()).calls.filter((key: string) => key === 'apply').length, 2);
   assert.deepEqual(await state(), before);
-  await app.evaluate(() => { (globalThis as any).eggyQA.conflict = false; });
-  const stale = await send();
+  await app.evaluate(() => Object.assign((globalThis as any).eggyQA, { conflict: false, select: true }));
+  const choice = await send();
+  assert.equal(choice.canApply, false);
+  const [uid] = Object.keys(choice.task.candidates);
+  assert.deepEqual(choice.task.candidates[uid].ids, ['123']);
+  const stale = await send({ canvasIds: { [uid]: '123' } });
+  assert.deepEqual((await read()).batch.canvasIds, { [uid]: '123' });
   assert.equal(stale.canApply, true);
   await mutate('uie.scripts.set', { source: saved.scripts.source });
   await assert.rejects(send({ operation: 'apply', taskId: stale.task.taskId, mapId: 'map' }), /预检/);

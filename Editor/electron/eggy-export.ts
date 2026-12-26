@@ -156,6 +156,13 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
         return { name, canvas, tree: root, source: scripts.source, documentId: document.id, attributes, native };
       });
       Object.assign(payload, { images, documents }, await viewBundle(target, documents));
+      if (request.canvasIds && Object.keys(request.canvasIds).length) {
+        for (const [uid, id] of Object.entries(request.canvasIds)) {
+          if (!documents.some(doc => doc.documentId === uid) || typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id))
+            throw Error('接管画布与预检界面不匹配。');
+        }
+        Object.assign(payload, { canvasIds: request.canvasIds });
+      }
     }
     if (action === 'apply') Object.assign(payload, { planId: request.planId, digest: request.digest });
   }

@@ -15,12 +15,15 @@ export interface EggyBatch {
   images: Record<string, string>;
 }
 export interface EggyPlan {
+  adoptions?: Record<string, { name: string; canvasId: string; nodes: number; properties: string[]; rebuild?: boolean }>;
   stats: { collected: number; unique: number; reused: number; added: number; replaced: number; recyclable: number; writes: number; unbinds: number };
   protected: Record<string, string>;
   blocked: Record<string, string>;
   changes: { documentId: string; nodeId: string; key: string; kind: string; old: string; sha256: string }[];
 }
 export interface EggyTask {
+  candidates?: Record<string, { name: string; ids: string[]; missingId?: string }>;
+  autoResume?: boolean;
   scripts?: { cls: string; documentId: string | null; path: string; old: string | null; target: string; intent?: boolean; readback?: string }[];
   plan?: EggyPlan; planId?: string; digest?: string; phase?: string; resumeId?: string;
   uploaded?: number; warnings?: Record<string, string>; step?: string;
@@ -33,7 +36,7 @@ export interface EggyTask {
   receipt?: { assetId: string; uri: string; sha256: string; uploadedAt: string; assetType: string };
 }
 export type EggyRequest = { target: EggyTarget; taskId: string } & (
-  { action: 'plan'; batch: EggyBatch } |
+  { action: 'plan'; batch: EggyBatch; canvasIds?: Record<string, string> } |
   { action: 'apply'; planId: string; digest: string } |
   { action: 'progress' | 'resume' | 'restore' | 'verify-save' } |
   { action: 'task' | 'retry-save' } |

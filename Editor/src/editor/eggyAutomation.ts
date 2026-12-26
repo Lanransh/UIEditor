@@ -43,7 +43,8 @@ export function createEggyExport() {
       plans.push(await deliveryPlan(editor.strategy.validate(document), assets, editor.projectId, target));
       verify();
     }
-    const { preview, request } = await planBatch(target, plans);
+    const { preview, request } = await planBatch(target, plans, undefined,
+      { canvasIds: args.canvasIds as Record<string, string> | undefined });
     verify();
     const pages = plans.map(({ snapshot, warnings }) => ({ documentId: snapshot.id, name: snapshot.name, warnings }));
     if (request.action === 'resume') {
