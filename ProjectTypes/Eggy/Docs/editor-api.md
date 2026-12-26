@@ -8,7 +8,9 @@
 2. 核对 `target.mapName`、`target.mapId`、`pages` 的警告及 `task.plan` 的变更和冲突。原图需要可用的资源 URI。若 `canApply` 为 false，不可提交部分页面。设计变化或重新预检后，旧预检失效。
 3. 用户已授权对应地图和变更且 `canApply` 为 true 时，用 `{"operation":"apply","taskId":"<task.taskId>","mapId":"<target.mapId>"}` 提交一次。Kit 按需上传烘焙图片，交付画布和 View，批次共用一份 CUIView。模拟脚本不写入游戏。
 4. 保留同一组 ID，将 operation 改为 `progress` 查询，超时或断线也先查原任务。预检提示存在未完成任务时，使用返回的原任务 ID。确认中断任务和恢复范围已获授权后才用 `resume` 续传原批次。不要通过重复提交或清理画布解决冲突。
-5. `waitingSave` 表示仍需在 SE 保存地图、重开并核验。单独报告 App 预览、投递、保存重开和 SE 试玩结果。导出不会发布地图。
+5. `waitingSave` 表示仍需在 SE 保存地图、退出原进程并重开。用户确认已重开后，使用原任务和地图 ID 调用 `verify-save`。该操作核验当前绑定的全部待保存页面，可能执行之前已授权的旧图回收。`verified` 表示重开核验通过。单独报告 App 预览、投递、保存重开和 SE 试玩结果。导出不会发布地图。
+
+若返回 `repairSummary`，其中 `uploads` 已包含 `repairs`，`bindings` 是补传涉及的绑定点数。用 `task.plan.repairs[sha256].missingIds` 和 `task.plan.changes` 按摘要关联旧 ID、页面、节点和属性。补传保留旧图，原图恢复后可能出现重复资源。未返回补传字段时不推断自动恢复能力。`task.imageSteps` 中的 `unknown` 和 `pending` 分别表示回执未知和新图待核验，保留原任务核对。`verified` 在图片步骤中仅表示该图可用，仍需检查绑定和地图保存结果。
 
 若预检返回 `task.candidates`，先按界面 UUID 展示同名画布 ID。让用户选择接管目标，使用原预检参数加 `canvasIds` 再次预检，例如 `{"operation":"plan","canvasIds":{"<界面 UUID>":"<所选 ID>"}}`。多个候选不能默认选择第一项。若返回 `missingId` 且唯一选项是 `rebuild-<旧 ID>`，表示原画布找不到，确认重建会产生新 ID。只使用 Kit 返回的选项。核对 `task.plan.adoptions`、属性差异和图片绑定变化，得到接管或重建授权后再提交。
 

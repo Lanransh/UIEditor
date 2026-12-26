@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { EggyPlan, EggyTask } from '../shared/eggyExport';
 import { findNode, type UIDocument } from '../shared/uiDocument';
-import { taskMessage } from './eggyDelivery';
+import { repairSummary, taskMessage } from './eggyDelivery';
 import './eggyExport.css';
 
 type Report = { task?: EggyTask; plan?: EggyPlan };
@@ -10,6 +10,7 @@ const stages: Record<string, string> = {
   finish: '整理画布', attributes: '写入属性', commit: '提交画布', confirm: '确认写入',
 };
 const kinds: Record<string, string> = { add: '新增', replace: '替换', same: '未变化', unbind: '解绑' };
+const imageStates = { unknown: '待核对上传回执', pending: '已取得 ID，等待核验', verified: '图片已核验', rejected: '上传被拒绝' };
 
 // Kit reports counts for the current step only. Other steps have no known duration.
 function Progress({ step = '', fallback }: { step?: string; fallback: string }) {
@@ -28,9 +29,48 @@ function Progress({ step = '', fallback }: { step?: string; fallback: string }) 
 
 const timing = / · 本次执行 \d+ ms · 恢复 \d+ 次 · 累计画布调用 \d+ 次 · 最长创建批次 \d+ ms/;
 
-export function ExportReport({ task, plan, busy, connected }: Report & { busy: boolean; connected: boolean }) {
+export function RepairDetails({ task, plan, documents }: Report & { documents: UIDocument[] }) {
+  const summary = repairSummary(plan);
+  if (!plan) return null;
+  const hashes = new Set(Object.keys(plan.repairs ?? {}));
+  for (const [hash, status] of Object.entries(task?.imageSteps ?? {})) {
+    if (status !== 'verified') hashes.add(hash);
+  }
+  if (!hashes.size) return null;
+  const pages = new Map(documents.map(doc => [doc.id, doc]));
+  return <section className="eggy-warning eggy-repairs">
+    {summary && <strong>{summary.message}</strong>}
+    {task?.phase === 'paused' && <p>重新核验通过后，将继续原任务的剩余写入。</p>}
+    <details>
+      <summary>查看详情 · {hashes.size} 张图片</summary>
+      {task && <p>任务 ID {task.resumeId ?? task.taskId} · {task.step ?? task.phase ?? '预检'}</p>}
+      {task?.state === 'unknown' && <p>{task.message}</p>}
+      {[...hashes].map(hash => {
+        const repair = plan.repairs?.[hash];
+        const status = task?.imageSteps?.[hash];
+        const rows = plan.changes.filter(row => row.sha256 === hash);
+        const uri = task?.uris?.[hash];
+        return <details key={hash}>
+          <summary>{repair ? '旧 ID ' + repair.missingIds.join('、') : hash.slice(0, 12)} · {rows.length} 处绑定
+            {status && ' · ' + imageStates[status]}</summary>
+          {uri && <p>回执 URI {uri}</p>}
+          {rows.map(row => {
+            const doc = pages.get(row.documentId);
+            const node = doc && findNode(doc.root, row.nodeId);
+            return <p key={JSON.stringify([row.documentId, row.nodeId, row.key])}>
+              {doc?.name ?? row.documentId} / {node?.name} ({row.nodeId}) / {row.key}
+            </p>;
+          })}
+        </details>;
+      })}
+    </details>
+  </section>;
+}
+
+export function ExportReport({ task, plan, preview, busy, connected }: Report & { preview?: EggyTask; busy: boolean; connected: boolean }) {
   const stats = plan?.stats;
-  const warnings = Object.values(task?.warnings ?? {});
+  const warnings = Object.entries(task?.warnings ?? preview?.warnings ?? {}).map(([id, message]) => message.startsWith(id) ? message : id + ' · ' + message);
+  const pending = Object.values(task?.imageSteps ?? {}).filter(status => status === 'pending').length;
   const message = task?.message?.replace(timing, '');
   const success = task?.state === 'success';
   const running = task?.state === 'running';
@@ -52,14 +92,15 @@ export function ExportReport({ task, plan, busy, connected }: Report & { busy: b
     {(running || task?.state === 'unknown') && <p>取消等待不会撤销已开始的写入。</p>}
     {warnings.length > 0 && <section className="eggy-warning">
       <strong>注意事项（{warnings.length}）</strong>
-      {warnings.map((warning, index) => <p key={index}>{warning.replace(/^[\da-f-]{36} /i, '')
-        .replace(/ \[string "MCP_EVAL"\]:\d+: /g, ' ')}</p>)}
+      {warnings.map((warning, index) => <p key={index}>{warning.replace(/ \[string "MCP_EVAL"\]:\d+: /g, ' ')}</p>)}
     </section>}
     {metrics && <section>
       <strong>图片处理计划</strong>
       <dl>{metrics.map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
-      {(task?.uploaded !== undefined || task?.deleted) && <div className="eggy-receipts">
+      {task && (task.uploaded !== undefined || task.deleted || pending > 0 || (success && task.results)) && <div className="eggy-receipts">
         {task.uploaded !== undefined && <span>已获上传回执 {task.uploaded}</span>}
+        {pending > 0 && <span>新图待核验 {pending}</span>}
+        {success && task.results && <span>已读回绑定 {stats.collected}</span>}
         {task.deleted && <span>已确认回收 {task.deleted.length}</span>}
       </div>}
     </section>}

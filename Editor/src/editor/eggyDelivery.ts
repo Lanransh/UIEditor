@@ -1,4 +1,4 @@
-import { eggyBatch, prepareEggy, type EggyTarget, type EggyRequest, type EggyTask, type ImageGroup } from '../shared/eggyExport';
+import { eggyBatch, prepareEggy, type EggyPlan, type EggyTarget, type EggyRequest, type EggyTask, type ImageGroup } from '../shared/eggyExport';
 import { eggyUri, resolveImageAssets, type ImageAsset } from '../shared/imageAssets';
 import { allNodes, findNode, type UIDocument } from '../shared/uiDocument';
 import type { SkinRender } from '../shared/skinBinding';
@@ -53,10 +53,16 @@ export async function planBatch(target: EggyTarget, plans: Awaited<ReturnType<ty
   const request: EggyRequest = { action: 'plan', target, taskId, batch: eggyBatch(plans), canvasIds: automation?.canvasIds };
   let result = await sendEggy(request);
   signal?.throwIfAborted();
+  const rebuilds = new Map<string, string>();
   if (result.candidates) {
     if (automation) return { preview: result, request };
     const canvasIds: Record<string, string> = {};
-    for (const [uid, { name, ids }] of Object.entries(result.candidates)) {
+    for (const [uid, { name, ids, missingId }] of Object.entries(result.candidates)) {
+      if (missingId && ids.length === 1 && ids[0] === 'rebuild-' + missingId) {
+        rebuilds.set(uid, ids[0]);
+        canvasIds[uid] = ids[0];
+        continue;
+      }
       const selected = ids.length === 1 ? ids[0] : ids.find(id =>
         window.confirm(`地图「${target.mapName}」有多个同名画布「${name}」。\n选择 ID ${id} 查看覆盖差异？取消可查看下一个候选。`));
       if (!selected) throw Error('未选择接管画布，未写入地图。');
@@ -68,14 +74,23 @@ export async function planBatch(target: EggyTarget, plans: Awaited<ReturnType<ty
   }
   if (result.resumeId) return { preview: result, request: { action: 'resume', target, taskId: result.resumeId } as EggyRequest };
   if (result.state !== 'success' || !result.planId || !result.digest || !result.plan) throw Error(result.message || 'Kit 预检失败');
-  if (!automation && result.plan.adoptions) {
-    const details = Object.entries(result.plan.adoptions).map(([uid, item]) => {
-      if (item.rebuild) return `${item.name} · 原画布 ID ${item.canvasId.slice(8)} 已找不到，将新建 ${item.nodes} 个节点。外部引用需核对新 ID。`;
+  if (!automation) {
+    const adoptions = result.plan.adoptions ?? {};
+    for (const [uid, id] of rebuilds) {
+      if (!adoptions[uid]?.rebuild || adoptions[uid].canvasId !== id)
+        throw Error('重建目标已变化，请重新预检。');
+    }
+    const details: string[] = [];
+    for (const [uid, item] of Object.entries(adoptions)) {
+      if (item.rebuild) {
+        if (!rebuilds.has(uid)) throw Error('重建目标已变化，请重新预检。');
+        continue;
+      }
       const bindings = result.plan!.changes.filter(row => row.documentId === uid && row.kind !== 'same').length;
-      return [`${item.name} · ID ${item.canvasId} · 保留 ${item.nodes} 个节点`,
-        `更新 ${item.properties.length} 个属性、${bindings} 个图片绑定`, ...item.properties.slice(0, 8)].join('\n');
-    });
-    if (!window.confirm([`确认接管或重建「${target.mapName}」中的画布？地图 ID ${target.mapId}`,
+      details.push([`${item.name} · ID ${item.canvasId} · 保留 ${item.nodes} 个节点`,
+        `更新 ${item.properties.length} 个属性、${bindings} 个图片绑定`, ...item.properties.slice(0, 8)].join('\n'));
+    }
+    if (details.length && !window.confirm([`确认接管「${target.mapName}」中的画布？地图 ID ${target.mapId}`,
       ...details, '确认后将按当前设计写入，后续导出按画布 ID 更新。'].join('\n\n')))
       throw Error('已取消接管，未写入地图。');
   }
@@ -154,6 +169,17 @@ export class EggyBatchDelivery {
   }
 }
 
+export function repairSummary(plan?: EggyPlan) {
+  if (!plan?.repairs || !Object.keys(plan.repairs).length) return;
+  const hashes = new Set(Object.keys(plan.repairs));
+  const bindings = plan.changes.filter(row => hashes.has(row.sha256));
+  const uploads = plan.stats.added + plan.stats.replaced;
+  return {
+    uploads, repairs: hashes.size, bindings: bindings.length,
+    message: `预计上传 ${uploads} 张，其中补传 ${hashes.size} 张，涉及 ${bindings.length} 处绑定。补传保留旧图，旧图恢复后可能存在重复图片。`,
+  };
+}
+
 export function retirementMessage(target: EggyTarget) {
   if (!target.overwrite) return '当前 Kit 使用旧协议，请升级以支持整批预检。不会回收旧图。';
   if (target.deletion) return '自动回收已开启。保存并核验重开地图后，仅回收已获授权且核实独占的托管图片。';
@@ -165,6 +191,8 @@ export async function verifyReopened(target: EggyTarget) {
   if (current.projectId !== target.projectId || current.mapId !== target.mapId || current.saveVerification !== 'reopen')
     throw Error('请重开原工程绑定的地图并检查 Kit 版本。');
   const result = await sendEggy({ action: 'verify-save', target: current, taskId: crypto.randomUUID() });
+  if (result.state !== 'success' && result.message === '同名画布需选择并确认接管')
+    throw Error('待核验的原画布已找不到。请重新导出对应界面以自动重建或确认接管同名画布，再保存并重开地图。');
   if (result.state !== 'success') throw Error(result.message || '未确认重开结果。');
   return { target: current, message: result.message };
 }
@@ -175,6 +203,7 @@ export function taskMessage(task: EggyTask) {
   const s = task.plan?.stats;
   return [message, task.step, task.phase && '任务 ' + task.taskId, task.canvasName && '画布 ' + task.canvasName, task.scriptPath && '脚本 ' + task.scriptPath,
     s && `预计收集 ${s.collected} · 去重 ${s.unique} · 复用 ${s.reused} · 新增 ${s.added} · 替换 ${s.replaced} · 可回收 ${s.recyclable} · 写入 ${s.writes} · 解绑 ${s.unbinds}`,
+    repairSummary(task.plan)?.message,
     ...(task.scripts ?? []).map(s => [s.path, s.intent ? '写入' : '复用', s.readback ?? '待读回'].join(' ')),
     task.uploaded !== undefined && '已获上传回执 ' + task.uploaded,
     task.deleted && '已确认回收 ' + task.deleted.length, ...Object.values(task.warnings ?? {})].filter(Boolean).join(' · ');

@@ -8,6 +8,7 @@ import { createBatchExportSnapshot, runSequentialExport } from './batchExport';
 import type { DocumentEditor } from './useDocumentEditor';
 import { legacyImages, type EggyTarget, type EggyTask } from '../shared/eggyExport';
 import { connectEggy, deliveryPlan, EggyBatchDelivery, planBatch, retirementMessage, sendEggy, taskMessage } from './eggyDelivery';
+import { RepairDetails } from './EggyExportReport';
 import type { BatchTask } from './batchExport';
 
 function batchTask(task: EggyTask, name: string): BatchTask {
@@ -348,6 +349,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
       {error && <div className="batch-export-error" role="alert">{error}</div>}
       {eggy && summary?.plan && <details><summary>整批图片统计与保护原因</summary>
         <small>{taskMessage(summary)}</small>
+        <RepairDetails task={summary} plan={summary.plan} documents={queue.flatMap(item => item.document ?? [])} />
         {Object.entries(summary.plan.protected).map(([id, reason]) => <p key={id}>{id} · {reason}</p>)}
       </details>}
       {!active && pending && <div className="batch-export-recovery" role="status">
@@ -372,7 +374,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
               {eggy && summary?.canRestore && summary.taskId === pending.task?.id &&
                 <button disabled={busy} onClick={() => void start(true, false, true)}>用备份修复</button>}
               {!eggy && pending.task && <button type="button" disabled={busy} onClick={() => void cancelTask()}>取消当前任务</button>}
-              <button type="button" className="batch-export-start" disabled={busy} onClick={() => void start(true)}>{pending.task ? '继续队列' : '重试当前项'}</button>
+              <button type="button" className="batch-export-start" disabled={busy} onClick={() => void start(true)}>{eggy && summary?.phase === 'paused' ? '重新核验并继续' : pending.task ? '继续队列' : '重试当前项'}</button>
             </> : <button type="button" className="batch-export-start" disabled={busy || loading || chosen.length === 0} onClick={() => void start()}>
               {`开始导出${chosen.length ? `（${chosen.length}）` : ''}`}
             </button>}

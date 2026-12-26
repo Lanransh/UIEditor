@@ -10,7 +10,7 @@ export async function checkEggyExport(app: ElectronApplication, root: string, ca
   const { project } = await createProject(parent, undefined, undefined, 'eggy');
   // Replace the network boundary in this isolated process. Keep the real IPC and Lua checks.
   await app.evaluate(() => {
-    const qa = { calls: [] as string[], batch: null as any, conflict: false, interrupted: false, select: false };
+    const qa = { calls: [] as string[], batch: null as any, conflict: false, interrupted: false, select: false, restored: false, pause: false };
     (globalThis as any).eggyQA = qa;
     globalThis.fetch = async (url, options) => {
       const action = String(url).split('/').at(-1)!;
@@ -18,17 +18,41 @@ export async function checkEggyExport(app: ElectronApplication, root: string, ca
       const { taskId } = body;
       qa.calls.push(action);
       if (action === 'target') return Response.json({ projectId: 'kit', mapName: '测试', mapId: 'map', pid: 7,
-        overwrite: 1, nativeSkin: 1, skinAttributes: 1, viewProtocol: 1 });
-      const plan = { changes: [], blocked: qa.conflict ? { second: 'conflict' } : {} };
+        overwrite: 1, nativeSkin: 1, skinAttributes: 1, viewProtocol: 1, saveVerification: 'reopen' });
+      if (action === 'clear-record') {
+        if (!body.documentId || !body.editorId || body.mapId !== 'map') throw Error('wrong binding');
+        return Response.json({ taskId, state: 'success', phase: 'cleared', message: '已清除当前界面导出记录。' });
+      }
+      const source = action === 'plan' ? body : qa.batch;
+      const uploads = Object.keys(source.images);
+      const changes = source.documents.flatMap((doc: any) => doc.attributes.flatMap((row: any) =>
+        Object.entries(row.attributes).map(([key, sha256]) => ({
+          documentId: doc.documentId, nodeId: row.nodeId, key, sha256, old: 'custom://old', kind: 'replace',
+        }))));
+      const plan = { changes, uploads, blocked: qa.conflict ? { second: 'conflict' } : {}, protected: {},
+        stats: { added: 0, replaced: uploads.length, reused: 0, collected: changes.length, unique: uploads.length,
+          recyclable: 0, writes: changes.length, unbinds: 0 },
+        repairs: Object.fromEntries(uploads.map(h => [h, { missingIds: ['old'] }])) };
       if (action === 'plan') {
         if (qa.select && !body.canvasIds) return Response.json({ taskId, state: 'failed',
           candidates: { [body.documents[0].documentId]: { name: 'Test', ids: ['123'] } } });
         if (qa.interrupted) return Response.json({ taskId, state: 'failed', resumeId: qa.batch.taskId });
+        if (qa.restored) {
+          plan.repairs = {};
+          plan.stats.reused = uploads.length;
+          plan.stats.replaced = 0;
+          plan.uploads = [];
+        }
         qa.batch = body;
-        return Response.json({ taskId, state: 'success', planId: 'frozen', digest: 'digest', plan });
+        return Response.json({ taskId, state: 'success', planId: 'frozen', digest: 'digest', plan,
+          warnings: { '01234567-89ab-4def-8123-456789abcdef': '未选页面仍引用缺失图片 old' } });
       }
       const batch = qa.batch;
       if (taskId !== batch.taskId || body.mapId !== 'map') throw Error('wrong task');
+      if (action === 'verify-save') return Response.json({ taskId, state: 'success', phase: 'verified' });
+      if (action === 'apply' && qa.pause)
+        return Response.json({ taskId, state: 'unknown', phase: 'paused', plan, uploaded: 1,
+          imageSteps: { [uploads[0]]: 'pending' }, uris: { [uploads[0]]: 'custom://test' } });
       if (action === 'apply' && body.planId === 'frozen' && body.digest === 'digest')
         return Response.json({ taskId, state: 'running' });
       if (action !== 'progress' && action !== 'resume') throw Error('unexpected operation');
@@ -76,11 +100,16 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   assert.equal(qa.batch.documents[0].source, before.document.scripts.source);
   assert.equal(qa.batch.documents[0].integration, undefined);
   assert.equal(Object.keys(qa.batch.images).length, 1);
+  assert.deepEqual(single.task.plan.repairs[Object.keys(qa.batch.images)[0]].missingIds, ['old']);
+  assert.equal(single.repairSummary.uploads, 1);
+  assert.equal(single.repairSummary.repairs, 1);
+  assert.equal(single.repairSummary.bindings, 1);
   const task = { taskId: single.task.taskId, mapId: single.target.mapId };
   await assert.rejects(send({ operation: 'apply', ...task, mapId: 'other' }), /地图/);
   assert.equal((await send({ operation: 'apply', ...task })).task.state, 'running');
   await assert.rejects(send({ operation: 'apply', ...task }), /预检/);
   assert.equal((await send({ operation: 'progress', ...task })).task.phase, 'waitingSave');
+  assert.equal((await send({ operation: 'verify-save', ...task })).task.phase, 'verified');
   assert.deepEqual(await state(), before);
   const batch = await send({ operation: 'plan', documentIds: ids });
   assert.deepEqual(batch.pages.map((p: any) => p.documentId), ids);
@@ -93,7 +122,10 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   const interrupted = await send();
   assert.equal(interrupted.canApply, false);
   assert.equal(interrupted.task.taskId, task.taskId);
-  assert.equal((await send({ operation: 'resume', ...task })).task.scripts.length, 3);
+  const resumed = await send({ operation: 'resume', ...task });
+  assert.equal(resumed.task.scripts.length, 3);
+  assert.deepEqual(resumed.repairSummary, batch.repairSummary);
+  assert.equal(resumed.task.uris[Object.keys(frozen.images)[0]], 'custom://test');
   await app.evaluate(() => Object.assign((globalThis as any).eggyQA, { interrupted: false, conflict: true }));
   const blocked = await send({ documentIds: ids });
   assert.equal(blocked.canApply, false);
@@ -111,5 +143,43 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   await mutate('uie.scripts.set', { source: saved.scripts.source });
   await assert.rejects(send({ operation: 'apply', taskId: stale.task.taskId, mapId: 'map' }), /预检/);
   assert.equal((await read()).calls.filter((key: string) => key === 'apply').length, 2);
-  console.log('PASS Eggy MCP single, batch, conflict and recovery');
+  await app.evaluate(() => Object.assign((globalThis as any).eggyQA, { select: false, pause: true, calls: [] }));
+  const page = await app.firstWindow();
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('导出到蛋仔').click();
+  const dialog = page.getByRole('dialog', { name: '导出到蛋仔' });
+  await page.evaluate(() => { window.confirm = () => false; });
+  await button('清除当前界面导出记录').click();
+  assert.deepEqual((await read()).calls, ['target']);
+  await page.evaluate(() => { window.confirm = () => true; });
+  await button('清除当前界面导出记录').click();
+  await dialog.getByText('已清除当前界面导出记录。').waitFor();
+  await page.evaluate(() => { window.confirm = () => false; });
+  await button('导出 UI 和脚本').click();
+  await dialog.getByText('新图待核验 1').waitFor();
+  await dialog.getByText('01234567-89ab-4def-8123-456789abcdef · 未选页面仍引用缺失图片 old').waitFor();
+  assert.deepEqual((await read()).calls, ['target', 'clear-record', 'plan', 'apply']);
+  await dialog.getByText(/查看详情 · 1 张图片/).click();
+  await dialog.getByText(/旧 ID old/).click();
+  await dialog.getByText(/RebirthUI \/ Test .*正常图片/).waitFor();
+  await button('取消等待').click();
+  await button('导出到蛋仔').click();
+  await button('重新核验并继续').click();
+  await dialog.getByText('已读回绑定 1').waitFor().catch(async error => {
+    throw Error(`${error}\n${await dialog.innerText()}\n${(await read()).calls.join(', ')}`);
+  });
+  assert.deepEqual((await read()).calls.slice(-3), ['apply', 'target', 'resume']);
+  await dialog.getByRole('button', { name: '关闭' }).click();
+  await button('批量导出').click();
+  const panel = page.getByRole('region', { name: '多选导出项目UI' });
+  await panel.getByRole('button', { name: '全选', exact: true }).click();
+  await page.evaluate(() => { window.confirm = () => false; });
+  await panel.getByRole('button', { name: '开始导出（2）', exact: true }).click();
+  await panel.getByText(/队列已暂停/).waitFor();
+  await panel.getByText('整批图片统计与保护原因').click();
+  await panel.getByText(/查看详情 · 1 张图片/).click();
+  await panel.getByText(/旧 ID old/).click();
+  await panel.getByText(/RebirthUI \/ Test .*正常图片/).waitFor();
+  assert.deepEqual((await read()).calls.slice(-3), ['target', 'plan', 'apply']);
+  console.log('PASS Eggy MCP and desktop preflight, batch, conflict, recovery and save verification');
 }

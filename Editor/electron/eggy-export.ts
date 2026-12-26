@@ -18,7 +18,7 @@ class MissingTask extends Rejected {}
 async function post(workspace: string, action: string, fields: object) {
   const response = await fetch('http://127.0.0.1:34872/ui/' + action, {
     method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ root: dirname(workspace), ...fields }), signal: AbortSignal.timeout(['plan', 'apply'].includes(action) ? 120000 : 15000),
+    body: JSON.stringify({ root: dirname(workspace), ...fields }), signal: AbortSignal.timeout(['plan', 'apply', 'verify-save', 'clear-record'].includes(action) ? 120000 : 15000),
   }).catch(() => { throw new Error('无法连接 Kit，请打开 Kit、绑定地图并检查 SE 编辑窗口。'); });
   const value = await response.json();
   if (!response.ok) {
@@ -118,16 +118,20 @@ const batches = new Map<string, { id: string; attributes: AttributeRow[]; script
 export async function eggySend(workspace: string, store: ImageAssetStore, request: EggyRequest, runtime?: string): Promise<EggyTask> {
   const { action, target, taskId } = request;
   if (!target || workspace !== target.workspace || !/^[\da-f-]{36}$/i.test(taskId)
-    || !['task', 'retry-save', 'image', 'export', 'plan', 'apply', 'progress', 'resume', 'restore', 'verify-save'].includes(action)) throw new Error('工程或任务无效，请重新连接。');
+    || !['task', 'retry-save', 'image', 'export', 'plan', 'apply', 'progress', 'resume', 'restore', 'verify-save', 'clear-record'].includes(action)) throw new Error('工程或任务无效，请重新连接。');
   const { projectId, mapId, pid } = target;
   const payload = { projectId, mapId, pid, taskId };
   const key = JSON.stringify([workspace, projectId, mapId, pid, taskId]);
   const batchKey = JSON.stringify([workspace, projectId, mapId, taskId]);
-  if (['plan', 'apply', 'progress', 'resume', 'restore', 'verify-save'].includes(action)) {
+  if (['plan', 'apply', 'progress', 'resume', 'restore', 'verify-save', 'clear-record'].includes(action)) {
     if (!target.overwrite) throw Error('请升级 Kit 后重试覆盖导出。');
     const { id, mode } = JSON.parse(await readFile(join(workspace, 'project.json'), 'utf8'));
     if (!id || mode !== 'eggy') throw Error('工程标识无效。');
     Object.assign(payload, { editorId: id });
+    if (action === 'clear-record') {
+      if (!/^[\w-]{1,128}$/.test(request.documentId)) throw Error('界面标识无效。');
+      Object.assign(payload, { documentId: request.documentId });
+    }
     if (action === 'plan') {
       const { images } = request.batch;
       for (const [hash, data] of Object.entries(images)) {
@@ -221,6 +225,21 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
     if (task.taskId !== taskId || !['running','unknown','success','failed','saveFailed'].includes(task.state))
       throw new Error('Kit 任务回执不匹配。');
     const expected = pending.get(key);
+    if (task.plan?.repairs !== undefined) {
+      const { repairs, uploads, changes, stats } = task.plan;
+      if (!repairs || typeof repairs !== 'object' || Array.isArray(repairs) || !Array.isArray(changes))
+        throw Error('Kit 补传计划格式异常。');
+      if (!stats || [stats.collected, stats.unique, stats.reused, stats.added, stats.replaced,
+        stats.recyclable, stats.writes, stats.unbinds].some(count => !Number.isSafeInteger(count) || count < 0))
+        throw Error('Kit 补传计划统计缺失或无效。');
+      for (const [hash, item] of Object.entries(repairs)) {
+        if (!/^[a-f0-9]{64}$/.test(hash) || !Array.isArray(uploads) || !uploads.includes(hash)
+          || !changes.some(row => row.sha256 === hash) || !Array.isArray(item?.missingIds) || !item.missingIds.length
+          || item.missingIds.some(id => typeof id !== 'string' || !/^[\w-]+$/.test(id))
+          || (request.action === 'plan' && !task.resumeId && !Object.hasOwn(request.batch.images, hash)))
+          throw Error('Kit 补传项与受管图片或上传计划不匹配。');
+      }
+    }
     if (task.state === 'success' && action === 'verify-save' && task.phase !== 'verified')
       throw Error('缺少地图重开核验结果。');
     if (request.action === 'plan' && task.state === 'success') {

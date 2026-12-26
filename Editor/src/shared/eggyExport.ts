@@ -15,6 +15,8 @@ export interface EggyBatch {
   images: Record<string, string>;
 }
 export interface EggyPlan {
+  uploads?: string[];
+  repairs?: Record<string, { missingIds: string[] }>;
   adoptions?: Record<string, { name: string; canvasId: string; nodes: number; properties: string[]; rebuild?: boolean }>;
   stats: { collected: number; unique: number; reused: number; added: number; replaced: number; recyclable: number; writes: number; unbinds: number };
   protected: Record<string, string>;
@@ -27,6 +29,7 @@ export interface EggyTask {
   scripts?: { cls: string; documentId: string | null; path: string; old: string | null; target: string; intent?: boolean; readback?: string }[];
   plan?: EggyPlan; planId?: string; digest?: string; phase?: string; resumeId?: string;
   uploaded?: number; warnings?: Record<string, string>; step?: string;
+  imageSteps?: Record<string, 'unknown' | 'pending' | 'verified' | 'rejected'>;
   deleted?: string[]; canRestore?: boolean;
   uris?: Record<string, string>; results?: Record<string, { attributes: AttributeRow[] }>;
   attributes?: AttributeRow[];
@@ -37,6 +40,7 @@ export interface EggyTask {
 }
 export type EggyRequest = { target: EggyTarget; taskId: string } & (
   { action: 'plan'; batch: EggyBatch; canvasIds?: Record<string, string> } |
+  { action: 'clear-record'; documentId: string } |
   { action: 'apply'; planId: string; digest: string } |
   { action: 'progress' | 'resume' | 'restore' | 'verify-save' } |
   { action: 'task' | 'retry-save' } |

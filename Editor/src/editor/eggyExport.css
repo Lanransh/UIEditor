@@ -26,12 +26,19 @@
 .eggy-body > .eggy-success, .eggy-body > p[role="status"] { color: #116550; background: #effaf6; border-color: #9ed8c6; }
 .eggy-success progress { accent-color: #158367; }
 .eggy-body > .eggy-warning { background: #fffaee; border-color: #edcc88; color: #805112; }
+.eggy-repairs { overflow-wrap: anywhere; user-select: text; }
+.eggy-repairs details { margin-top: 6px; }
+.eggy-repairs details details { padding-left: 12px; }
+.eggy-repairs summary { cursor: pointer; user-select: text; }
+.batch-export-panel > details { max-height: 36vh; overflow: auto; padding: 6px 14px; overflow-wrap: anywhere; }
+.batch-export-panel > details summary { white-space: normal; }
+.eggy-repairs > details[open] { max-height: 28vh; overflow-y: auto; }
 .eggy-body > [role="alert"] { background: #fff4f3; border-color: #efbcb6; color: #9d352d; }
 .eggy-body dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); margin: 10px 0 0; gap: 4px; }
 .eggy-body dl div { border-radius: 4px; padding: 6px 0; text-align: center; background: #f1f6f5; }
 .eggy-body dt { font-size: 13px; color: #526665; }
 .eggy-body dd { margin: 0; font-size: 18px; font-weight: 600; }
-.eggy-receipts, .eggy-verify { display: flex; align-items: center; gap: 16px; margin-top: 10px; }
+.eggy-receipts, .eggy-verify { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; margin-top: 10px; }
 .eggy-verify { justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .eggy-body .secondary { flex-shrink: 0; padding: 5px 12px; min-height: 32px; font-size: 14px; }
 .eggy-details { padding: 0 16px; }

@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { ImageAssetStore } from '../electron/image-assets';
 import { eggySend, eggyTarget, skinReceipts, viewBundle } from '../electron/eggy-export';
-import { imageRequest, planBatch, retirementMessage } from '../src/editor/eggyDelivery';
+import { imageRequest, planBatch, repairSummary, retirementMessage, taskMessage, verifyReopened } from '../src/editor/eggyDelivery';
 import { applyImageAsset, resolveImageAssets, studId, type ImageAsset } from '../src/shared/imageAssets';
 import { eggyBatch, prepareEggy } from '../src/shared/eggyExport';
 import { projectStrategy } from '../src/editor/roblox';
@@ -14,6 +14,23 @@ import { readDocument, writeDocument } from '../electron/documents';
 import { allNodes } from '../src/shared/uiDocument';
 
 const strategy = projectStrategy('eggy');
+test('补传按内容计入上传总数，跨页绑定逐项统计，兼容旧 Kit', () => {
+  const hashes = Array.from({ length: 20 }, (_, i) => i.toString(16).padStart(64, '0'));
+  const plan = {
+    changes: Array.from({ length: 48 }, (_, i) => ({
+      documentId: i < 24 ? 'a' : 'b', nodeId: String(i), key: '正常图片', kind: 'add', old: '', sha256: hashes[i % 20],
+    })),
+    stats: { collected: 57, unique: 29, reused: 9, added: 18, replaced: 2, recyclable: 0, writes: 48, unbinds: 0 },
+    uploads: hashes, blocked: {}, protected: {},
+  };
+  assert.equal(repairSummary(plan), undefined);
+  const repairs = Object.fromEntries(hashes.map((sha, i) => [sha, { missingIds: ['old' + i, 'older' + i] }]));
+  const summary = repairSummary({ ...plan, repairs })!;
+  assert.deepEqual([summary.uploads, summary.repairs, summary.bindings], [20, 20, 48]);
+  const message = taskMessage({ taskId: 't', phase: 'paused', state: 'unknown', plan: { ...plan, repairs }, uploaded: 1 });
+  assert.match(message, /复用 9.*预计上传 20 张，其中补传 20 张.*48 处绑定.*已获上传回执 1/);
+});
+
 test('CUIView v1 按批次校验父类、返回值、语法与版本，只交付一个公共类', async () => {
   const target = { workspace: '', projectId: 'p', mapId: 'm', mapName: '地图', pid: 1, overwrite: 1 as const, viewProtocol: 1 as const };
   const pages = ['RebirthUI', 'CollectionUI'].map(name => ({ name, documentId: crypto.randomUUID(), source: strategy.createDocument(name).scripts.source }));
@@ -319,6 +336,44 @@ test('同名画布先选择再确认，取消不投递，自动化只返回候�
   assert.equal((await planBatch(target, [page])).request.action, 'apply');
 });
 
+test('原画布已删除时自动重建，复检必须对应原 ID，后续导出不重复确认', async t => {
+  const target = { workspace: '', projectId: 'kit', mapId: 'map', mapName: '测试', pid: 1 };
+  const page = await prepareEggy(strategy.createDocument('CollectionUI'), [], 'p', new Map(), []);
+  const uid = page.snapshot.id;
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'window', original);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+  const prompts: string[] = [];
+  const calls: string[] = [];
+  let accept = false, linked = false, id = 'rebuild-42';
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    confirm(message: string) { prompts.push(message); return accept; },
+    eggyKit: { async target() { return { ok: true, value: { ...target, saveVerification: 'reopen' } }; },
+    async send({ action, canvasIds, taskId }: any) {
+      if (action === 'verify-save') return { ok: true, value: { taskId, state: 'failed', message: '同名画布需选择并确认接管' } };
+      calls.push(action);
+      if (!linked && !canvasIds) return { ok: true, value: { taskId, state: 'failed',
+        candidates: { [uid]: { name: 'CollectionUI', ids: ['rebuild-42'], missingId: '42' } } } };
+      if (!linked) assert.deepEqual(canvasIds, { [uid]: 'rebuild-42' });
+      const adoptions = linked ? undefined : { [uid]: { name: 'CollectionUI', canvasId: id, rebuild: true, nodes: 2, properties: [] } };
+      return { ok: true, value: { taskId, state: 'success', plan: { changes: [], adoptions }, planId: 'p', digest: 'd' } };
+    } },
+  } });
+  await assert.rejects(verifyReopened(target), /重新导出/);
+  assert.equal(prompts.length, 0);
+  assert.equal((await planBatch(target, [page])).request.action, 'apply');
+  assert.deepEqual(calls, ['plan', 'plan']);
+  id = 'rebuild-43';
+  await assert.rejects(planBatch(target, [page]), /重建目标已变化/);
+  id = 'rebuild-42';
+  assert.equal((await planBatch(target, [page])).request.action, 'apply');
+  linked = true;
+  assert.equal((await planBatch(target, [page])).request.action, 'apply');
+  assert.equal(prompts.length, 0);
+});
+
 test('取消整批预检不会投递，缺失界面读回不能标为成功', async t => {
   const { workspace, store } = await fixture();
   const target = { workspace, projectId: 'kit', mapId: 'map', mapName: '测试', pid: 1, overwrite: 1 as const, viewProtocol: 1 as const };
@@ -337,6 +392,49 @@ test('取消整批预检不会投递，缺失界面读回不能标为成功', as
   const result = await eggySend(workspace, store(), { action: 'apply', taskId, target, planId: 'id', digest: 'digest' });
   assert.equal(result.state, 'unknown');
   assert.match(result.message!, /原快照/);
+});
+
+test('预检拒绝计划外的补传、无效历史 ID 和非本批受管图片', async t => {
+  const { workspace, store, preview } = await fixture();
+  await writeFile(join(workspace, 'project.json'), JSON.stringify({ id: 'p', mode: 'eggy' }));
+  const target = { workspace, projectId: 'kit', mapId: 'map', mapName: '测试', pid: 1, overwrite: 1 as const, viewProtocol: 1 as const };
+  const doc = strategy.createDocument('Test');
+  const node = strategy.createNode('EUIButton');
+  node.skinBinding = { skinId: 'skin', images: [{ key: '正常', imageId: 'normal' }] };
+  doc.root.children.push(node);
+  const page = await prepareEggy(doc, [], 'p', new Map(), [{ node: node.id, key: '正常', png: preview.dataUrl }]);
+  const batch = eggyBatch([page]);
+  const taskId = crypto.randomUUID();
+  const [sha256] = Object.keys(batch.images);
+  const stats = { collected: 1, unique: 1, reused: 0, added: 1, replaced: 0, recyclable: 0, writes: 1, unbinds: 0 };
+  const plan = { changes: [{ documentId: doc.id, nodeId: node.id, key: '正常', sha256 }], blocked: {},
+    stats: stats as typeof stats | undefined, protected: {},
+    uploads: [] as string[], repairs: { [sha256]: { missingIds: ['old'] } } };
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.ok(url.endsWith('/plan'));
+    return Response.json({ taskId, plan, state: 'success', planId: 'id', digest: 'digest' });
+  });
+  const check = async (reason = /补传项/) => {
+    const result = await eggySend(workspace, store(), { action: 'plan', taskId, target, batch });
+    assert.match(result.message!, reason);
+    assert.equal(result.planId, undefined);
+  };
+  await check();
+  plan.uploads.push(sha256);
+  plan.repairs[sha256].missingIds = ['custom://old'];
+  await check();
+  plan.repairs[sha256].missingIds = ['old'];
+  plan.stats = undefined;
+  await check(/补传计划/);
+  for (const added of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+    plan.stats = { ...stats, added };
+    await check(/补传计划/);
+  }
+  plan.stats = stats;
+  assert.equal((await eggySend(workspace, store(), { action: 'plan', taskId, target, batch })).state, 'success');
+  batch.images = {};
+  batch.documents[0].attributes = [];
+  await check();
 });
 
 test('自动回收状态跟随 Kit，未声明能力时保留旧图', async t => {

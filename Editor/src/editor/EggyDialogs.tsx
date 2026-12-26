@@ -4,7 +4,7 @@ import { bindGroup, connectEggy, deliveryPlan, imageRequest, planBatch, retireme
 import type { DocumentEditor } from './useDocumentEditor';
 import { UploadModal } from './ImageUploadDialog';
 import { MissingImages } from './RobloxImportDialog';
-import { ExportReport, ExportDetails } from './EggyExportReport';
+import { ExportReport, ExportDetails, RepairDetails } from './EggyExportReport';
 
 type Props = { editor: DocumentEditor; onClose(): void };
 type Delivery = { request: EggyRequest; task: EggyTask };
@@ -153,6 +153,8 @@ export function EggyExportDialog({ editor, onClose }: Props) {
         }
         return;
       }
+      setPreview(undefined);
+      if (task?.state === 'failed') d.record();
       const images = await editor.refreshImages();
       const { state: design, revision } = editor.history.inspect();
       const fresh = await deliveryPlan(design, images, editor.projectId, target);
@@ -195,7 +197,8 @@ export function EggyExportDialog({ editor, onClose }: Props) {
       {problem && <p role="alert">{problem}</p>}
       {verification && <p role="status">{verification}</p>}
       {recovered && <p role="status">原任务已恢复，当前界面尚未导出。请重新点击“导出 UI 和脚本”。</p>}
-      <ExportReport task={task} plan={details} busy={busy} connected={!!target} />
+      <ExportReport task={task} plan={details} preview={preview} busy={busy} connected={!!target} />
+      <RepairDetails task={task ?? preview} plan={details} documents={[editor.document]} />
       {target && !task && <section>
         <strong>导出准备</strong>
         {target.overwrite && <p>请在 SE 打开普通 UI 画布。将自动预检并上传皮肤成图。</p>}
@@ -210,9 +213,20 @@ export function EggyExportDialog({ editor, onClose }: Props) {
             setVerification(undefined);
             const verified = await verifyReopened(target);
             setVerification(verified.message);
-            if (task?.phase === 'waitingSave') d.record();
+            if (task?.phase === 'waitingSave') { d.record(); setPreview(undefined); }
             d.setTarget(verified.target);
           })}>核验重开地图</button>
+          {target.overwrite && <button className="secondary" disabled={busy} onClick={() => d.run(async () => {
+            if (!window.confirm(`清除地图「${target.mapName}」中「${editor.document.name}」的导出记录？\n下次导出将重新检查资源，已有同名画布需确认接管。\n保留本地设计、蛋仔画布、脚本和图片。`)) return;
+            setVerification(undefined);
+            const result = await sendEggy({ action: 'clear-record', target, taskId: crypto.randomUUID(), documentId: editor.document.id });
+            if (result.state !== 'success' || result.phase !== 'cleared')
+              throw Error(result.message || '清除失败，请检查 Kit 版本和地图连接。');
+            d.record();
+            setPreview(undefined);
+            setRecovered(false);
+            setVerification(result.message || '已清除当前界面导出记录。');
+          })}>清除当前界面导出记录</button>}
         </div>}
       </section>}
       {!!legacy.length && <details><summary>旧 Stud、官方图和仅有线上地址的图片（{legacy.length}）</summary>
@@ -229,7 +243,7 @@ export function EggyExportDialog({ editor, onClose }: Props) {
         {task?.canRestore && target && <button disabled={busy} onClick={() => d.run(async () => {
           await d.deliver({ action: 'restore', taskId: task.taskId, target });
         })}>用备份重传旧图并修复</button>}
-        {task && task.state !== 'success' && <button disabled={busy || !target || task.state === 'running'} onClick={submit}>{task.state === 'unknown' && task.phase ? '恢复原任务' : waiting ? '继续查询' : '重新投递 UI'}</button>}
+        {task && task.state !== 'success' && <button disabled={busy || !target || task.state === 'running'} onClick={submit}>{task.state === 'unknown' && task.phase ? '重新核验并继续' : waiting ? '继续查询' : target?.overwrite ? '重新检查' : '重新投递 UI'}</button>}
         <button disabled={busy} onClick={onClose}>{waiting ? '取消等待' : '关闭'}</button>
         {!task && <button className="import-primary" disabled={busy || !target || !plan} onClick={submit}>导出 UI 和脚本</button>}
       </div>
