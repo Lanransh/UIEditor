@@ -28,6 +28,13 @@ export async function callTool(name: string, args: Record<string, unknown>, disc
   validateTool(name, args);
   const result = { value: name === 'uie.docs.read' ? (await docs(discoveryPath)).read(args) : name === 'uie.docs.search' ? await (await docs(discoveryPath)).search(args)
     : name === 'uie.project.open' ? await openEditor(args, discoveryPath) : await requestEditor(name, args, discoveryPath) };
+  if (name === 'uie.play.execute') {
+    const { images, ...summary } = result.value;
+    return { ...(summary.error ? { isError: true } : {}), content: [
+      { type: 'text', text: JSON.stringify(summary) },
+      ...images.map((data: string) => ({ type: 'image', mimeType: 'image/png', data })),
+    ], structuredContent: summary };
+  }
   if (name === 'uie.skins.preview') return { content: result.value.previews.flatMap(({ png, ...info }: { png: string }) => [
     { type: 'text', text: JSON.stringify(info) }, { type: 'image', mimeType: 'image/png', data: png },
   ]) };
@@ -47,6 +54,7 @@ export async function callTool(name: string, args: Record<string, unknown>, disc
 export async function serve(discoveryPath: string) {
   const lines = createInterface({ input: process.stdin }); let queue = Promise.resolve();
   const pending = new Set<Promise<void>>();
+  let usedPlay = false;
   async function handle(line: string, request: any) {
     try {
       request ??= JSON.parse(line); if (request.id === undefined) return;
@@ -65,6 +73,7 @@ export async function serve(discoveryPath: string) {
     let request: any;
     try { request = JSON.parse(line); } catch { /* handle reports malformed JSON. */ }
     const name = request?.method === 'tools/call' ? request.params?.name : undefined;
+    if (name === 'uie.play.execute') usedPlay = true;
     const independent = name === 'uie.docs.read' || name === 'uie.docs.search';
     const task = independent ? handle(line, request) : queue.then(() => handle(line, request));
     if (!independent) queue = task;
@@ -73,6 +82,7 @@ export async function serve(discoveryPath: string) {
   });
   await new Promise<void>(resolve => lines.once('close', resolve));
   await Promise.all(pending); // EOF closes input, not work already accepted.
+  if (usedPlay) await requestEditor('uie.play.execute', { source: 'ui.play.destroyAll()' }, discoveryPath).catch(() => {});
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const index = process.argv.indexOf('--discovery');

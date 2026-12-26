@@ -576,6 +576,7 @@ function host.command(input)
     elseif input.type == "event" and not disabled[input.node] then
         fire(input.node, "Activated")
     elseif input.type == "drag" then
+        if input.position then API:Set(input.owner, "Position", input.position) end
         fire(input.node, input.event, Vector2.new(input.x, input.y))
     elseif input.type == "mouse" then
         local event = input.event

@@ -1,5 +1,5 @@
 import type { Result } from './project';
-import type { UIDocument, UINode, UIScripts, JSONValue, PropertyValue } from './uiDocument';
+import type { UDim2, UIDocument, UINode, UIScripts, JSONValue, PropertyValue } from './uiDocument';
 
 export interface RuntimeLog { kind: 'output' | 'warning' | 'action' | 'error' | 'input'; message: string }
 export type RuntimePatch = Record<string, { name?: string; properties?: Record<string, PropertyValue> }>;
@@ -10,7 +10,7 @@ export const mouseEvents = ['MouseEnter', 'MouseLeave', 'MouseMoved', 'MouseWhee
 export type MouseEventName = typeof mouseEvents[number];
 export type RuntimeInputMode = 'pc' | 'mobile';
 export const dragEvents = ['DragStart', 'DragContinue', 'DragEnd'] as const;
-export type RuntimeCommand = { type: 'drag'; node: string; event: typeof dragEvents[number]; x: number; y: number } | { type: 'mouse'; node: string; event: MouseEventName; x: number; y: number; dx: number; dy: number; button: number; wheel?: boolean; cancelled?: boolean; touch?: boolean; hits?: string[] } | { type: 'event'; node: string } | { type: 'show' | 'hide' } | { type: 'set'; node: string; property: string; value: PropertyValue };
+export type RuntimeCommand = { type: 'drag'; node: string; event: typeof dragEvents[number]; position?: UDim2; x: number; y: number } | { type: 'mouse'; node: string; event: MouseEventName; x: number; y: number; dx: number; dy: number; button: number; wheel?: boolean; cancelled?: boolean; touch?: boolean; hits?: string[] } | { type: 'event'; node: string } | { type: 'show' | 'hide' } | { type: 'set'; node: string; property: string; value: PropertyValue };
 export interface RuntimeAPI {
   start(document: UIDocument): Promise<RuntimeResult<{ session: string; frame: RuntimeFrame }>>;
   command(session: string, command: RuntimeCommand): Promise<RuntimeResult<RuntimeUpdate>>;
@@ -18,18 +18,19 @@ export interface RuntimeAPI {
   onEnded(callback: (event: { session: string; error: string; logs?: RuntimeLog[] }) => void): () => void;
 }
 // Apply only property/name deltas; structural updates still arrive as a validated full tree.
-export function applyRuntimePatch(document: UIDocument, source: unknown): UIDocument {
+export function applyRuntimePatch(document: UIDocument, source: unknown, check?: (node: UINode, change: RuntimePatch[string]) => void): UIDocument {
   validateJSON(source);
   if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('运行增量必须是对象。');
   const patch = source as RuntimePatch, pending = new Set(Object.keys(patch));
   function visit(node: UINode): UINode {
-    const change = patch[node.id];
+    const change = Object.hasOwn(patch, node.id) ? patch[node.id] : undefined;
     let updated = node;
     if (change !== undefined) {
       pending.delete(node.id);
       if (!change || typeof change !== 'object' || Array.isArray(change) || Object.keys(change).some(key => !['name', 'properties'].includes(key))
         || (change.name !== undefined && (typeof change.name !== 'string' || !change.name.trim()))
         || (change.properties !== undefined && (!change.properties || typeof change.properties !== 'object' || Array.isArray(change.properties) || Object.keys(change.properties).some(key => !Object.hasOwn(node.properties, key))))) throw new Error('无效的运行节点增量。');
+      check?.(node, change);
       updated = { ...node, ...(change.name !== undefined ? { name: change.name } : {}), ...(change.properties ? { properties: { ...node.properties, ...change.properties } } : {}) };
     }
     const children = node.children.map(visit);

@@ -20,6 +20,7 @@ export function useRuntime(document: UIDocument, strategy: ProjectStrategy) {
   const current = useRef<{ frame: RuntimeFrame | null; logs: (RuntimeLog & { cursor: number })[]; cursor: number; sequence: number }>({ frame: null, logs: [], cursor: 0, sequence: 0 });
   const inputGeneration = useRef<number | null>(null);
   const wheelBuffer = useRef(new WheelInputBuffer());
+  const pendingMove = useRef<{ point: Point; time: number; result: Promise<unknown> } | null>(null);
   const inputQueue = useRef<Promise<unknown>>(Promise.resolve());
   const artboard = useRef<HTMLDivElement | null>(null);
   const mouse = useRef<RuntimeMouse | null>(null);
@@ -30,6 +31,7 @@ export function useRuntime(document: UIDocument, strategy: ProjectStrategy) {
   }
   if (!mouse.current) mouse.current = new RuntimeMouse(() => current.current.frame, sendInput, strategy);
   function enqueue<T>(operation: () => Promise<T>) {
+    pendingMove.current = null;
     wheelBuffer.current.seal();
     const token = generation.current;
     const result = inputQueue.current.then(async () => {
@@ -51,6 +53,7 @@ export function useRuntime(document: UIDocument, strategy: ProjectStrategy) {
   }
   function append(entries: RuntimeLog[]) { current.current.logs = [...current.current.logs, ...entries.map(log => ({ ...log, cursor: ++current.current.cursor }))].slice(-500); setLogs(current.current.logs); }
   async function stop() {
+    pendingMove.current = null;
     wheelBuffer.current.seal();
     const token = ++generation.current;
     const id = session.current; session.current = null;
@@ -64,6 +67,7 @@ export function useRuntime(document: UIDocument, strategy: ProjectStrategy) {
     return { ok: true };
   }
   async function start(source = document) {
+    pendingMove.current = null;
     wheelBuffer.current.seal();
     const token = ++generation.current;
     const previous = session.current; session.current = null;
@@ -121,12 +125,28 @@ export function useRuntime(document: UIDocument, strategy: ProjectStrategy) {
     });
   }
   return { active, artboard, eggyTouch, inputMode, setInputMode: (mode: RuntimeInputMode) => enqueue(async () => { await mouse.current!.setMode(mode); setInputMode(mode); }), ready: !!frame, frame, logs, start: (source = document) => start(source), stop, reset: () => start(snapshot.current ?? document), show: () => command({ type: 'show' }), hide: () => enqueue(async () => { await mouse.current!.cancel(); return await command({ type: 'hide' }); }), activate: (node: string) => enqueue(async () => { const result = await command({ type: 'event', node }); if (!result?.ok) throw new Error(result?.error ?? '运行会话已变化。'); append([{ kind: 'input', message: `click ${node}` }]); return result; }), setProperty: (node: string, property: string, value: PropertyValue) => command({ type: 'set', node, property, value }), mouse: (input: MouseAction) => enqueue(async () => {
+    const start = performance.now(), sequence = current.current.sequence;
     const result = strategy.mode === 'eggy'
       ? await performEggyInput(artboard.current!, input, sendInput)
       : await mouse.current!.perform(input);
+    if (input.action === 'drag') Object.assign(result, { elapsedMs: performance.now() - start, updates: current.current.sequence - sequence });
     append([{ kind: 'input', message: JSON.stringify({ ...input, ...result }) }]);
     return result;
-  }), pointer: (action: 'down' | 'move' | 'up' | 'cancel', id: string | null, point: Point, button = 0, time = performance.now(), scrollbarCaptured = false) => enqueue(async () => { await mouse.current!.pointer(action, id, point, button, time, scrollbarCaptured); }),
+  }), pointer: (action: 'down' | 'move' | 'up' | 'cancel', id: string | null, point: Point, button = 0, time = performance.now(), scrollbarCaptured = false, mergeMove = false) => {
+    if (!mergeMove) return enqueue(() => mouse.current!.pointer(action, id, point, button, time, scrollbarCaptured));
+    // Keep the first threshold crossing, then replace only moves still waiting in the queue.
+    if (pendingMove.current) {
+      pendingMove.current.point = point;
+      pendingMove.current.time = time;
+      return pendingMove.current.result;
+    }
+    const move = { point, time, result: enqueue((): Promise<void> => {
+      if (pendingMove.current === move) pendingMove.current = null;
+      return mouse.current!.pointer('move', id, move.point, button, move.time);
+    }) };
+    pendingMove.current = move;
+    return move.result;
+  },
   wheel: (id: string, delta: Point) => wheelBuffer.current.push(id, delta, mouse.current!.canMergeWheel(id), enqueue, async total => { await mouse.current!.wheel(id, total); }),
   cancelMouse: () => strategy.mode === 'eggy' ? eggyTouch('cancel', { x: 0, y: 0 }) : enqueue(async () => { await mouse.current!.cancel(); }),
   inspect: () => ({ ...current.current, sessionId: session.current, interaction: strategy.mode === 'eggy'

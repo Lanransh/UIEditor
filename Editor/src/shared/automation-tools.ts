@@ -1,4 +1,4 @@
-import { pointSchema, validateMouseAction } from './runtime-mouse';
+import { dragFields, pointSchema, validateMouseAction } from './runtime-mouse';
 import { toolNames } from './automation';
 import { runtimeBatchStepsSchema, validateRuntimeBatchSteps } from './runtime-batch';
 import { documentationDefinitions, validateDocumentationArgs } from './documentation';
@@ -13,7 +13,7 @@ const properties = {
   skinId: { type: 'string' }, imageId: { type: 'string' },
   width: { type: 'integer', minimum: 1, maximum: 4096 }, height: { type: 'integer', minimum: 1, maximum: 4096 },
   path: { type: 'string' }, minimized: { type: 'boolean', default: true },
-  to: pointSchema, from: pointSchema, delta: pointSchema,
+  ...dragFields, to: pointSchema, from: pointSchema, delta: pointSchema,
   holdMs: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER }, steps: runtimeBatchStepsSchema,
   projectId: uuid, target, mode: { enum: ['edit', 'copy'] }, format: { enum: ['json', 'tree'] }, maxNodes: { type: 'integer', minimum: 1, maximum: 2000 },
   sessionId: { type: 'string' }, revision: { type: 'integer' }, id: { type: 'string' }, parentId: { type: 'string' },
@@ -34,7 +34,7 @@ const fields: Record<string, string[]> = {
   'uie.project.open': ['path', 'minimized'],
   'uie.runtime.hover': ['sessionId', 'revision', 'id'],
   'uie.runtime.scroll': ['sessionId', 'revision', 'id', 'to', 'delta'],
-  'uie.runtime.drag': ['sessionId', 'revision', 'id', 'from', 'to', 'steps', 'holdMs'],
+  'uie.runtime.drag': ['sessionId', 'revision', 'id', 'from', 'to', 'steps', 'holdMs', ...Object.keys(dragFields)],
   'uie.runtime.batch': ['sessionId', 'revision', 'steps', 'compact'],
   'uie.editor.get_state': ['detail'], 'uie.editor.get_capabilities': ['detail', 'className'],
   'uie.nodes.get': ['id', 'depth', 'view', 'target', 'format', 'maxNodes', 'compact'], 'uie.nodes.find': ['name', 'className', 'match', 'parentId', 'recursive', 'offset', 'limit', 'view', 'target', 'compact'],
@@ -48,6 +48,7 @@ const fields: Record<string, string[]> = {
   'uie.assets.configure': ['sessionId', 'revision', 'id', 'name', 'tags', 'robloxId'],
   'uie.assets.import': ['sessionId', 'revision', 'library', 'filePath'],
   'uie.document.export': ['operation', 'documentIds', 'canvasIds', 'taskId', 'mapId'],
+  'uie.play.execute': ['source'],
   'uie.document.delete': ['sessionId', 'revision', 'target', 'discardChanges'],
 };
 const descriptions = [
@@ -71,7 +72,7 @@ const descriptions = [
   'Validate preview in one sequential call: 1–32 run/reset/stop/click/hover/scroll/drag/assert steps, stable node IDs, optional click dispatched/reason expectations and property/disabled/hovered/pressed assertions. compact=true reduces successful results and repeated metadata; failures/logs remain. Stops on first failure and returns per-step results plus runtime diagnostics; no rollback or automatic stop. Save/reopen and visual screenshots remain separate.',
   'Hover a runtime node by ID, or leave with id=null. No screen coordinates.',
   'Scroll a ScrollingFrame or enabled EUIListView by ID. Supply exactly one of to or delta in canvas pixels; to preserves unspecified axes. Returns clamped position and range.',
-  'Drag a runtime node using normalized local from/to points (0–1), with 1–32 moves (default 8). EUI uses preview touch hit testing and reports actual list position and range. Roblox sends mouse begin/change/end without activating a button.',
+  'Roblox: drag id to targetId (local from/to 0–1, default centers), to alone on id, or canvasTo {x,y} in 1280×720 pixels. Full drag uses steps 1–32 (default 8). For screenshots between calls use phase down (optional from), move (endpoint, optional holdMs), up (optional endpoint) or cancel with same source id. No click. EUI requires local from/to, uses preview touch hit testing and reports actual list position and range. EUI does not support targetId, canvasTo or phase.',
   'Import a local PNG/JPEG/WebP/GIF (up to 8 MiB) by absolute filePath into the current project or permanent image library. Saves immediately, without uploading or assigning a Roblox ID; not a document undo operation. Read fresh state after importing, then use ui.assets.apply(nodeId,assetId) in code.execute.',
   'Export in edit mode. Roblox and Mini take no arguments and export the current snapshot including unsaved changes. Roblox requires configured image IDs and one Toolkit target. awaiting_studio still requires Studio confirmation and save. Eggy defaults to operation=plan (no writes): omit documentIds for the current design or supply saved project UI UUIDs for a batch. For task.candidates, ask which canvas to adopt and repeat plan with canvasIds mapping document UUIDs to selected canvas IDs. Review task.plan.adoptions and task.plan.repairs before apply. Repairs are included in planned uploads. Check target.mapId, task.taskId, warnings and blocked pages. Only with user authorization use operation=apply with taskId and mapId to upload baked skins and write UI and scripts. Use progress with the same IDs after submission or timeout. Use resume only for the original interrupted task, never resubmit blindly. For waitingSave, after the user confirms SE save and reopen, use verify-save with the same IDs to check the binding and all pending pages. This may retire previously authorized images. Does not publish.',
   'Launch UIEditor if needed and open an existing UIEditorWorkspace by absolute path. minimized defaults to true; false shows the window normally. Reuses the same workspace without reloading. Unsafe switches require human intervention to save and close the existing editor. Never discards changes or force-kills. Returns ready state including workspacePath.',
@@ -80,8 +81,9 @@ const descriptions = [
   'List reusable controls in the current project before authoring. Always reuse an existing close button unless the user explicitly requests a new one.',
   'Save a node subtree by id as a named project style. Save referenced skin drafts first. Does not overwrite.',
   'Insert an editable copy of a named project style into parentId. Returns the new node id. Undoable.',
+  'Run restricted Lua 5.4 against persistent read-only background UI instances across projects. Read skills/ui-cross-platform-migration/SKILL.md first. Supports multiple screenshots per call.',
 ];
-export const definitions = [...toolNames.map((name, index) => ({ name, description: descriptions[index] + ' First use of this MCP or work in UIEditorWorkspace: call uie.docs.read({files:["AGENTS.PROJECT.md"]}), then task skills; reuse the same revision.', inputSchema: { type: 'object', properties: Object.fromEntries(fields[name].map(key => [key, name === 'uie.runtime.hover' && key === 'id' ? { type: ['string', 'null'] } : name === 'uie.runtime.drag' && key === 'steps' ? { type: 'integer', minimum: 1, maximum: 32 } : name === 'uie.document.list' && key === 'library' ? { enum: ['project', 'templates', 'permanent'] } : properties[key as keyof typeof properties]])), additionalProperties: false, required: fields[name].filter(key => name.startsWith('uie.styles.') || ['sessionId', 'revision', 'skinId'].includes(key) || (name === 'uie.assets.import' && ['library', 'filePath'].includes(key)) || (name === 'uie.runtime.batch' && key === 'steps') || (name === 'uie.runtime.drag' && ['from', 'to'].includes(key)) || (name === 'uie.code.execute' && ['language', 'source'].includes(key)) || (['uie.runtime.click', 'uie.runtime.hover', 'uie.runtime.scroll', 'uie.runtime.drag', 'uie.assets.get', 'uie.assets.configure'].includes(name) && key === 'id') || (name === 'uie.runtime.control' && key === 'action') || (name === 'uie.document.new' && key === 'name') || (name === 'uie.project.open' && key === 'path') || (name === 'uie.document.delete' && key === 'target')) } })), ...documentationDefinitions];
+export const definitions = [...toolNames.map((name, index) => ({ name, description: descriptions[index] + ' First use of this MCP or work in UIEditorWorkspace: call uie.docs.read({files:["AGENTS.PROJECT.md"]}), then task skills; reuse the same revision.', inputSchema: { type: 'object', properties: Object.fromEntries(fields[name].map(key => [key, name === 'uie.runtime.hover' && key === 'id' ? { type: ['string', 'null'] } : name === 'uie.runtime.drag' && key === 'steps' ? { type: 'integer', minimum: 1, maximum: 32 } : name === 'uie.document.list' && key === 'library' ? { enum: ['project', 'templates', 'permanent'] } : properties[key as keyof typeof properties]])), additionalProperties: false, required: name === 'uie.play.execute' ? ['source'] : fields[name].filter(key => name.startsWith('uie.styles.') || ['sessionId', 'revision', 'skinId'].includes(key) || (name === 'uie.assets.import' && ['library', 'filePath'].includes(key)) || (name === 'uie.runtime.batch' && key === 'steps') || (name === 'uie.code.execute' && ['language', 'source'].includes(key)) || (['uie.runtime.click', 'uie.runtime.hover', 'uie.runtime.scroll', 'uie.runtime.drag', 'uie.assets.get', 'uie.assets.configure'].includes(name) && key === 'id') || (name === 'uie.runtime.control' && key === 'action') || (name === 'uie.document.new' && key === 'name') || (name === 'uie.project.open' && key === 'path') || (name === 'uie.document.delete' && key === 'target')) } })), ...documentationDefinitions];
 
 export function validateTool(name: string, args: unknown) {
   if (name === 'uie.docs.read' || name === 'uie.docs.search') { validateDocumentationArgs(name, args); return; }

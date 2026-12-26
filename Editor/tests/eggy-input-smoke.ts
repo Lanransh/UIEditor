@@ -97,6 +97,8 @@ try {
   assert.ok((await background(open.id)).includes(preview));
   assert.equal(await background(inert.id), 'none');
   await act('runtime.scroll', { id: list.id, to: { y: 0 } });
+  assert.match((await act('runtime.drag', { id: list.id, phase: 'down' })).error, /EUI 拖动需要 from 和 to/);
+  assert.match((await act('runtime.drag', { id: list.id, targetId: open.id, from: { x: .5, y: .75 }, to: { x: .5, y: .25 } })).error, /不支持 phase、targetId 或 canvasTo/);
   const drag = await act('runtime.drag', { id: list.id, from: { x: .5, y: .75 }, to: { x: .5, y: .25 } });
   console.log({ inert: click.dispatched, batch: batch.success, scroll: batch.results[1]?.result?.position, drag: drag.position });
   assert.equal(click.dispatched, false);

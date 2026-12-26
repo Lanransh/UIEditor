@@ -1,0 +1,192 @@
+import { useEffect, useRef, useState } from 'react';
+import type { UIDocument, UINode } from '../shared/uiDocument';
+import { allNodes, findNode } from '../shared/uiDocument';
+import { getNode, nodeTree } from '../shared/automation';
+import type { ImageAsset } from '../shared/imageAssets';
+import type { Point } from '../shared/runtime-mouse';
+import { projectStrategy } from './roblox';
+import { DocumentPreview } from './Canvas';
+import { useRuntime } from './useRuntime';
+import { movedPointer } from './runtimeMouse';
+import { beginListDrag, eggyHits, moveListDrag } from './eggyInput';
+
+type Source = { name: string; mode: 'roblox' | 'eggy' | 'mini'; projectId: string; document: UIDocument; assets: ImageAsset[] };
+type Press = { start: Point; point: Point; button?: string; moved: boolean; list?: ReturnType<typeof beginListDrag> };
+const paint = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+function delay(ms: number) {
+  if (!Number.isInteger(ms) || ms < 0 || ms > 5000) throw Error('等待时间须为 0–5000 毫秒整数。');
+  return new Promise<void>(resolve => setTimeout(resolve, ms));
+}
+function checked<T extends { ok: boolean; error?: string }>(result?: T) {
+  if (!result?.ok) throw Error(result?.error ?? '会话已结束。');
+  return result;
+}
+
+export function PlayPreview() {
+  const [source, setSource] = useState<Source>();
+  useEffect(() => { void window.automation.invoke('play:load').then(setSource); }, []);
+  return source ? <Instance {...source} /> : null;
+}
+
+function Instance({ name, mode, projectId, document: design, assets }: Source) {
+  const strategy = projectStrategy(mode);
+  const runtime = useRuntime(design, strategy);
+  const [pressed, setPressed] = useState<string>();
+  const pointer = useRef<Press | null>(null);
+  const eggy = mode === 'eggy';
+  useEffect(() => {
+    if (!runtime.active) { pointer.current = null; setPressed(undefined); }
+  }, [runtime.active]);
+  useEffect(() => {
+    const board = runtime.artboard.current!;
+    function rect(id: string) {
+      const box = board.querySelector<HTMLElement>('[data-node-id="' + CSS.escape(id) + '"]')?.getBoundingClientRect();
+      if (box) return { x: box.x, y: box.y, width: box.width, height: box.height };
+    }
+    function position(value: Point | string): Point {
+      if (typeof value === 'string') {
+        const box = rect(value);
+        if (!box) throw Error('拖动目标不可见：' + value);
+        return position({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+      }
+      if (!Number.isFinite(value?.x) || !Number.isFinite(value?.y) || value.x < 0 || value.x >= 1280 || value.y < 0 || value.y >= 720)
+        throw Error('坐标超出 1280×720 画布。');
+      return value;
+    }
+    async function input(action: 'down' | 'move' | 'up', point: Point) {
+      const target = document.elementFromPoint(point.x, point.y) ?? board;
+      const hits = eggy ? eggyHits(board, point.x, point.y) : [];
+      const id = eggy ? hits[0] : target.closest<HTMLElement>('[data-node-id]')?.dataset.nodeId;
+      let button = target.closest<HTMLElement>('[data-class-name="TextButton"],[data-class-name="ImageButton"]')?.dataset.nodeId;
+      if (eggy) {
+        for (const hit of hits) {
+          const node = findNode(runtime.inspect().frame!.document.root, hit);
+          if (!node?.properties.TouchEnabled || node.properties.Disabled) continue;
+          if (node.className === 'EUIButton') { button = hit; break; }
+          if (node.properties.SwallowTouchEnabled) break;
+        }
+      }
+      if (action === 'down') {
+        if (pointer.current) throw Error('已有按下操作，请先 up。');
+        pointer.current = { start: point, point, button, moved: false, list: eggy ? beginListDrag(target, board) : undefined };
+        if (eggy) setPressed(button);
+      }
+      const p = pointer.current;
+      if (!p) throw Error('请先 down。');
+      p.point = point;
+      p.moved ||= movedPointer(p.start, point);
+      if (p.list && p.moved) moveListDrag(p.list, p.start, point);
+      if (eggy) checked(await runtime.eggyTouch(action, point, hits));
+      else checked(await runtime.pointer(action, id ?? null, point) as { ok: boolean; error?: string });
+      if (action === 'up') {
+        pointer.current = null;
+        setPressed(undefined);
+        if (!eggy && !p.moved && button && p.button === button) checked(await runtime.activate(button));
+      }
+      return { hit: id, button, dispatched: !!id, point };
+    }
+    function state() {
+      const { sessionId, sequence, interaction, logs } = runtime.inspect();
+      return { name, projectId, documentId: design.id, interface: design.name, mode, state: sessionId ? 'runtime' : 'design',
+        sessionId, sequence, interaction, width: 1280, height: 720, pressed: pointer.current?.point,
+        lastError: [...logs].reverse().find(log => log.kind === 'error')?.message,
+        capabilities: { click: true, pointer: mode !== 'mini', hover: mode === 'roblox', scroll: mode !== 'mini', key: false, type: false } };
+    }
+    async function perform(action: string, args: any[]) {
+      const { frame, logs } = runtime.inspect(), doc = frame?.document ?? design;
+      const [a, b, c] = args;
+      switch (action) {
+        case 'cancelInput':
+          if (pointer.current) { pointer.current = null; setPressed(undefined); await runtime.cancelMouse(); }
+          return true;
+        case 'state': return state();
+        case 'logs': return logs;
+        case 'tree': return nodeTree(doc, { depth: a ?? 64, maxNodes: b ?? 500 });
+        case 'get': return { ...getNode(doc, { id: a }) as object, rect: rect(a) };
+        case 'find': {
+          const root = b === undefined ? doc.root : findNode(doc.root, b);
+          if (!root) throw Error('查找范围不存在。');
+          const matches = allNodes(root).filter(n => n.name === a);
+          if (matches.length > 1) throw Error('节点重名，请指定父节点：' + matches.map(n => n.id).join(', '));
+          const node = matches[0];
+          return node ? { name: node.name, id: node.id, className: node.className } : null;
+        }
+        case 'screenshot': {
+          await paint();
+          const deadline = performance.now() + 8000;
+          while (board.querySelector('[data-skin-pending]')) {
+            if (performance.now() > deadline) throw Error('皮肤渲染超时。');
+            await paint();
+          }
+          const error = board.querySelector('[data-skin-error]');
+          if (error) throw Error(error.textContent ?? '皮肤加载失败。');
+          await Promise.all([document.fonts.ready, ...Array.from(board.querySelectorAll('img'), img => img.decode())]);
+          await paint();
+          return { ...state(), missingImages: Array.from(board.querySelectorAll('.preview-image-missing'),
+            el => el.closest<HTMLElement>('[data-node-id]')?.dataset.nodeId) };
+        }
+        case 'run':
+          if (frame) throw Error('已经运行，请用 reset 重新初始化。');
+          checked(await runtime.start()); return state();
+        case 'wait': await delay(a); return state();
+      }
+      if (!frame) throw Error('当前为设计态，请先 run。');
+      if (action === 'reset' || action === 'stop') {
+        pointer.current = null; setPressed(undefined);
+        checked(action === 'stop' ? await runtime.stop() : await runtime.reset());
+        return state();
+      }
+      if (action === 'click' && typeof a === 'string') {
+        const node = findNode(doc.root, a);
+        if (!node || !strategy.automation.runtime.clickableNodeTypes.includes(node.className)) throw Error('目标不是可点击按钮。');
+        const visible = (n: UINode): boolean => (n.className === 'ScreenGui' ? !!n.properties.Enabled : n.properties.Visible !== false)
+          && (n.id === a || n.children.some(visible));
+        if (!visible(doc.root)) return { dispatched: false, reason: 'hidden' };
+        if (frame.disabled.includes(a) || (eggy && !node.properties.TouchEnabled)) return { dispatched: false, reason: 'disabled' };
+        checked(await runtime.activate(a));
+        return { dispatched: true, hit: a };
+      }
+      if (mode === 'mini') throw Error('Mini 仅支持按节点激活。');
+      switch (action) {
+        case 'hover':
+          if (eggy) throw Error('SE 触摸不支持悬停。');
+          return checked(await runtime.mouse({ action, id: a ?? null }));
+        case 'scroll': return checked(await runtime.mouse({ action, id: a, delta: { x: b, y: c } }));
+        case 'click': await input('down', position({ x: a, y: b })); return input('up', { x: a, y: b });
+        case 'down': case 'move': return input(action, position({ x: a, y: b }));
+        case 'up':
+          if (!pointer.current) throw Error('请先 down。');
+          return input('up', pointer.current.point);
+        case 'drag': {
+          const from = position(a), to = position(b), duration = c?.duration ?? 250;
+          if (c?.holdMs !== undefined && (!Number.isInteger(c.holdMs) || c.holdMs < 0 || c.holdMs > 5000)) throw Error('holdMs 超出范围。');
+          if (!Number.isInteger(duration) || duration < 0 || duration > 5000) throw Error('duration 超出范围。');
+          await input('down', from);
+          await delay(c?.holdMs ?? 0);
+          const steps = Math.min(32, Math.max(1, Math.ceil(duration / 20)));
+          for (let i = 1; i <= steps; i++) {
+            await delay(Math.round(duration / steps));
+            await input('move', { x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps });
+          }
+          return input('up', to);
+        }
+        default: throw Error('未知操作。');
+      }
+    }
+    const off = window.automation.onRequest(async request => {
+      try {
+        const result = await perform(request.name, request.arguments.args as any[]);
+        if (!['tree', 'find', 'get', 'state', 'logs', 'screenshot'].includes(request.name)) await paint();
+        return result;
+      } catch (error) {
+        if (pointer.current) { pointer.current = null; setPressed(undefined); await runtime.cancelMouse(); }
+        throw error;
+      }
+    });
+    void window.automation.invoke('play:ready');
+    return off;
+  }, []);
+  return <div ref={runtime.artboard} className="ui-artboard" style={{ width: 1280, height: 720, overflow: 'hidden' }}>
+    <DocumentPreview key={runtime.inspect().sessionId ?? 'design'} document={runtime.frame?.document ?? design} strategy={strategy} imageAssets={assets} runtime={runtime} pressed={pressed} />
+  </div>;
+}

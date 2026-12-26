@@ -17,6 +17,10 @@ await build({
   entryPoints: [join(root, 'native', 'mini-worker.mjs')], bundle: true, platform: 'node',
   format: 'cjs', outfile: join(output, 'mini-worker.cjs'),
 });
+await build({
+  entryPoints: [join(root, 'native', 'play-worker.mjs')], bundle: true, platform: 'node',
+  format: 'cjs', outfile: join(output, 'play-worker.cjs'),
+});
 const eggy = await readFile(join(root, 'native', 'eggy.lua'), 'utf8');
 await writeFile(join(output, 'eggy.lua'), eggy.replace(marker, () => eggyBase));
 await copyFile(join(root, 'native', 'mini.lua'), join(output, 'mini.lua'));

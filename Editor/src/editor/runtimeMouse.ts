@@ -143,7 +143,7 @@ export class RuntimeMouse {
   async cancelInvalidDetector() {
     if (this.pressed?.drag?.cancelled) await this.cancel();
   }
-  private async alignDetector(drag: DetectorGesture, point: Point) {
+  private detectorPosition(drag: DetectorGesture, point: Point): UDim2 | undefined {
     const frame = this.frame()!;
     const geometry = runtimeGeometry(frame, this.strategy, drag.owner);
     if (!geometry) return;
@@ -151,9 +151,18 @@ export class RuntimeMouse {
     const target = localMousePoint(geometry.parentMatrix, point);
     const { x, y } = findNode(frame.document.root, drag.owner)!.properties.Position as UDim2;
     const dx = Math.round(target.x - grabbed.x), dy = Math.round(target.y - grabbed.y);
-    if (dx || dy) await this.send({ type: 'set', node: drag.owner, property: 'Position', value: {
-      x: { ...x, offset: x.offset + dx }, y: { ...y, offset: y.offset + dy },
-    } });
+    if (dx || dy) return { x: { ...x, offset: x.offset + dx }, y: { ...y, offset: y.offset + dy } };
+  }
+  private async alignDetector(drag: DetectorGesture, point: Point, moving = false) {
+    const position = this.detectorPosition(drag, point);
+    const listeners = this.frame()!.listeners;
+    // A position listener may disable or remove the detector before DragContinue.
+    if (moving && position && listeners?.[drag.detector]?.includes('DragContinue') && !listeners[drag.owner]?.includes('property:Position')) {
+      await this.send({ type: 'drag', node: drag.detector, event: 'DragContinue', ...point, position });
+      return;
+    }
+    if (position) await this.send({ type: 'set', node: drag.owner, property: 'Position', value: position });
+    if (moving && !this.observeFrame() && !drag.cancelled) await this.dragEvent(drag, 'DragContinue', point);
   }
   private async moveDetector(drag: DetectorGesture, point: Point) {
     this.observeFrame();
@@ -173,9 +182,7 @@ export class RuntimeMouse {
       this.observeFrame();
       if (drag.cancelled) return;
     }
-    await this.alignDetector(drag, point);
-    this.observeFrame();
-    if (!drag.cancelled) await this.dragEvent(drag, 'DragContinue', point);
+    await this.alignDetector(drag, point, true);
   }
   async pointer(action: 'down' | 'move' | 'up' | 'cancel', id: string | null, point: Point, button = 0, time = performance.now(), scrollbarCaptured = false) {
     if (action === 'down') {
@@ -300,11 +307,26 @@ export class RuntimeMouse {
     validateMouseAction(input);
     if (input.action === 'hover') return this.hover(input.id);
     if (input.action === 'scroll') return this.scroll(input.id, input.to, input.delta);
-    const reason = this.target(input.id).reason;
-    if (reason) return { dispatched: false, reason };
-    const from = this.point(input.id, input.from), to = this.point(input.id, input.to), steps = input.steps ?? 8;
+    const { phase, id, targetId } = input;
+    const captured = this.pressed;
+    if (!phase || phase === 'down') {
+      if (captured) throw new Error('已有按下的指针，请先释放或取消。');
+      const reason = this.target(id).reason;
+      if (reason) return { dispatched: false, reason };
+    } else if (captured?.id !== id) throw new Error('没有匹配的按下节点。');
+    if (targetId) {
+      const reason = this.target(targetId).reason;
+      if (reason) return { dispatched: false, reason };
+    }
+    const from = captured?.point ?? this.point(id, input.from);
+    const to = input.canvasTo ?? (targetId || input.to ? this.point(targetId ?? id, input.to) : from);
     const moveTime = input.holdMs ?? 0;
-    await this.pointer('down', input.id, from, 0, 0);
+    if (phase) {
+      await this.pointer(phase, id, to, 0, moveTime);
+      return { dispatched: true, reason: null, point: to };
+    }
+    const steps = input.steps ?? 8;
+    await this.pointer('down', id, from, 0, 0);
     try {
       for (let i = 1; i <= steps && this.pressed; i++) await this.pointer('move', input.id, { x: from.x+(to.x-from.x)*i/steps, y: from.y+(to.y-from.y)*i/steps }, 0, moveTime);
       await this.pointer('up', input.id, to, 0, moveTime);

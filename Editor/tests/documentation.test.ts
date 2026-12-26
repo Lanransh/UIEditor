@@ -155,7 +155,7 @@ test('invalid skills and linked documents/junctions cannot enter either read or 
 test('real package discovers skills and all Markdown links resolve inside the same whitelist', async () => {
   const shared = resolve('../ai-docs');
   const docs = await loadDocumentation(resolve('../ProjectTypes/Roblox'), undefined, 'roblox', shared);
-  assert.equal(docs.read({ files: ['AGENTS.PROJECT.md'] }).documents[0].skills?.length, 3);
+  assert.equal(docs.read({ files: ['AGENTS.PROJECT.md'] }).documents[0].skills?.length, 4);
   const common = docs.read({ files: ['AGENTS.md'] }).documents[0];
   assert.equal(common.content, await readFile(join(shared, 'AGENTS.md'), 'utf8'));
   assert.equal('skills' in common, false);
@@ -169,7 +169,7 @@ test('real package discovers skills and all Markdown links resolve inside the sa
 test('蛋仔项目按任务分流，保留展示契约结构，无外部技能和地图接入依赖', async () => {
   const docs = await loadDocumentation(resolve('../ProjectTypes/Eggy'), undefined, 'eggy', resolve('../ai-docs'));
   const entry = docs.read({ files: ['AGENTS.PROJECT.md'] }).documents[0];
-  assert.deepEqual(entry.skills?.map(skill => skill.name), ['roblox-localization', 'roblox-luau-standards', 'roblox-ui-authoring']);
+  assert.deepEqual(entry.skills?.map(skill => skill.name), ['roblox-localization', 'roblox-luau-standards', 'roblox-ui-authoring', 'ui-cross-platform-migration']);
   assert.match(entry.content, /\]\(Docs\/editor-api\.md\)/);
   assert.doesNotMatch(entry.content, /\]\(editor-api\.md\)/);
   await checkPackageLinks(docs);
@@ -191,7 +191,7 @@ test('蛋仔项目按任务分流，保留展示契约结构，无外部技能�
 
 test('ai-docs 共享文档对所有平台公开，不随活动工程过滤技能或未来的知识目录', async t => {
   const shared = resolve('../ai-docs'), platforms = resolve('../ProjectTypes');
-  const names = ['roblox-localization', 'roblox-luau-standards', 'roblox-ui-authoring'];
+  const names = ['roblox-localization', 'roblox-luau-standards', 'roblox-ui-authoring', 'ui-cross-platform-migration'];
   for (const [mode, folder] of [['roblox', 'Roblox'], ['eggy', 'Eggy'], ['mini', 'Mini']] as const) {
     const docs = await loadDocumentation(join(platforms, folder), undefined, mode, shared);
     assert.deepEqual(docs.read({ files: ['AGENTS.PROJECT.md'] }).documents[0].skills?.map(skill => skill.name), names);
@@ -211,9 +211,13 @@ test('ai-docs 共享文档对所有平台公开，不随活动工程过滤技能
 });
 
 async function checkPackageLinks(docs: Awaited<ReturnType<typeof loadDocumentation>>) {
-  const result = (await docs.search({ pattern: '.', mode: 'regex', maxResults: 20 }));
-  assert.equal(result.truncated, false);
-  for (const file of result.files) {
+  const files = ['AGENTS.md', 'AGENTS.PROJECT.md'];
+  for (const path of ['skills', 'Docs']) {
+    const result = await docs.search({ path, pattern: '.', mode: 'regex', maxResults: 20 });
+    assert.equal(result.truncated, false);
+    files.push(...result.files);
+  }
+  for (const file of files) {
     for (const match of docs.read({ files: [file] }).documents[0].content.matchAll(/\[[^\]]*\]\(([^)\n]+)\)/g)) {
       if (/^(https?:|#)/.test(match[1])) continue;
       const path = posix.normalize(posix.join(posix.dirname(file), decodeURIComponent(match[1].split('#')[0])));
@@ -249,7 +253,9 @@ test('built stdio bundle works offline, from another cwd and a relocated resourc
     const entryResult = await call('uie.docs.read', { files: ['AGENTS.PROJECT.md'] });
     assert.deepEqual(entryResult.content, [{ type: 'text', text: '读取了 AGENTS.PROJECT.md 文件' }]);
     const entry = entryResult.structuredContent;
-    assert.equal(entry.documents[0].skills.length, 3);
+    assert.equal(entry.documents[0].skills.length, 4);
+    const migration = await call('uie.docs.read', { files: ['skills/ui-cross-platform-migration/SKILL.md'] });
+    assert.match(migration.structuredContent.documents[0].content, /uie\.play\.execute/);
     const files = ['AGENTS.PROJECT.md', entry.documents[0].skills[0].file, 'AGENTS.PROJECT.md'];
     const batchResult = await call('uie.docs.read', { files });
     assert.deepEqual(batchResult.content, [{ type: 'text', text: files.map(file => `读取了 ${file} 文件`).join('\n') }]);

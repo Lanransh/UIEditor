@@ -3,8 +3,8 @@ import { readFile, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
-import { robloxStrategy } from '../../src/editor/roblox';
-import { allNodes, findNode, updateNode, type PropertyValue, type UIDocument, type UINode } from '../../src/shared/uiDocument';
+import { robloxStrategy, validProperty } from '../../src/editor/roblox';
+import { allNodes, findNode, findParent, updateNode, type PropertyValue, type UIDocument, type UINode } from '../../src/shared/uiDocument';
 import { localMousePoint, runtimeHitRegions } from '../../src/editor/runtimeMouse';
 import { applyRuntimePatch, dragEvents, mouseEvents, validateJSON, type RuntimePatch, type RuntimeFrame, type RuntimeLog } from '../../src/shared/runtime';
 import { resolveImageAssets } from '../../src/shared/imageAssets';
@@ -119,7 +119,7 @@ export class LuauSession implements RuntimeSession {
     const operation = this.queue.then(async () => {
       if (this.closed) throw new Error('运行会话已结束。');
       if (!command || typeof command !== 'object') throw new Error('运行命令无效。');
-      const input = command as Record<string, unknown>;
+      let input = command as Record<string, unknown>;
       if (input.type === 'event') {
         const target = allNodes(this.document.root).find(node => node.id === input.node);
         if (!target || !['TextButton', 'ImageButton'].includes(target.className)) throw new Error('无效的按钮事件。');
@@ -133,6 +133,12 @@ export class LuauSession implements RuntimeSession {
         const detector = typeof input.node === 'string' && findNode(this.document.root, input.node);
         if (!detector || detector.className !== 'UIDragDetector' || !dragEvents.includes(input.event as typeof dragEvents[number])
           || !Number.isFinite(input.x) || !Number.isFinite(input.y)) throw new Error('无效的拖动事件。');
+        if (input.position !== undefined) {
+          const owner = findParent(this.document.root, detector.id);
+          if (!owner || input.event !== 'DragContinue' || !validProperty(input.position, robloxStrategy.nodes[owner.className].properties.Position))
+            throw new Error('拖动 Position 属性值无效。');
+          input = { ...input, owner: owner.id };
+        }
       } else if (input.type === 'mouse') {
         const target = typeof input.node === 'string' && findNode(this.document.root, input.node);
         if (!target || robloxStrategy.nodes[target.className].category !== 'object' || !mouseEvents.includes(input.event as any)
@@ -148,7 +154,9 @@ export class LuauSession implements RuntimeSession {
         const target = typeof input.node === 'string' && findNode(this.document.root, input.node);
         if (!target || typeof input.property !== 'string' || (input.property !== 'Name' && !Object.hasOwn(target.properties, input.property))) throw new Error('无效的运行节点属性。');
         const property = input.property, value = input.value as PropertyValue;
-        robloxStrategy.validate({ ...this.document, root: updateNode(this.document.root, target.id, node => property === 'Name'
+        if (property === 'Position') {
+          if (!validProperty(value, robloxStrategy.nodes[target.className].properties.Position)) throw new Error('Position 属性值无效。Offset 必须是整数。');
+        } else robloxStrategy.validate({ ...this.document, root: updateNode(this.document.root, target.id, node => property === 'Name'
           ? { ...node, name: value as string }
           : { ...node, properties: { ...node.properties, [property]: value } }) });
       } else if (!['start', 'stop', 'show', 'hide'].includes(input.type as string)) throw new Error('不支持的运行命令。');
@@ -171,8 +179,16 @@ export class LuauSession implements RuntimeSession {
     const result = source as { root?: UINode; patch?: RuntimePatch; disabled: string[]; listeners?: Record<string, string[]>; logs: { kind: string; message: string; payload?: unknown }[] };
     if ((!result.root && !result.patch) || (result.root && result.patch) || !Array.isArray(result.disabled) || !Array.isArray(result.logs)) throw new Error('无效的运行结果。');
     if (result.root) normalizeChildren(result.root);
-    const document = result.root ? { ...this.document, root: result.root } : applyRuntimePatch(this.document, result.patch);
-    const validated = robloxStrategy.validate(document);
+    // Structural edits, renames and paired min/max constraints still use full validation.
+    let fullCheck = !!result.root;
+    const document = result.root ? { ...this.document, root: result.root } : applyRuntimePatch(this.document, result.patch, (node, change) => {
+      if (change.name !== undefined) fullCheck = true;
+      for (const [key, value] of Object.entries(change.properties ?? {})) {
+        if (node.className === 'UISizeConstraint' || node.className === 'UITextSizeConstraint') fullCheck = true;
+        else if (!validProperty(value, robloxStrategy.nodes[node.className].properties[key])) throw new Error(`${node.name}.${key} 属性值无效。`);
+      }
+    });
+    const validated = fullCheck ? robloxStrategy.validate(document) : document;
     for (const id of result.disabled) if (typeof id !== 'string' || !findNode(document.root, id)) throw new Error('无效的禁用节点。');
     if (result.listeners !== undefined) {
       if (!result.listeners || typeof result.listeners !== 'object' || Array.isArray(result.listeners)) throw new Error('无效的运行事件订阅。');

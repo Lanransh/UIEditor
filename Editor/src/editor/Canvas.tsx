@@ -140,6 +140,7 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
   function runtimeMove(event: PointerEvent) {
     const active = mouseGesture.current;
     if (active && active.pointerId !== event.pointerId) return;
+    const mergeMove = active?.moved && !active.scroll;
     if (active) {
       active.moved ||= movedPointer(active.start, point(event));
       suppressClick.current = active.moved;
@@ -158,7 +159,7 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
       }
       return;
     }
-    void editor.runtime.pointer('move', nodeId(event.target), point(event), event.button, event.timeStamp);
+    void editor.runtime.pointer('move', nodeId(event.target), point(event), event.button, event.timeStamp, false, mergeMove);
   }
   function runtimeUp(event: PointerEvent, cancel = false) {
     const active = mouseGesture.current;

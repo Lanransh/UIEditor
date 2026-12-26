@@ -13,6 +13,8 @@ import { createProject, describeError, openProject, RecentProjects } from './pro
 import type { Project, Result, RecentProjectView } from '../src/shared/project';
 import { readDocument, writeDocument, safeFileName, listDocumentAssets, openDocumentAsset, moveDocumentAsset, deleteDocumentAsset, listTemplateFolders, templateFolderPath, documentAssetDirectory, documentBundlePath, saveDocumentBundle, checkPermanentDocument } from './documents';
 import { projectStrategy, robloxStrategy } from '../src/editor/roblox';
+import { PlayManager } from './play';
+import { adaptedDocument } from '../src/editor/eggyAdapt';
 import { RuntimeManager } from './runtime/manager';
 import { RuntimeError } from './runtime/platform';
 import { ToolkitClient } from './toolkit';
@@ -237,6 +239,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     function cancelAutomation() { automationReady = false; for (const item of pending.values()) { clearTimeout(item.timer); item.reject(new Error('编辑会话已关闭。')); } pending.clear(); }
     ipcMain.on('automation:ready', (event, ready) => { if (trusted(event)) { if (!ready) cancelAutomation(); else automationReady = true; } });
     ipcMain.handle('automation:reply', (event, reply) => {
+      const instance = play.sender(event);
+      if (instance) return play.reply(instance, reply);
       if (!trusted(event)) throw new Error('无效来源。');
       const item = pending.get(reply?.requestId); if (!item) return;
       clearTimeout(item.timer); pending.delete(reply.requestId);
@@ -257,8 +261,19 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         await delay(50);
       }
     }
+    const runtimeDirectory = join(__dirname, app.isPackaged ? '../../native-bin' : '../native-bin');
+    const play = new PlayManager(source, runtimeDirectory, async options => {
+      const { project, document: saved } = await reader.playSource(options);
+      const { mode, id } = project.manifest;
+      const assets = await new ImageAssetStore(runtime, project.path, permanentImages, mode === 'eggy' ? { project: id, stud } : undefined).list(true);
+      const document = adaptedDocument(resolveImageAssets(projectStrategy(mode).validate(saved), assets), { width: 1280, height: 720 });
+      const skins = mode === 'eggy' ? await renderBindings(document, assets, project.path) : [];
+      return { project, document, assets, skins };
+    });
+    window.once('closed', () => play.close());
     const bridge = await startBridge(discoveryPath, async request => {
       const a = request.arguments;
+      if (request.name === 'uie.play.execute') return play.execute(request.playOwner, a.source);
       if (request.name === 'uie.project.open') {
         if (typeof a.path !== 'string' || !isAbsolute(a.path)) throw new Error('path 必须是 UIEditorWorkspace 的绝对路径。');
         const project = await openProject(a.path);
@@ -355,6 +370,12 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     window.on('closed', () => { cancelAutomation(); bridge.close(); });
     window.webContents.on('render-process-gone', cancelAutomation);
     ipcMain.handle('automation:invoke', async (event, input) => {
+      const instance = play.sender(event);
+      if (instance && input.operation === 'play:load') {
+        const { project, document, assets } = instance.snapshot;
+        return { name: instance.name, mode: project.manifest.mode, projectId: project.manifest.id, document, assets };
+      }
+      if (instance && input.operation === 'play:ready') return instance.pending?.id === 'ready' && instance.pending.finish();
       const preview = previews.get(event.sender);
       if (preview && event.senderFrame === event.sender.mainFrame && new URL(event.senderFrame.url).searchParams.get('uiePreview') === '1') {
         if (input?.operation === 'preview:document') return preview.document;
@@ -482,29 +503,33 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         default: throw new Error('不支持的自动化操作。');
       }
     });
-    const runtimeManager = new RuntimeManager(join(__dirname, app.isPackaged ? '../../native-bin' : '../native-bin'), (session, error, logs) => {
+    const runtimeManager = new RuntimeManager(runtimeDirectory, (session, error, logs) => {
       if (!window.isDestroyed()) window.webContents.send('runtime:ended', { session, error, logs });
     });
     const stopRuntime = () => runtimeManager.abort();
     window.on('closed', stopRuntime);
     window.webContents.on('render-process-gone', stopRuntime);
     ipcMain.handle('runtime:start', async (event, document) => {
-      if (!trusted(event) || !activeProject) return { ok: false, error: '无效的运行来源。' };
-      const project = activeProject;
+      const instance = play.sender(event);
+      const project = instance?.snapshot.project ?? activeProject;
+      if (!project || (!instance && !trusted(event))) return { ok: false, error: '无效的运行来源。' };
       try {
-        const value = await runtimeManager.start(project.manifest.mode, document, () => new ImageAssetStore(runtime, project.path, permanentImages).list(),
+        const value = instance ? await instance.manager.start(project.manifest.mode, instance.snapshot.document,
+          async () => instance.snapshot.assets, async () => instance.snapshot.skins) : await runtimeManager.start(project.manifest.mode, document, () => new ImageAssetStore(runtime, project.path, permanentImages).list(),
           project.manifest.mode === 'eggy' ? renderBindings : undefined);
         return { ok: true, value };
       } catch (error) { return { ok: false, error: describeError(error), logs: error instanceof RuntimeError ? error.logs : [] }; }
     });
     ipcMain.handle('runtime:command', async (event, argument) => {
-      if (!trusted(event)) return { ok: false, error: '无效的运行来源。' };
-      try { return { ok: true, value: await runtimeManager.command(argument?.session, argument?.command) }; }
+      const manager = play.sender(event)?.manager ?? (trusted(event) ? runtimeManager : null);
+      if (!manager) return { ok: false, error: '无效的运行来源。' };
+      try { return { ok: true, value: await manager.command(argument?.session, argument?.command) }; }
       catch (error) { return { ok: false, error: describeError(error), logs: error instanceof RuntimeError ? error.logs : [] }; }
     });
     ipcMain.handle('runtime:stop', async (event, id) => {
-      if (!trusted(event)) return { ok: false, error: '无效的运行来源。' };
-      try { await runtimeManager.stop(id); return { ok: true, value: null }; }
+      const manager = play.sender(event)?.manager ?? (trusted(event) ? runtimeManager : null);
+      if (!manager) return { ok: false, error: '无效的运行来源。' };
+      try { await manager.stop(id); return { ok: true, value: null }; }
       catch (error) { return { ok: false, error: describeError(error) }; }
     });
     ipcMain.on('document:dirty', (event, value) => { if (trusted(event) && typeof value === 'boolean') dirty = value; });
@@ -523,6 +548,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     function handle<T>(channel: string, action: (argument: unknown) => Promise<T>) {
       const assetRead = ['images:skins', 'images:skin-images', 'images:skin', 'project:list-types', 'images:list', 'images:folders', 'document:list-assets', 'document:preview-asset', 'project:list-styles', 'project:preview-style'].includes(channel);
       ipcMain.handle(channel, async (event, argument): Promise<Result<T>> => {
+        const instance = play.sender(event);
+        if (instance && channel === 'images:skin-images') return { ok: true, value: instance.snapshot.skins as T };
         if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== source) return { ok: false, error: '无效的操作来源。' };
         if (!assetRead && busy) return { ok: false, error: '正在处理工程，请稍后重试。' };
         if (!assetRead) busy = true;
@@ -766,12 +793,13 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       return { path, warnings };
     });
     handle('images:skins', async input => currentLibrary(input as UIDocument['skinDrafts']));
-    async function renderBindings(input: unknown, snapshot?: ImageAsset[]) {
-      const document = projectStrategy(requireProject().manifest.mode).validate(input);
+    async function renderBindings(input: unknown, snapshot?: ImageAsset[], referenceWorkspace?: string) {
+      const mode = referenceWorkspace ? 'eggy' : requireProject().manifest.mode;
+      const document = projectStrategy(mode).validate(input);
       const result: SkinRender[] = [];
       if (!hasSkins(document)) return result;
-      const workspace = skinWorkspace();
-      const { entries } = await skinLibrary(workspace, document.skinDrafts, false, undefined, requireProject().manifest.mode === 'mini' ? 'mini' : 'eggy');
+      const workspace = referenceWorkspace ?? skinWorkspace();
+      const { entries } = await skinLibrary(workspace, document.skinDrafts, false, undefined, mode === 'mini' ? 'mini' : 'eggy');
       checkReferences(document.root, entries.map(e => e.skin));
       const assets = snapshot ?? await imageStore().list();
       const batch: SkinBatch = {};
@@ -785,7 +813,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
             let png = cache.get(key);
             if (!png) {
               const root = sources.get(binding.skinId)!.get(item.imageId)!;
-              try { png = await renderSkin(workspace, root, px, py, assets, batch); }
+              try { png = await renderSkin(workspace, root, px, py, assets, batch, !!referenceWorkspace); }
               catch (error) { throw Error(`${label} / ${item.key} (${px}×${py})：${error}`); }
               cache.set(key, png);
             }
@@ -804,7 +832,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     const rendered = new Map<string, string>();
     const baking = new Map<string, Promise<Buffer>>();
     let renderedBytes = 0;
-    async function renderSkin(workspace: string, root: UINode, width: number, height: number, assets: ImageAsset[], batch?: SkinBatch) {
+    async function renderSkin(workspace: string, root: UINode, width: number, height: number, assets: ImageAsset[], batch?: SkinBatch, reference = false) {
       const frame = skinFrame(root, width, height, assets);
       const byName = allNodes(frame.source).some(n => n.properties.SortOrder === 'Name');
       const digest = createHash('sha256').update(JSON.stringify([workspace, width, height, frame.source],
@@ -812,7 +840,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       for (const asset of frame.assets) digest.update(asset.previewImage.dataUrl);
       const key = digest.digest('hex');
       const hit = rendered.get(key);
-      if (workspace !== skinWorkspace()) throw new Error('工程已切换。');
+      if (!reference && workspace !== skinWorkspace()) throw new Error('工程已切换。');
       if (hit) return hit;
       let pending = baking.get(key);
       if (!pending) {
@@ -820,7 +848,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         baking.set(key, pending);
       }
       const png = await pending;
-      if (workspace !== skinWorkspace()) throw new Error('工程已切换。');
+      if (!reference && workspace !== skinWorkspace()) throw new Error('工程已切换。');
       if (png.length > 8 * 1024 * 1024) throw new Error('皮肤图片超过 8 MiB。');
       if (!nativeImage.createFromBuffer(png).toBitmap().some((byte, index) => index % 4 === 3 && byte))
         throw Error('皮肤成图完全透明，请检查图层与尺寸。');
