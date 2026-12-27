@@ -24,11 +24,16 @@ const panel = strategy.createNode('EUILayout'), list = strategy.createNode('EUIL
 Object.assign(panel.properties, { Rotation: 90, Scale: { x: 1, y: 1.5 }, Size: { x: 400, y: 400 } });
 Object.assign(list.properties, { Visible: false, Position: { x: 200, y: 200 }, Size: { x: 300, y: 400 } });
 list.name = 'List';
-const content = strategy.createNode('EUIImage');
-content.properties.Size = { x: 300, y: 800 };
+const content = strategy.createNode('EUIListLayout');
+Object.assign(content.properties, { Size: { x: 300, y: 0 }, AutomaticSize: true, FillDirection: 0, Wraps: true, Padding: { x: 0, y: 10 } });
+const heading = strategy.createNode('EUITextLabel'), sword = strategy.createNode('EUIImage');
+Object.assign(heading.properties, { Size: { x: 300, y: 50 }, Text: '武器图鉴' });
+sword.name = 'SwordTemplate';
+Object.assign(sword.properties, { Size: { x: 100, y: 140 }, Visible: false });
+content.children.push(heading);
 list.children.push(content);
 panel.children.push(list);
-doc.root.children.push(open, inert, panel);
+doc.root.children.push(open, inert, panel, sword);
 const template = strategy.createNode('EUILayout');
 template.name = 'RowTemplate';
 template.properties.Size = { x: 210, y: 80 };
@@ -60,6 +65,13 @@ for (const type of ['EUILoadingBar', 'EUIProgressTimer']) {
   }
 }
 doc.scripts.integration = `local root = ...
+local atlas = root:FindFirstChild("List", true):GetChildren()[1]
+local template = root:FindFirstChild("SwordTemplate")
+for i = 1, 15 do
+    local card = template:Clone(true, atlas)
+    card.Name, card.LayoutOrder, card.Visible = "Sword"..i, i, true
+end
+assert(atlas.Size.y == 800)
 root:FindFirstChild("Open").OnClicked:Connect(function()
     local list = root:FindFirstChild("List", true)
     list.Visible = true
@@ -148,6 +160,7 @@ try {
     { action: 'scroll', id: list.id, to: { y: 100 } },
   ] });
   const viewport = page.getByTestId('ui-artboard').locator(`[data-node-id="${list.id}"] > [data-eui-scroll]`);
+  assert.equal(await viewport.evaluate(el => el.scrollHeight - el.clientHeight), 400);
   await viewport.waitFor();
   assert.ok((await background(open.id)).includes(preview));
   assert.equal(await background(inert.id), 'none');

@@ -46,6 +46,37 @@ test('AutomaticSize 制作、旧版加载、网格换轴与导出', async () => 
   assert.equal(old.children[0].properties.AutomaticSize,false);
 });
 
+test('Lua 网格嵌套、间距变化、手动布局与列表换轴', async t => {
+  const runtime = new RuntimeManager(resolve('native-bin'), () => {});
+  t.after(() => runtime.abort());
+  const doc = strategy.createDocument('Grid');
+  const list = strategy.createNode('EUIListLayout'), grid = strategy.createNode('EUIGridLayout');
+  list.properties.AutomaticSize = true;
+  Object.assign(grid.properties, {AutomaticSize:true, Size:{x:320,y:0}, CellSize:{x:100,y:55}, CellPadding:{x:10,y:10}});
+  for (let i = 0; i < 4; i++) grid.children.push(strategy.createNode('EUILayout'));
+  list.children.push(grid);
+  doc.root.children.push(list);
+  doc.scripts.integration = `local root = ...
+    local list = root:GetChildren()[1]
+    local grid = list:GetChildren()[1]
+    assert(list.Size.y == 120 and grid:GetChildren()[1].Size.x == 100)
+    grid.CellPadding = Vector2.New(10,20)
+    assert(list.Size.y == 130)
+    grid.AutoLayout = false
+    grid:GetChildren()[4].Visible = false
+    assert(grid.Size.y == 130)
+    grid:ApplyLayout()
+    assert(list.Size.y == 55)
+    grid.AutoLayout = true
+    grid.FillDirection = 1
+    assert(grid.Size.x == 320)
+    grid.CellSize = Vector2.New(80,55)
+    list.FillDirection = 0
+    assert(list.Size.x == 260)`;
+  const {frame} = await runtime.start('eggy',doc,async () => []);
+  assert.deepEqual(frame.document.root.children[0].properties.Size,{x:260,y:55});
+});
+
 test('动态武器图鉴：标题独占行、隐藏单项克隆、清空与滚动范围刷新', async t => {
   const runtime = new RuntimeManager(resolve('native-bin'), () => {});
   t.after(() => runtime.abort());
