@@ -14,7 +14,7 @@ type Preview = { actions: NonNullable<RuntimeFrame['actions']>; businessIds: Run
 type Touch = { start: Vector2; moved: boolean; captures: { id: string; position: Vector2 }[] };
 
 export const EggyRuntime: PlatformRuntime = {
-  async start(directory, source, _assets, skins, loadPage) {
+  async start(directory, source, _assets, skins, _workspace, loadPage) {
     if ((source as { format?: string } | null)?.format !== 'eggy-ui') throw new Error('需要 EggyUI 界面。');
     const session = new EggySession(directory, strategy.validate(source), loadPage);
     try { return { session, frame: await session.start(skins) }; }

@@ -12,7 +12,7 @@ export interface RuntimeSession {
 
 export type EggyPageLoader = (name: string) => Promise<{document: import('../../src/shared/uiDocument').UIDocument; skins: SkinRender[]}>;
 export interface PlatformRuntime {
-  start(directory: string, source: unknown, assets: ImageAsset[], skins?: SkinRender[], loadPage?: EggyPageLoader): Promise<{ session: RuntimeSession; frame: RuntimeFrame }>;
+  start(directory: string, source: unknown, assets: ImageAsset[], skins?: SkinRender[], workspace?: string, loadPage?: EggyPageLoader): Promise<{ session: RuntimeSession; frame: RuntimeFrame }>;
 }
 
 export class RuntimeError extends Error {

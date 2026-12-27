@@ -528,7 +528,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       if (!project || (!instance && !trusted(event))) return { ok: false, error: '无效的运行来源。' };
       try {
         const value = instance ? await instance.manager.start(project.manifest.mode, instance.snapshot.document,
-          async () => instance.snapshot.assets, async () => instance.snapshot.skins) : await runtimeManager.start(project.manifest.mode, document, () => new ImageAssetStore(runtime, project.path, permanentImages).list(),
+          async () => instance.snapshot.assets, async () => instance.snapshot.skins, undefined, project.path) : await runtimeManager.start(project.manifest.mode, document, () => new ImageAssetStore(runtime, project.path, permanentImages).list(),
           project.manifest.mode === 'eggy' ? renderBindings : undefined,
           project.manifest.mode === 'eggy' ? async name => {
             const matches = (await listDocumentAssets(project.path)).filter(asset => asset.name === name);
@@ -536,7 +536,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
             const document = await readDocument(matches[0].path, 'eggy');
             if (document.name !== name) throw Error('文件与页面名称不一致 ' + name);
             return { document, skins: await renderBindings(document) };
-          } : undefined);
+          } : undefined, project.path);
         return { ok: true, value };
       } catch (error) { return { ok: false, error: describeError(error), logs: error instanceof RuntimeError ? error.logs : [] }; }
     });
