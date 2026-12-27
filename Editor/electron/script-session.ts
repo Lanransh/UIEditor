@@ -3,11 +3,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { isAbsolute } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { allNodes, findNode, findParent, type UINode, type UIDocument, type PageImage, type Skin } from '../src/shared/uiDocument';
+import { describeImage, imageKey, imageKeys, imageOutput, imageReferences } from './image-keys';
+import { safeFileName } from './documents';
 import { checkImageKey, imageFields } from '../src/shared/pageImages';
 import { projectStrategy, robloxStrategy } from '../src/editor/roblox';
 import { cloneNode } from '../src/editor/commands';
 import { skinSize, validateSkin } from '../src/editor/skinBake';
-import { references, type SkinLibrary } from '../src/shared/skinBinding';
+import type { SkinLibrary } from '../src/shared/skinBinding';
 import { nodeTree, type AutomationRequest } from '../src/shared/automation';
 import { validateTool } from '../src/shared/automation-tools';
 import type { ImageAsset } from '../src/shared/imageAssets';
@@ -64,15 +66,25 @@ function refFor(s: Snapshot) {
   return s.relativePath && s.document ? { projectId: s.projectId, documentId: s.document.id, library: s.library ?? 'project' } : null;
 }
 
-export function resources(doc: UIDocument, mode: string, view = 'design') {
+export function pageImage(item: PageImage, library?: SkinLibrary, assets?: ImageAsset[]) {
+  if (item.kind==='image') {
+    const asset=assets?.find(a=>a.id===item.assetId);
+    return { ...item, kind:'file', sourceKey:asset && imageKey(asset.previewImage.name) };
+  }
+  const skin=library?.entries.find(e=>e.skin.id===item.skinId)?.skin;
+  return { key:item.key, kind:'procedural', size:item.size, sourceKey:library?.keys?.[item.skinId],
+    output:skin?.images.find(i=>i.id===item.imageId)?.name };
+}
+
+export function resources(doc: UIDocument, mode: string, view = 'design', library?: SkinLibrary, assets?: ImageAsset[]) {
   const entries = doc.root.imageResources ?? [];
   const issues: string[] = [];
-  const images: object[] = entries.filter(i => i.kind === 'image');
-  const skins: object[] = entries.filter(i => i.kind === 'skin');
+  const images: object[] = entries.map(item=>pageImage(item,library,assets));
   for (const node of allNodes(doc.root)) {
-    if (node.imageAssetId) images.push({kind:'image',nodeId:node.id,assetId:node.imageAssetId});
-    for (const binding of node.assetBindings ?? []) images.push({...binding,kind:'image',nodeId:node.id});
-    for (const image of node.skinBinding?.images ?? []) skins.push({...image,kind:'skin',skinId:node.skinBinding!.skinId,nodeId:node.id});
+    if (node.imageAssetId) images.push({kind:'file',nodeId:node.id,assetId:node.imageAssetId});
+    for (const binding of node.assetBindings ?? []) images.push({...binding,kind:'file',nodeId:node.id});
+    for (const image of node.skinBinding?.images ?? []) images.push({key:image.key,field:image.field,kind:'procedural',
+      sourceKey:library?.keys?.[node.skinBinding!.skinId],nodeId:node.id});
     for (const [field,key] of Object.entries(node.imageFields ?? {})) {
       if (!entries.some(item => item.key === key)) issues.push(node.id+'.'+field+' 缺少图片 '+key);
     }
@@ -81,7 +93,7 @@ export function resources(doc: UIDocument, mode: string, view = 'design') {
       if (value) images.push({nodeId:node.id,field,value});
     }
   }
-  return {images,skins,issues,view};
+  return {images,issues,view};
 }
 
 export class ScriptSession {
@@ -213,8 +225,8 @@ export class ScriptSession {
         n.imageFields ??= {};
         if (a === false) delete n.imageFields[field];
         else {
-          checkImageKey(a);
-          if (!doc.root.imageResources?.some(item=>item.key===a)) throw Error('请先登记图片：' + a);
+          checkImageKey(a,this.current!.projectType);
+          if (!doc.root.imageResources?.some(item=>item.key===a)) await this.images('setImage',a,undefined,undefined);
           n.imageFields[field] = a;
         }
         if (!Object.keys(n.imageFields).length) delete n.imageFields;
@@ -235,25 +247,23 @@ export class ScriptSession {
     const doc = await this.doc(), entries = doc.root.imageResources ?? [];
     const item = entries.find(i=>i.key===a);
     if (op==='setImage' || op==='beginImage') {
-      checkImageKey(a);
+      checkImageKey(a,this.current!.projectType);
       const kind=op==='setImage' && typeof b==='string' ? 'image' : 'skin';
-      if (item && item.kind!==kind) {
+      if (item && (op==='beginImage'||b!==undefined) && item.kind!==kind) {
         const existing=item.kind==='image'?'普通图片':'程序贴图';
         throw Error('图片 Key 冲突：'+a+' 已用于'+existing+'，请另选英文 Key。');
       }
     }
-    if (op === 'getImage') return item ?? null;
-    if (op === 'getImages') return entries;
-    if (op === 'resources') {
+    if (op==='getImage' || op==='getImages' || op==='resources') {
+      if (op==='getImage' && !item) return null;
+      const library=await this.librarySkins();
+      const assets:ImageAsset[]=await this.invoke('script.assets');
+      if (op==='getImage') return pageImage(item!,library,assets);
+      if (op==='getImages') return entries.map(entry=>pageImage(entry,library,assets));
       const running = this.current!.state === 'runtime';
       if (a?.view === 'runtime' && !running) throw Error('请先运行界面。');
       const source = running && a?.view !== 'runtime' ? (await this.invoke('script.snapshot',{design:true})).document : doc;
-      return resources(source,this.current!.projectType,a?.view);
-    }
-    if (op === 'skinUses') {
-      const lib=await this.librarySkins();
-      const uses=[...lib.uses.filter(r=>r.documentId!==doc.id),...references(doc,null)].filter(r=>r.binding.skinId===a);
-      return {uses,complete:!lib.errors.length,errors:lib.errors};
+      return resources(source,this.current!.projectType,a?.view,library,assets);
     }
     if (op === 'layer') {
       if (!this.image || this.image.root) throw Error('需要一个根图层。');
@@ -264,11 +274,15 @@ export class ScriptSession {
       if (this.image) throw Error('不能嵌套贴图回调。');
       const shared = op === 'beginShared';
       this.image = {key:a,generation:randomUUID(),shared};
-      if (!b) return true;
-      const skinId = shared ? a : item?.kind==='skin' ? item.skinId : null;
-      const imageId = shared ? b : item?.kind==='skin' ? item.imageId : null;
+      if (!shared && !b) return true;
+      const library = await this.librarySkins();
+      const selected = shared ? imageKeys(await this.invoke('script.assets'),library).find(a) : undefined;
+      if (shared && (selected?.kind!=='skin' || selected.key!==a)) throw Error('找不到程序图片 Key：'+a);
+      const skinId = shared ? selected?.id : item?.kind==='skin' ? item.skinId : null;
       if (!skinId) throw Error('editImage 只支持程序贴图。');
-      const source = (await this.librarySkins()).entries.find(e=>e.skin.id===skinId)?.skin;
+      const source = library.entries.find(e=>e.skin.id===skinId)?.skin;
+      if (!source) throw Error('程序图片不存在：'+a);
+      const imageId = shared ? imageOutput(source,b).id : item?.kind==='skin' ? item.imageId : undefined;
       const root = source?.images.find(i=>i.id===imageId)?.root;
       if (!root) throw Error('缺少源图层。');
       this.image = {...this.image, imageId,source,root:structuredClone(root),before:JSON.stringify(root)};
@@ -278,7 +292,7 @@ export class ScriptSession {
       this.modify();
       doc.root.imageResources = entries.some(i=>i.key===entry.key)
         ? entries.map(i=>i.key===entry.key ? entry : i) : [...entries,entry];
-      return entry;
+      return pageImage(entry);
     };
     if (op==='finishImage') {
       const img = this.image;
@@ -289,31 +303,42 @@ export class ScriptSession {
       const old = entries.find(i=>i.key===img.key);
       const src = old?.kind==='skin' ? old : undefined;
       const previous = lib.entries.find(e=>e.skin.id===(img.source?.id ?? src?.skinId));
+      const name = this.current!.projectType==='eggy' ? img.key : doc.name+'_'+img.key;
       const exclusive = previous && !lib.errors.length && previous.skin.images.length===1 &&
-        previous.skin.name===doc.id+'_'+img.key && entries.filter(i=>i.kind==='skin' && i.skinId===previous.skin.id).length===1 &&
+        (this.current!.projectType==='eggy' ? lib.keys?.[previous.skin.id]===name : previous.skin.name===name) && entries.filter(i=>i.kind==='skin' && i.skinId===previous.skin.id).length===1 &&
         lib.uses.every(u=>u.binding.skinId!==previous.skin.id || u.documentId===doc.id);
       const dims = img.root.properties.Size as any;
       const size = b ?? img.source?.size ?? {width:dims?.x.scale===0 && dims.x.offset,height:dims?.y.scale===0 && dims.y.offset};
       const id = img.shared || exclusive ? previous!.skin.id : randomUUID();
       const imageId = img.shared ? img.imageId! : exclusive ? previous!.skin.images[0].id : randomUUID();
       const source: Skin = img.shared ? {...img.source!, images:img.source!.images.map(i=>i.id===imageId?{...i,root:img.root!}:i)}
-        : {format:'ui-skin',version:1,id,name:doc.id+'_'+img.key,size:skinSize(size.width,size.height),
+        : {format:'ui-skin',version:1,id,name,size:skinSize(size.width,size.height),
            images:[{id:imageId,name:img.key,root:img.root}]};
-      const skin = validateSkin(source,await this.invoke('script.assets'));
+      const assets: ImageAsset[] = await this.invoke('script.assets');
+      const skin = validateSkin(source,assets);
+      if (this.current!.projectType==='eggy') {
+        const index = imageKeys(assets,lib);
+        if (previous) index.check('skin',previous.skin.id);
+        if (!img.shared && !exclusive) {
+          const taken = index.find(name);
+          if (taken) throw Error('图片 Key 冲突：'+taken.path+' 已存在，请复用或换新 Key。');
+          if (safeFileName(name.trim())!==name) throw Error('图片 Key 不能用作文件名。');
+        }
+      }
       if (!img.shared && src && previous) {
         const oldRoot = previous.skin.images.find(i => i.id === src.imageId)?.root;
         const shape = (node: UINode): object => {
           const {id,children,...fields} = node;
           return {...fields,children:children.map(shape)};
         };
-        if (oldRoot && isDeepStrictEqual(skin.size,src.size) && isDeepStrictEqual(shape(oldRoot),shape(skin.images[0].root))) return src;
+        if (oldRoot && isDeepStrictEqual(skin.size,src.size) && isDeepStrictEqual(shape(oldRoot),shape(skin.images[0].root))) return pageImage(src,lib);
       }
       doc.skinDrafts = [...(doc.skinDrafts ?? []).filter(d=>d.skin.id!==id),{skin,base:previous?.skin.id===id?previous.base:null}];
       if (img.shared) {this.modify();return true;}
       const saved=bind({key:img.key,kind:'skin',skinId:id,imageId,size:skin.size});
       return img.before!==undefined ? true : saved;
     }
-    checkImageKey(a);
+    checkImageKey(a,this.current!.projectType);
     if (op==='removeImage') {
       if (!item) return false;
       const uses=allNodes(doc.root).flatMap(n=>Object.entries(n.imageFields??{})
@@ -328,11 +353,21 @@ export class ScriptSession {
       const assets: ImageAsset[]=await this.invoke('script.assets');
       const matches=assets.filter(x=>x.id===b || (x.library==='project' && [x.folder,x.previewImage.name].filter(Boolean).join('/')===b));
       if (matches.length!==1 || b.split(/[\\/]/).includes('..')) throw Error('图片不存在或路径不唯一：'+b);
+      if (this.current!.projectType==='eggy') imageKeys(assets,await this.librarySkins()).check('image',matches[0].id,a);
       return bind({key:a,kind:'image',assetId:matches[0].id});
     }
-    const skin=(await this.librarySkins()).entries.find(e=>e.skin.id===b.skinId)?.skin;
-    if (!skin?.images.some(i=>i.id===b.imageId)) throw Error('无效皮肤来源。');
-    return bind({key:a,kind:'skin',skinId:skin.id,imageId:b.imageId,size:c ?? skin.size});
+    const library=await this.librarySkins();
+    const source=imageKeys(await this.invoke('script.assets'),library).find(a);
+    if (!source || source.key!==a) throw Error('找不到工程图片 Key：'+a);
+    if (b!==undefined && (!b || typeof b!=='object' || Object.keys(b).some(key=>key!=='output')))
+      throw Error('复用图片请传 Key，多输出时指定 {output=名称}。');
+    if (source.kind==='image') {
+      if (b?.output!==undefined || c!==undefined) throw Error('文件图片不能指定程序输出或烘焙尺寸。');
+      return bind({key:a,kind:'image',assetId:source.id});
+    }
+    const skin=library.entries.find(e=>e.skin.id===source.id)!.skin;
+    const output=imageOutput(skin,b?.output);
+    return bind({key:a,kind:'skin',skinId:skin.id,imageId:output.id,size:c ?? skin.size});
   }
 
   private async state() {
@@ -389,7 +424,7 @@ export class ScriptSession {
           runtime:{...runtime,mouseTools:runtime.mouseTools?.map((v:string)=>v.replace('uie.runtime.','ui:'))},
           luauAuthor:authoring,projectStyles:'editor.styles.list(), parent:insertStyle(name), editor.styles.save(name,node)',
           imageAssets:{tools:imageAssets.tools.map((v:string)=>v.replace('uie.','editor.')),bind:'ui:setImage(key,source); node:setImage(key,field)'},
-          ...(skins && {skins:{format:skins.format,version:skins.version,nodeTypes:skins.nodeTypes,nodes:skins.nodes,size:skins.size,preview:'editor.skins.preview'}}),
+          ...(skins && {images:{kinds:['file','procedural'],nodeTypes:skins.nodeTypes,nodes:skins.nodes,size:skins.size,preview:'editor.images.preview'}}),
           imageFields:Object.fromEntries(types.map((t:string)=>[t,imageFields(t,caps.projectType)]))};
       }
     }
@@ -427,34 +462,78 @@ export class ScriptSession {
         return this.invoke('uie.styles.save',{...this.stamp(),id:b.id,name:a});
       }
     }
-    if(group==='skins') {
-      const opts=op==='list'?a:b;
+    if(group==='images') {
+      const opts=op==='list'||op==='conflicts'?a:b;
       const from=opts?.project ? await this.scope({project:opts.project}) : undefined;
-      if(op==='list'||op==='get') {
-        const {entries,errors}:Pick<SkinLibrary,'entries'|'errors'>=from?await this.invoke('script.sourceSkins',from):await this.librarySkins();
-        const available=entries.filter(e=>!e.removed);
-        if(op==='get') return available.find(e=>e.skin.id===a)?.skin;
-        const {query='',offset=0,limit=50}=opts??{};
-        if(typeof query!=='string'||!Number.isInteger(offset)||offset<0||!Number.isInteger(limit)||limit<1||limit>200) throw Error('皮肤查询参数无效。');
-        const drafts=from?[]:(await this.snapshot()).document?.skinDrafts??[];
-        const matches=available.filter(e=>e.skin.name.toLowerCase().includes(query.toLowerCase()));
-        const items=matches.slice(offset,offset+limit).map(({skin})=>({id:skin.id,name:skin.name,size:skin.size,
-          draft:drafts.some(d=>d.skin.id===skin.id),images:skin.images.map(({id,name})=>({id,name}))}));
-        return {items,errors,total:matches.length,nextOffset:offset+limit<matches.length?offset+limit:null};
+      if (from && op==='delete') throw Error('仅可删除当前工程的图片。');
+      const {library,assets}: {library:SkinLibrary;assets:ImageAsset[]} = from
+        ? await this.invoke('script.sourceSkins',from)
+        : {library:await this.librarySkins(),assets:await this.invoke('script.assets')};
+      const index=imageKeys(assets,library);
+      const describe=(row:typeof index.selected[number])=>describeImage(row,library,assets);
+      const {errors}=library;
+      if (op==='conflicts') {
+        const conflicts=index.conflicts.map(({key,selected,others})=>({key,selected:describe(selected),others:others.map(describe)}));
+        return {conflicts,count:conflicts.length,complete:!errors.length,errors};
       }
-      if(op==='preview') {
+      if (op==='list') {
+        const {query='',kind,offset=0,limit=50}=opts??{};
+        if(typeof query!=='string'||(kind!==undefined&&!['file','procedural'].includes(kind))||
+          !Number.isInteger(offset)||offset<0||!Number.isInteger(limit)||limit<1||limit>200) throw Error('图片查询参数无效。');
+        const matches=index.selected.map(describe).filter(row=>(!kind||row.kind===kind) &&
+          (row.key+' '+row.name+' '+row.path).toLowerCase().includes(query.toLowerCase()));
+        return {items:matches.slice(offset,offset+limit),errors,total:matches.length,nextOffset:offset+limit<matches.length?offset+limit:null};
+      }
+      if (typeof a!=='string'||!a) throw Error('需要图片 Key。');
+      const source=index.find(a);
+      if (!source || source.key!==a) {
+        if (op==='get') return null;
+        throw Error('找不到工程图片 Key：'+a);
+      }
+      if (op==='get') {
+        const info=describe(source);
+        if (source.kind==='image') return info;
+        const skin=library.entries.find(e=>e.skin.id===source.id)!.skin;
+        return {...info,layers:skin.images.map(({name,root})=>({name,root}))};
+      }
+      if (op==='references'||op==='delete') {
+        const current=from ? null : await this.snapshot();
+        const doc:UIDocument|null|undefined=current?.state==='runtime' ? (await this.invoke('script.snapshot',{design:true})).document : current?.document;
+        const report=imageReferences(source,library,doc);
+        if (op==='references') return report;
+        if (!report.complete) throw Error('引用扫描不完整，不能删除：'+errors.join('、'));
+        if (index.conflicts.some(group=>group.selected===source)) throw Error('请先解决图片 Key 冲突。');
+        if (source.kind==='image') throw Error('文件图片由原图资产库管理，不能通过脚本删除。');
+        if (!doc) throw Error('请先打开可写界面。');
+        if (report.count) throw Error(a+' 仍有引用：'+report.count+' 处。');
+        if (library.uses.some(r=>r.binding.skinId===source.id)) throw Error('请先保存解除引用的界面，再删除程序图片。');
+        const entry=library.entries.find(e=>e.skin.id===source.id)!;
+        this.modify();
+        const drafts=(doc.skinDrafts??[]).filter(d=>d.skin.id!==source.id);
+        if (entry.base!==null) drafts.push({...entry,removed:true});
+        if (drafts.length) doc.skinDrafts=drafts;
+        else delete doc.skinDrafts;
+        return true;
+      }
+      if (op==='preview') {
+        if (source.kind==='image') {
+          const asset=assets.find(x=>x.id===source.id)!;
+          const [,mimeType,data]=/^data:([^;]+);base64,(.+)$/.exec(asset.previewImage.dataUrl)!;
+          return [this.picture(data,{mimeType,key:a})];
+        }
         if((b?.width===undefined)!==(b?.height===undefined)) throw Error('请同时提供宽高。');
-        const {project,...params}=b??{};
-        const {previews}=from ? await this.invoke('script.sourceSkins',{...params,...from,preview:true,skinId:a})
-          : await this.invoke('uie.skins.preview',{...params,skinId:a});
-        return previews.map(({png,...info}:any)=>this.picture(png.replace(/^data:image\/png;base64,/,''),info));
+        const skin=library.entries.find(e=>e.skin.id===source.id)!.skin;
+        const params={skinId:source.id,width:b?.width,height:b?.height,imageId:b?.output===undefined?undefined:imageOutput(skin,b.output).id};
+        const {previews}=from ? await this.invoke('script.sourceSkins',{...params,...from,preview:true})
+          : await this.invoke('uie.skins.preview',params);
+        return previews.map(({png,imageId,...info}:any)=>this.picture(png.replace(/^data:image\/png;base64,/,''),{...info,key:a}));
       }
     }
     if(group==='assets') {
       if(op==='get'||op==='preview') {
         const {asset}=await this.invoke('uie.assets.get',{...await this.scope(b),id:a});
         const {previewImage,...meta}=asset;
-        if(op==='get') return {...meta,path:[meta.folder,previewImage.name].filter(Boolean).join('/'),hasPreview:!!previewImage?.dataUrl};
+        if(op==='get') return {...meta,key:imageKey(previewImage.name),path:[meta.folder,previewImage.name].filter(Boolean).join('/'),hasPreview:!!previewImage?.dataUrl};
         const [,mimeType,data]=/^data:(image\/[^;]+);base64,(.+)$/.exec(previewImage.dataUrl)!;
         return this.picture(data,{mimeType,name:meta.name});
       }
@@ -466,7 +545,7 @@ export class ScriptSession {
         let page=0;
         do {
           const r=await this.invoke('uie.assets.search',{...scope,library,query:op==='search'?a:'',offset:page,limit:200});
-          items.push(...r.assets); page=r.nextOffset;
+          items.push(...r.assets.map((item:{path:string})=>({...item,key:imageKey(item.path.split('/').pop()!)}))); page=r.nextOffset;
         } while(page);
         const prefix=folder?folder+'/':'';
         if(op==='folders') return [...new Set(items.map(i=>i.folder).filter(p=>p?.startsWith(prefix)).map(p=>prefix+p.slice(prefix.length).split('/')[0]))];
@@ -538,7 +617,7 @@ export class ScriptSession {
         if(a!=='source' && a!=='integration') throw Error('脚本类型无效。');
         if(op==='getScript') return d.scripts[a as 'source'|'integration'];
         this.modify(); d.scripts[a as 'source'|'integration']=b; return true;
-      case 'getImages': case 'getImage': case 'setImage': case 'removeImage': case 'resources': case 'skinUses':
+      case 'getImages': case 'getImage': case 'setImage': case 'removeImage': case 'resources':
       case 'beginImage': case 'beginShared': case 'layer': case 'finishImage': return this.images(op,a,b,c);
     }
     const fresh=await this.external();

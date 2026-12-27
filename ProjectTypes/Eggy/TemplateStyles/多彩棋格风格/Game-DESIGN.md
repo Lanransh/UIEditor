@@ -19,7 +19,7 @@
 
 [小型窗口](../template-references/小型窗口.json) 975×570、[中型窗口](../template-references/中型窗口.json) 1170×675、[大型窗口](../template-references/大型窗口.json) 1230×780 共用主面板、标题和关闭皮肤。标题高 105，关闭符号保留为原生文字。只取需要的组件，不重复加标题和关闭按钮。
 
-名称均以“多彩棋格 ”开头。下表列出初始稳定 ID，单张图片均为 `normal`（底图）。通过 `editor.skins.list()` 查名称，再用 `editor.skins.get(id)` 核对工程当前图片。绑定用实际 ID。
+名称均以“多彩棋格 ”开头。下表列出初始稳定 ID，单张图片均为 `normal`（底图）。通过 `editor.images.list()` 查名称，再用 `editor.images.get(key)` 核对工程当前图片。绑定用文件 Key。
 
 | 名称后缀 | 皮肤 ID | 用途与模板 |
 | --- | --- | --- |
@@ -39,8 +39,8 @@
 ## 复用与脚本
 
 - 外观一致直接绑定，文字、图标和动作各自独立。尺寸变化先按目标尺寸预览圆角、边框、棋格密度、高光和裁切。不同尺寸共用源，上传回执按同工程成图内容复用。
-- 独立新造型用 `u:setImage(key,build,size)` 制作。修改共享源前用 `u:skinUses(skinId)` 核对完整引用并列出待重导界面。
-- 在 `uie.execute` 中取 `local u = editor.ui`，用 `u:setImage(key,{skinId=s,imageId=i},size)` 登记英文键。静态图用 `node:setImage(key,"Image")`，按钮用 `button:setImage(key,"NormalImage")`。按下或禁用外观不同时再加图，保留禁用逻辑。
+- 独立新造型用 `u:setImage(key,build,size)` 制作。修改共享源前用 `editor.images.references(key)` 核对完整引用并列出待重导界面。
+- 在 `uie.execute` 中取 `local u = editor.ui`，用 `u:setImage(key,{output=name},size)` 登记英文键。静态图用 `node:setImage(key,"Image")`，按钮用 `button:setImage(key,"NormalImage")`。按下或禁用外观不同时再加图，保留禁用逻辑。
 - 进度轨道为 790×90，内部 EUILoadingBar 控制 780×80 红色填充。用 Percent 和原生 Value 显示业务进度。需要填充贴图时可在 UI Root 登记额外键，脚本从 self.Root:GetAttribute(key) 取图赋给 Fill.Image，不把数值烘焙进图片。
 - 按[制作与自检](references/style-check.md)复查并保存副本，未经授权不改模板原件。
 

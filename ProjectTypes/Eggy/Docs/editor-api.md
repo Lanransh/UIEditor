@@ -2,7 +2,7 @@
 
 蛋仔工程使用世界编辑器状态同步（SE）。通过 UIEditor MCP 编辑 eggy-ui 设计，由 App 和 Kit 交付画布、皮肤和展示脚本。
 
-通过 `uie.execute` 执行 Lua 5.4，先读 `skills/ui-script-api/SKILL.md`。新界面统一用 `editor.ui:setImage(key,source)` 登记，再用 `node:setImage(key,field)` 绑定。普通图片和程序贴图的英文 Key 不得重名。动态取图用 `root:GetAttribute(key)`。解除默认字段后用 `editor.ui:removeImage(key)` 删除登记。下文 ui.nodes、ui.assets、ui.skins 属于兼容 Luau 片段，旧控件绑定仅用于维护存量界面。
+通过 `uie.execute` 执行 Lua 5.4，先读 `skills/ui-script-api/SKILL.md`。新界面统一用 `editor.ui:setImage(key,source)` 登记，再用 `node:setImage(key,field)` 绑定。优先通过 MCP 创建程序贴图，尽量避免手写 JSON。先查 `editor.images.conflicts()`。项目图片和程序贴图的 Key 取不含扩展名的文件名，在整个工程中唯一。同一文件可跨界面复用。按钮状态等内置外观可用 `root:GetAttribute(key)` 切换。业务图片用占位图，接入层传入图片 ID。解除默认字段后用 `editor.ui:removeImage(key)` 删除登记。下文 ui.nodes、ui.assets、ui.skins 属于兼容 Luau 片段，旧控件绑定仅用于维护存量界面。
 
 ## 用 editor.ui:export(options) 导出到蛋仔
 
@@ -60,7 +60,7 @@ print(button.id, skin.id, imageId)
 
 按钮会把当前状态颜色与底图逐通道相乘。上例用白色保留正常态原色，按下和禁用时保留默认染色作为反馈。即使共用正常图片，这两个状态也会分别使用 `ButtonPressColor` 和 `ButtonDisableColor`。如需保留对应图片原色，将相应颜色也设为白色。
 
-用 `editor.skins.preview(skinId,{imageId=imageId,width=300,height=80})` 只读查看，省略 imageId 返回全部图片。纹理用 `editor.assets.search` 查询本地资产，创建 ImageLabel 后调用 `skin.assets.apply(layer.id,assetId)`，显式设置 BackgroundTransparency、ScaleType 和 TileSize。凸点可选 `builtin:eggy:stud`、`Tile`、`UDim2.fromOffset(40,40)`。
+用 `editor.images.preview(key,{output=name,width=300,height=80})` 只读查看，省略 output 返回全部图片。纹理用 `editor.assets.search` 查询本地资产，创建 ImageLabel 后调用 `skin.assets.apply(layer.id,assetId)`，显式设置 BackgroundTransparency、ScaleType 和 TileSize。凸点可选 `builtin:eggy:stud`、`Tile`、`UDim2.fromOffset(40,40)`。
 
 通过 `ui.skins.list({name,offset,limit}).skins` 查找。用 `ui.skins.getBinding(nodeId)` 反查，`ui.skins.getBindings(skinId)` 返回 uses、complete 和 errors。修改前确认共享范围，使用 `ui.skins.get(skinId).getSource(imageId).nodes` 的 find、get 和 setProperties 精确定位。只改一个节点时，`local copy, ids = ui.skins.duplicate(skinId,newName)`，用 `ids[原图片ID]` 逐项重绑，保留 key 和 field。解除绑定用 `ui.skins.unbind(nodeId)`。保存解除引用后才可用 `skin.removeSource(imageId)` 或 `ui.skins.remove(skinId)`。修改随界面保存。
 
@@ -96,27 +96,24 @@ end
 
 从已登记的 Roblox 工程迁移时，用 `editor.assets.copy(sourceAssetId,{project=path})` 复制原图，path 取自 editor.project.list()。使用返回的 assetId。复制立即落盘，节点绑定随界面保存，两者都不上传。
 
-以下为 `uie.execute` 的 Lua 代码，假设 Coin、Buy 已存在，goldId、gemId 为目标库原图 ID，skinId、imageId 为已核对的皮肤及输出图 ID。
+以下为 `uie.execute` 的 Lua 代码，假设 Icon、Buy 已存在，项目根图片目录有 Placeholder.png，BuySurface.json 只有一张输出图。
 
 ```lua
 local u = editor.ui
-local icon = assert(u:find("Coin"))
+local icon = assert(u:find("Icon"))
 local button = assert(u:find("Buy"))
-u:setImage("CoinIcon", goldId)
-icon:setImage("CoinIcon", "Image")
-u:setImage("GemIcon", gemId)
-u:setImage("BuySurface", {skinId=skinId, imageId=imageId}, {width=300,height=80})
+u:setImage("Placeholder", "Placeholder.png")
+icon:setImage("Placeholder", "Image")
+u:setImage("BuySurface", {}, {width=300,height=80})
 button:setImage("BuySurface", "NormalImage")
 ```
 
-英文键在同一 UI Root 内唯一。用 `u:getImages()` 查登记，`u:resources()` 查引用，`icon:setImage(nil,"Image")` 解除字段绑定。确认无动态依赖后才用 `u:removeImage(key)` 移除登记。
+文件 Key 在整个工程内唯一，可跨界面复用同一文件。用 `u:getImages()` 查登记，`u:resources()` 查引用，`icon:setImage(nil,"Image")` 解除字段绑定。确认无动态依赖后才用 `u:removeImage(key)` 移除登记。
 
-静态图片无需初始化脚本。以下 View 代码按业务状态动态切图。
+商品图标在编辑器中先绑定占位图。在 BindControls 中保存 `self.Placeholder = self.Icon.Image`。接入层通过 State 提供图片 ID，Render 每次刷新都重新赋值。
 
 ```lua
-local key = isGem and "GemIcon" or "CoinIcon"
-icon.Image = assert(self.Root:GetAttribute(key), "缺少图片 " .. key)
-
+self.Icon.Image = state.icon and state.icon ~= "" and state.icon or self.Placeholder
 ```
 
 节点静态绑定使用 Image、NormalImage、PressImage 或 DisableImage。不要把 Base64、Custom 地址、路径或旧 eggyImages 写进字段。需要清空动态图片时赋空串。

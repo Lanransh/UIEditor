@@ -16,7 +16,7 @@
 
 - 从实际树和运行脚本核对控件、Title 等文字字段、Click 及底图。识别运行时创建的节点和脚本修改的属性，不能由保存格式推断运行语义。
 - 目标从 Mini 空白工程或已有目标界面开始。制作命令用 Luau，预览脚本按 Lua 5.4 骨架，普通按钮连接 Click。按当前能力核对每个属性，不套用 Roblox 或蛋仔模板。
-- Frame、ImageLabel、ImageButton、TextButton 每个宿主只绑一张底图。用 `u:setImage(key,{skinId=s,imageId=i})` 登记，`node:setImage(key,"base")` 绑定。保留动态文本、业务动作和子节点，不能将整个交互区域烘焙为图片。
+- Frame、ImageLabel、ImageButton、TextButton 每个宿主只绑一张底图。用 `u:setImage(key)` 登记，`node:setImage(key,"base")` 绑定。保留动态文本、业务动作和子节点，不能将整个交互区域烘焙为图片。
 - editor.assets.copy 只支持 Roblox → 蛋仔。迁入 Mini 时优先复用目标皮肤，或从有授权的原图按目标能力导入。多态按钮用单底图、Enabled 和可见子节点表达，无法复现的按压效果单列。
 - 需要导出原生列表时用带 UIListLayout 或 UIGridLayout 的 ScrollingFrame，装饰放在外层。预览脚本不支持克隆时用预建槽位，按业务 ID 刷新 Visible、Title、Enabled 和点击参数，说明容量限制。
 - Play 按节点 ID 激活 TextButton 或 ImageButton，坐标、拖动等不可验证项单列。先看皮肤预览再看整屏。导出时保留 mini-node-batches.json 和业务组件，编辑器预览不能证明客户端效果。

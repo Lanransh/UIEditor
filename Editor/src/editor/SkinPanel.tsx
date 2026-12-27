@@ -1,3 +1,4 @@
+import { SkinArt } from './Canvas';
 import { SkinStage } from './SkinStage';
 import { appearance } from './nodeAppearance';
 import { hostSizes } from '../shared/skinBinding';
@@ -14,21 +15,13 @@ import type { PropertyDefinition } from './strategy';
 type Props = { editor: DocumentEditor; field: ComponentType<{ name: string; definition: PropertyDefinition; value: PropertyValue;
   change(value: PropertyValue): void; disabled: boolean; robux: boolean }> };
 
-function Thumb({ skin, id }: { skin: Skin; id?: string }) {
-  const [failure, setFailure] = useState('');
-  const [url, setUrl] = useState('');
+function Thumb({ skin, id, assets, expanded }: { expanded?: boolean; skin: Skin; id?: string; assets: DocumentEditor['imageAssets'] }) {
   const source = id ? skin.images.find(i => i.id === id) : skin.images[0];
-  useEffect(() => {
-    if (!source) return;
-    let alive = true;
-    void window.imageAssets.renderSkin(source.root, skin.size.width, skin.size.height).then(r => {
-      if (alive) { setUrl(r.ok ? r.value : ''); setFailure(r.ok ? '' : r.error); }
-    });
-    return () => { alive = false; };
-  }, [source, skin.size]);
   if (!source) return <span>缺失 {id}</span>;
-  if (failure) return <small>{failure}</small>;
-  return url ? <img className="skin-thumb" alt={source?.name} src={url} /> : null;
+  const { width, height } = skin.size;
+  return <span className="skin-thumb" role="img" aria-label={source.name} style={{ position: 'relative', display: 'inline-block' }}>
+    <SkinArt root={source.root} width={width} height={height} assets={assets} scale={expanded ? Math.min(180 / width, 80 / height) : Math.min(64 / width, 38 / height)} />
+  </span>;
 }
 
 export function SkinPanel(props: Props) {
@@ -53,9 +46,9 @@ export function SkinPanel(props: Props) {
       return <span key={f}>{asset && <img src={asset.previewImage.dataUrl} alt={asset.name} />} {f} · {asset?.name ?? String(node.properties[f])}</span>;
     })}
     {skin && <><div className="skin-states">{binding?.images.map(i => <button key={i.key} aria-pressed={inspect === i.imageId}
-        onClick={() => setInspect(inspect === i.imageId ? '' : i.imageId)}><Thumb skin={skin} id={i.imageId} />
+        onClick={() => setInspect(inspect === i.imageId ? '' : i.imageId)}><Thumb assets={editor.imageAssets} skin={skin} id={i.imageId} />
         {i.field ?? (mini ? '底图' : i.key)}</button>)}</div>
-      {inspect && <div className="skin-inspect"><Thumb skin={skin} id={inspect} /></div>}
+      {inspect && <div className="skin-inspect"><Thumb expanded assets={editor.imageAssets} skin={skin} id={inspect} /></div>}
       <details><summary>共享 {uses.length} 处 {editor.document.skinDrafts?.some(d => d.skin.id === skin.id) && ' · 未保存'}</summary>
         {uses.map(r => <p key={r.file + '/' + r.nodeId}>{r.file ?? '当前'} · {r.path} · {r.size.x}×{r.size.y}</p>)}</details></>}
     {!!lib?.errors.length && <span>范围未核实 · {lib.errors.join('、')}</span>}
@@ -87,8 +80,6 @@ function SkinDialog({ editor, field: Field, close, local, picking }: Props & { p
   const [index, setIndex] = useState(0);
   const [selected, select] = useState('');
   const [error, setError] = useState('');
-  const [preview, setPreview] = useState('');
-  const [renderError, setRenderError] = useState('');
   const [query, setQuery] = useState('');
   const [replace, setReplace] = useState(false);
   const conflicts = mini && (node.imageAssetId || node.properties.Image) ? ['Image'] : links.flatMap(l => l.field && (node.assetBindings?.some(b => b.field === l.field) || node.properties[l.field]) ? [l.field] : []);
@@ -117,15 +108,6 @@ function SkinDialog({ editor, field: Field, close, local, picking }: Props & { p
       } else if (current) choose(current);
     });
   }, []);
-  useEffect(() => {
-    if (!image) return;
-    setPending(true);
-    let alive = true;
-    const frame = requestAnimationFrame(() => void window.imageAssets.renderSkin(image.root, sourceSize ? skin!.size.width : size.x, sourceSize ? skin!.size.height : size.y).then(result => {
-      if (alive) { setPending(false); setRenderError(result.ok ? '' : result.error); if (result.ok) setPreview(result.value); }
-    }));
-    return () => { alive = false; cancelAnimationFrame(frame); };
-  }, [image, size.x, size.y, sourceSize]);
   function create(tile = false, asset?: string) {
     if (!discard()) return;
     setChoosing(false);
@@ -149,8 +131,8 @@ function SkinDialog({ editor, field: Field, close, local, picking }: Props & { p
     setUndo([...undo.slice(-49), { draft, links }]);
     edit(next.skin); setDraft(next); setError('');
   }
-  function apply() {
-    if (!draft) return;
+  async function apply() {
+    if (!draft || !image || pending) return;
     try {
       if (mini && ![size.x, size.y].every(n => n >= 1 && n <= 4096)) throw Error('底图尺寸必须在 1–4096 像素内。');
       const skin = validateSkin(draft.skin, editor.imageAssets);
@@ -164,12 +146,18 @@ function SkinDialog({ editor, field: Field, close, local, picking }: Props & { p
         updated.properties[field] = '';
       }
       checkBinding(updated, next);
+      // Only bake on confirmation so transparent or oversized output still blocks applying.
+      setPending(true);
+      const result = await window.imageAssets.renderSkin(image.root, sourceSize ? skin.size.width : size.x, sourceSize ? skin.size.height : size.y);
+      if (!result.ok) throw Error(result.error);
+      if (!dialog.current?.open) return;
       const edited = JSON.stringify(library?.entries.find(e => e.skin.id === skin.id)?.skin) !== JSON.stringify(skin);
       editor.execute('应用皮肤', doc => ({ ...doc,
         ...(edited && { skinDrafts: [...(doc.skinDrafts ?? []).filter(d => d.skin.id !== skin.id), { ...draft, skin }] }),
         root: updateNode(doc.root, node.id, () => ({ ...updated, skinBinding: next })) }));
       close();
     } catch (cause) { setError(String(cause)); }
+    finally { setPending(false); }
   }
   const link = links.find(l => l.imageId === image?.id);
   function map(key: string, field?: string) {
@@ -177,18 +165,18 @@ function SkinDialog({ editor, field: Field, close, local, picking }: Props & { p
     if (mini && image) return setLinks([{ imageId: image.id, key: 'base' }]);
     if (image) setLinks([...links.filter(l => l !== link), { imageId: image.id, key, ...(field && { field }) }]);
   }
-  return <dialog ref={dialog} className="skin-dialog editor-fields" aria-label="工程皮肤" onCancel={e => { e.preventDefault(); if (discard()) close(); }} onKeyDown={e => e.stopPropagation()}>
-    <header><strong>{editor.document.name} / {node.name} / {skin?.name} · {size.x} × {size.y}</strong>
+  return <dialog ref={dialog} className="skin-dialog editor-fields" aria-label="工程皮肤" onCancel={e => { e.preventDefault(); if (!pending && discard()) close(); }} onKeyDown={e => e.stopPropagation()}>
+    <header inert={pending}><strong>{editor.document.name} / {node.name} / {skin?.name} · {size.x} × {size.y}</strong>
       <button disabled={!undo.length} onClick={() => {
         const { draft: prev, links: priorLinks } = undo.at(-1)!;
         setDraft(prev); setUndo(undo.slice(0, -1)); setIndex(Math.min(index, prev.skin.images.length - 1));
         setLinks(priorLinks); setError('');
       }}>撤销图层修改</button>
       <button onClick={() => { if (discard()) close(); }}>取消</button>
-      <button disabled={pending || !!renderError || !preview || !links.length || (!!conflicts.length && !replace)} onClick={apply}>
+      <button disabled={pending || !image || !links.length || (!!conflicts.length && !replace)} onClick={apply}>
         {choosing ? '应用到 ' + node.name : dirty && uses.length > 1 ? '应用到 ' + uses.length + ' 处' : '应用并返回'}</button></header>
-    {(error || renderError) && <div role="alert">{error || renderError}</div>}
-    <div className="skin-columns">
+    {error && <div role="alert">{error}</div>}
+    <div className="skin-columns" inert={pending}>
       <section>
         <button disabled={!library} onClick={() => create()}>＋ 新建皮肤</button>
         <select aria-label="从已有图片开始" value="" onChange={e => create(false, e.target.value)}>
@@ -200,7 +188,7 @@ function SkinDialog({ editor, field: Field, close, local, picking }: Props & { p
           {conflicts.map(f => <p key={f}>{f} · {String(node.assetBindings?.find(b => b.field === f)?.key ?? node.imageAssetId ?? node.properties[f]).slice(0, 80)}</p>)}</label>}
         <input aria-label="查找皮肤" placeholder="查找皮肤" value={query} onChange={e => setQuery(e.target.value)} />
         {library?.entries.filter(e => e.skin.name.includes(query)).map(e =>
-          <button key={e.skin.id} onDoubleClick={() => setCaption(true)} aria-pressed={skin?.id === e.skin.id} title={e.skin.id} onClick={() => { if (discard()) choose(e); }}><Thumb skin={e.skin} />{e.skin.name}
+          <button key={e.skin.id} onDoubleClick={() => setCaption(true)} aria-pressed={skin?.id === e.skin.id} title={e.skin.id} onClick={() => { if (discard()) choose(e); }}><Thumb assets={editor.imageAssets} skin={e.skin} />{e.skin.name}
             <small> {e.skin.size.width}×{e.skin.size.height} · {e.skin.images.length} 图 · {editor.skinLibrary?.uses.filter(r => r.binding.skinId === e.skin.id).length} 处</small></button>)}
         {binding && <><p>解绑将停止提供 {binding.images.map(i => i.key).join('、')}，请同步检查交互脚本。</p>
           <button onClick={() => { editor.editNode(node.id, ({ skinBinding: _, ...n }) => n, '解除皮肤'); close(); }}>解除绑定</button></>}
@@ -229,7 +217,7 @@ function SkinDialog({ editor, field: Field, close, local, picking }: Props & { p
             <button onClick={() => setCaption(!caption)}>{caption ? '仅底图' : '带文案'}</button>
             <button onClick={() => setBackground(background === '' ? '#fff' : background === '#fff' ? '#263449' : '')}>明暗背景</button>
             {[0, 1, 2].map(z => <button key={z} onClick={() => setZoom(z)}>{z ? z * 100 + '%' : '适应'}</button>)}</div>
-          <SkinStage editor={editor} root={image.root} layer={layer} select={select} preview={preview} caption={caption}
+          <SkinStage editor={editor} root={image.root} layer={layer} select={select} caption={caption}
             background={background} zoom={zoom} pending={pending} width={sourceSize ? skin.size.width : size.x} height={sourceSize ? skin.size.height : size.y} />
           {skin.images.length > 1 && <button disabled={choosing || !!link || !!library?.errors.length || library?.uses.some(r => r.binding.skinId === skin.id && r.binding.images.some(i => i.imageId === image.id))}
             title="请先解除已保存和当前引用" onClick={() => {

@@ -37,7 +37,19 @@ export function references(document: UIDocument, file: string | null) {
   visit(document.root, document.name);
   return rows;
 }
-export interface SkinLibrary { entries: SkinDraft[]; uses: ReturnType<typeof references>; errors: string[]; boundFile?: string }
+export function fileReferences(doc: UIDocument, file: string | null) {
+  const uses: { file: string | null; documentId: string; nodeId: string; path: string; assetId: string; key?: string }[] = [];
+  for (const node of allNodes(doc.root)) {
+    const row = { file, documentId: doc.id, nodeId: node.id, path: doc.name + ' / ' + node.name };
+    if (node.imageAssetId) uses.push({ ...row, assetId: node.imageAssetId });
+    for (const item of [...(node.assetBindings ?? []), ...(node.imageResources ?? [])]) {
+      if ('assetId' in item) uses.push({ ...row, assetId: item.assetId, key: item.key });
+    }
+  }
+  return uses;
+}
+
+export interface SkinLibrary { savedEntries?: SkinDraft[]; fileUses?: ReturnType<typeof fileReferences>; keys?: Record<string, string>; entries: SkinDraft[]; uses: ReturnType<typeof references>; errors: string[]; boundFile?: string }
 export function workingReferences(document: UIDocument, library?: SkinLibrary) {
   return [...(library?.uses ?? []).filter(row => row.file !== library?.boundFile), ...references(document, null)];
 }

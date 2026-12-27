@@ -1,27 +1,29 @@
 # 图片与样式
 
-资源图片和程序图片统一用 `ui:setImage` 登记，Key 属于当前 UI。新建程序图片传制作函数，局部修改用 `ui:editImage`。返回值中的 `kind="skin"` 和 `skinId` 表示程序图片及其源，交付时按图片说明，无需另建一套皮肤。
+工程图片统一从 `editor.images` 查询。列表中的 key 是工程图片 Key，kind 为 file（文件图片）或 procedural（程序图片）。`u:getImages()` 只列当前 UI 登记，sourceKey 对应工程图片，key 对应界面上的取图名。查引用、预览和删除请用 sourceKey。
 
 蛋仔中通过脚本新建 EUIImage 时 Color 默认为白色，新建 EUIButton 时三态染色默认为白色，ButtonText 为空。显式属性优先，已有节点绑定图片时保留原属性。
 
-同一 UI 内 Key 唯一，使用英文，按大小写匹配。资源图片与程序图片不能使用相同 Key，同类型可以更新。node:setImage(key,field?) 在可显示图片的节点上设置静态字段，nil 解除。蛋仔按钮可用 NormalImage、PressImage、DisableImage。可用 ui:resources({view="runtime"}) 读取运行时图片字段。素材、模板和程序图片列表按 offset、limit 分页。图片路径相对当前项目图片库，永久库用 ID。复制目前支持已登记 Roblox 工程到蛋仔。导入适用于 Roblox 和 Mini。
+蛋仔工程的项目图片和程序贴图用文件名去掉最后一个扩展名作为 Key，目录不参与。不同文件不能占用同一 Key，同一文件可跨界面复用。优先用脚本创建，避免手写文件。先检查冲突，登记时按列表返回的 key 原样填写。存量界面的旧登记保留。其他平台使用界面内唯一的英文 Key。
+
+node:setImage(key,field?) 在可显示图片的节点上设置静态字段，nil 解除。蛋仔按钮可用 NormalImage、PressImage、DisableImage。可用 ui:resources({view="runtime"}) 读取运行时图片字段。素材、模板和程序图片列表按 offset、limit 分页。图片路径相对当前项目图片库，永久库用 ID。复制目前支持已登记 Roblox 工程到蛋仔。导入适用于 Roblox 和 Mini。
 
 ```lua
 local u=editor.ui
-return {keys=u:getImages(),uses=u:resources(),assets=editor.assets.list({folder=""})}
+return {page=u:getImages(),project=editor.images.list(),conflicts=editor.images.conflicts()}
 ```
 
 | 调用 | 参数、约束与结果 |
 |---|---|
 | `ui:setImage(key, path)` | path 为当前 UI 所属工程图片库内含扩展名的相对路径，如 `Icons/Coin.png`。按完整路径解析唯一资产，返回含 key、kind、assetId 的绑定快照 |
 | `ui:setImage(key, assetId)` | 已知项目库或永久库的资产 ID 时可直接传入，返回与按路径登记相同的快照 |
-| `ui:setImage(key, build, size?)` | build 为同步制作函数，接收临时画布 canvas，返回一个可绘制的 Roblox UI 节点。整棵子树生成一张图。size 为 `{width,height}`，各为 1–4096 的整数像素，省略时要求返回节点具有明确的正整数固定像素宽高。成功返回含 key、skinId、imageId、尺寸的绑定快照 |
-| `ui:setImage(key, source, size?)` | 同一方法的复用形式。已有程序图片时传 `{skinId,imageId}`，无需重建。尺寸默认采用源设计尺寸，不同烘焙尺寸分别登记 |
+| `ui:setImage(key, build, size?)` | build 为同步制作函数，接收临时画布 canvas，返回一个可绘制的 Roblox UI 节点。整棵子树生成一张图。size 为 `{width,height}`，各为 1–4096 的整数像素，省略时要求返回节点具有明确的正整数固定像素宽高。返回 key、kind 和尺寸 |
+| `ui:setImage(key, options?, size?)` | 按工程 Key 复用图片。文件图片和单输出程序图片直接用 ui:setImage(key)。多个输出传 {output="名称"}，名称见 outputs。程序图片可指定烘焙尺寸 |
 | `ui:editImage(key, callback)` | 局部修改已登记的程序图片。同步调用 callback(root)，传入当前输出图的可编辑根节点，无需返回节点。保留 key 和尺寸，返回是否有变化。键不存在或指向资源图片时报错 |
-| `ui:getImage(key)` | 返回单条绑定快照，含 key、kind（image 或 skin）和对应来源参数，未登记返回 nil |
+| `ui:getImage(key)` | 返回单条绑定快照，含 key、kind（file 或 procedural）和对应来源参数，未登记返回 nil |
 | `ui:getImages()` | 返回根节点的全部绑定快照数组，包括只供动态脚本使用的键，无需运行或遍历控件 |
 | `ui:removeImage(key)` | 先解除静态字段，另查脚本动态引用。删除返回 true，未登记返回 false，仍有静态引用时报错。保留素材文件 |
-| `ui:editSkin(skinId,imageId,fn)` | 明确需要修改共享源时才调用。fn(root) 只编辑该图层树，返回是否有变化 |
+| `ui:editSharedImage(key,fn,output?)` | 明确需要修改共享源时才调用。fn(root) 只编辑该图层树，返回是否有变化 |
 | `editor.assets.folders(options?)` | `{project?,library?,folder?}`，library 为 project（默认）或 permanent。folder 为库内相对目录，默认根。返回子目录列表 |
 | `editor.assets.list(options?)` | 同上加分页参数，返回目录内图片 ID、名称、路径与平台映射摘要 |
 | `editor.assets.search(query, options?)` | query 为搜索文本，范围和分页同 list，递归查找匹配图片 |
@@ -35,9 +37,11 @@ return {keys=u:getImages(),uses=u:resources(),assets=editor.assets.list({folder=
 | `editor.styles.list(options?)` | options.project 可选，返回项目样式名称、根节点名和类型 |
 | `editor.styles.get(name, options?)` / `editor.styles.preview(name, options?)` | 按样式名和可选 project 返回可复用子树快照或预览图 |
 | `editor.styles.save(name, node)` | 用当前工程的节点句柄保存命名子树。重名拒绝，引用的程序图片草稿需先保存。返回样式摘要 |
-| `editor.skins.list(options?)` | `{project?,query?,offset?,limit?}`，按关键词分页查询程序图片，区分草稿和已保存版本。检查返回的 errors，损坏或不支持的文件会单独报告，不影响其余条目 |
-| `editor.skins.get(id, options?)` | 按程序图片源 ID 和可选 project 返回样式定义、设计尺寸及输出图片清单 |
-| `editor.skins.preview(id, options?)` | 可传 project、imageId、width、height。默认按设计尺寸预览全部输出，指定尺寸时成对提供正整数像素。返回 PNG 预览 |
-| `ui:skinUses(skinId)` | 按所属工程的程序图片源 ID 查询共享范围，返回 uses、complete、errors。uses 列出存档、根节点资源键和输出图 ID，当前界面以未保存设计为准。扫描不完整时不能断定没有其他引用 |
-| `node:setImage(key, field?)` | 选择静态字段，默认取首个支持字段。传 nil 清除 |
-| `ui:resources(options?)` | view 默认为 design，返回 images、skins 和 issues，runtime 要求已运行 |
+| `editor.images.list(options?)` | 列出项目中可用的图片，支持 {project?,kind?,query?,offset?,limit?}。返回 items、total、nextOffset、errors。每项含 key、kind、name、path，程序图片另有 size 和输出名 outputs |
+| `editor.images.get(key, options?)` | 按工程 Key 读取图片信息，找不到返回 nil。可指定 project |
+| `editor.images.preview(key, options?)` | 两类图片均可预览。可指定 project，程序图片可指定 output 或成对传 width、height，默认预览全部输出 |
+| `editor.images.conflicts(options?)` | 返回 count、conflicts、complete、errors。冲突按 Key 忽略大小写分组，selected 为选中文件，others 为其他候选。文件图片优先，同类按相对路径升序。遇到冲突先报告，不自行覆盖 |
+| `editor.images.references(key, options?)` | 返回 count、uses、complete、errors。按界面登记或节点绑定计数，包含界面、模板、项目样式和程序图片源中的原图。当前工程用前台设计替换其存档，指定 project 时查磁盘。Key 不存在时报错，扫描不完整不能断定无引用 |
+| `editor.images.delete(key)` | 只允许在可写界面标记删除无冲突、无引用的程序图片。先保存解除引用的界面，删除后用 ui:save() 落盘。文件图片由原图资产库管理 |
+| `node:setImage(key, field?)` | 按 Key 直接绑定，未登记时自动登记。多个输出先用 ui:setImage 选定输出。默认取首个支持字段。传 nil 清除 |
+| `ui:resources(options?)` | view 默认为 design，返回 images 和 issues，runtime 要求已运行 |

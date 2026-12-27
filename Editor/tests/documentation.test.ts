@@ -183,9 +183,10 @@ test('蛋仔项目按任务分流，保留展示契约结构，无外部技能�
   await checkPackageLinks(docs);
   assert.equal((await docs.search({ pattern: 'eggy-se-|eggy-editor-eui-ops-se' })).files.length, 0);
   const [flow, api, runtime] = docs.read({ files: ['Docs/ui-authoring.md', 'Docs/editor-api.md', 'Docs/runtime-api.md'] }).documents;
-  assert.match(flow.content, /修改一个按钮颜色.*skinUses.*原引用/);
+  assert.match(flow.content, /修改一个按钮颜色.*editor\.images\.references.*原引用/);
   assert.match(flow.content, /完整页面[\s\S]*设计[\s\S]*制作[\s\S]*交互[\s\S]*验证[\s\S]*保存/);
-  assert.match(api.content, /u:setImage\("CoinIcon"[\s\S]*icon:setImage\("CoinIcon"[\s\S]*self\.Root:GetAttribute/);
+  assert.match(api.content, /u:setImage\("Placeholder", "Placeholder\.png"[\s\S]*icon:setImage\("Placeholder"[\s\S]*state\.icon or self\.Placeholder/);
+  assert.match(api.content, /按钮状态.*GetAttribute/);
   assert.doesNotMatch(flow.content, /ui\.(assets|skins)\.bind/);
   assert.match(runtime.content, /uie\.execute/);
   const reference = resolve('../ai-docs/skills/roblox-ui-authoring');

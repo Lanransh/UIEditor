@@ -199,7 +199,7 @@ return View`;
   await page.getByRole('img', { name: '皮肤预览' }).waitFor();
   await page.getByText('应用并返回').click();
   await page.locator('.skin-badge').waitFor();
-  await page.locator('.skin-card img').first().waitFor();
+  await page.locator('.skin-card [data-skin-art]').first().waitFor();
   await page.locator(`[data-node-id="${button.id}"] .preview-image`).first().waitFor({ timeout: 10000 });
   await page.screenshot({ path: join(parent, 'mini-card.png') });
   const board = page.getByTestId('ui-artboard');

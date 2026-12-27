@@ -1,14 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
+import { imageKeys } from './image-keys';
 import { skinSize, validateSkin } from '../src/editor/skinBake';
-import { checkReferences, exactKeys, references, type SkinLibrary } from '../src/shared/skinBinding';
+import { checkReferences, exactKeys, fileReferences, references, type SkinLibrary } from '../src/shared/skinBinding';
 import { allNodes, type SkinDraft, type UIDocument } from '../src/shared/uiDocument';
 import type { ImageAsset } from '../src/shared/imageAssets';
-import { listDocumentAssets, readDocument } from './documents';
+import { listDocumentAssets, readDocument, safeFileName } from './documents';
 import { readStyles, stylePath } from './project-styles';
 import { projectStrategy } from '../src/editor/roblox';
 
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const hash = (data: string) => createHash('sha256').update(data).digest('hex');
 async function directory(workspace: string) {
   const path = join(workspace, 'skins');
@@ -17,23 +19,38 @@ async function directory(workspace: string) {
   return path;
 }
 
-export async function skinLibrary(workspace: string, drafts: SkinDraft[] = [], scan = false, assets?: ImageAsset[], mode: 'mini' | 'eggy' = 'eggy') {
-  const dir = await directory(workspace);
-  const files = await readdir(dir, { withFileTypes: true }).catch(error => { if (error.code !== 'ENOENT') throw error; return []; });
+// Bound open files and temporary snapshots, preserving duplicate-ID and diagnostic order.
+async function* readInOrder<T, R>(files: T[], read: (file: T) => Promise<R>) {
+  for (let start = 0; start < files.length; start += 8) {
+    const batch = files.slice(start, start + 8);
+    const results = await Promise.allSettled(batch.map(read));
+    for (const [index, file] of batch.entries()) yield { file, result: results[index] };
+  }
+}
+
+export async function skinLibrary(workspace: string, drafts: SkinDraft[] = [], scan = false, assets?: ImageAsset[], mode: 'mini' | 'eggy' | 'roblox' = 'eggy') {
+  const keys = new Map<string, string>();
+  const dir = mode === 'roblox' ? '' : await directory(workspace);
+  const files = !dir ? [] : await readdir(dir, { withFileTypes: true }).catch(error => { if (error.code !== 'ENOENT') throw error; return []; });
   const entries = new Map<string, SkinDraft>();
   const errors: string[] = [];
-  for (const file of files) {
-    if (!file.name.toLowerCase().endsWith('.json')) continue;
+  const sources = files.filter(file => file.name.toLowerCase().endsWith('.json'));
+  for await (const { file, result } of readInOrder(sources, async file => {
+    if (!file.isFile()) throw Error('需要普通文件。');
+    return readFile(join(dir, file.name), 'utf8');
+  })) {
     try {
-      if (!file.isFile()) throw Error('需要普通文件。');
-      const raw = await readFile(join(dir, file.name), 'utf8');
+      if (result.status === 'rejected') throw result.reason;
+      const raw = result.value;
       const skin = validateSkin(JSON.parse(raw));
-      if (file.name !== skin.id + '.json' || entries.has(skin.id)) throw Error('皮肤 ID 重复或文件名与 ID 不符。');
+      if (entries.has(skin.id)) throw Error('皮肤 ID 重复。');
+      keys.set(skin.id, file.name.slice(0, -5));
       entries.set(skin.id, { skin, base: hash(raw) });
     } catch (error) { errors.push(`skins/${file.name}：${error}`); }
   }
   const seen = new Set<string>();
   const removed = new Map<string, Set<string> | null>();
+  const savedEntries = scan && drafts.length ? [...entries.values()] : undefined;
   for (const draft of drafts) {
     exactKeys(draft, draft.removed === true ? ['skin', 'base', 'removed'] : ['skin', 'base']);
     const skin = validateSkin(draft.skin, draft.removed ? undefined : assets);
@@ -51,18 +68,26 @@ export async function skinLibrary(workspace: string, drafts: SkinDraft[] = [], s
     if (lost?.length) removed.set(skin.id, new Set(lost.map(i => i.id)));
     entries.set(skin.id, { skin, base: draft.base });
   }
-  const result: SkinLibrary = { entries: [...entries.values()], uses: [], errors };
+  const fileUses: ReturnType<typeof fileReferences> = [];
+  const result: SkinLibrary = { entries: [...entries.values()], savedEntries, uses: [], errors, fileUses };
+  function collect(doc: UIDocument, file: string) {
+    if (mode !== 'roblox') result.uses.push(...references(doc, file));
+    fileUses.push(...fileReferences(doc, file));
+  }
   if (scan || removed.size) for (const library of ['project', 'templates'] as const) {
-    for (const { path } of await listDocumentAssets(workspace, library)) {
-      try { result.uses.push(...references(await readDocument(path, mode), relative(workspace, path))); }
-      catch (error) { result.errors.push(`${path}：${error}`); }
+    const documents = await listDocumentAssets(workspace, library);
+    for await (const { file: { path }, result: snapshot } of readInOrder(documents, file => readDocument(file.path, mode))) {
+      try {
+        if (snapshot.status === 'rejected') throw snapshot.reason;
+        collect(snapshot.value, relative(workspace, path));
+      } catch (error) { result.errors.push(`${path}：${error}`); }
     }
   }
   if (scan || removed.size) {
     const strategy = projectStrategy(mode);
     try {
       for (const { name, node } of await readStyles(workspace, strategy)) {
-        result.uses.push(...references({ ...strategy.createDocument(name), id: 'style:' + name, root: node }, stylePath));
+        collect({ ...strategy.createDocument(name), id: 'style:' + name, root: node }, stylePath);
       }
     } catch (error) { result.errors.push(stylePath + '：' + error); }
   }
@@ -71,7 +96,16 @@ export async function skinLibrary(workspace: string, drafts: SkinDraft[] = [], s
     const lost = removed.get(ref.binding.skinId);
     if (lost === null || ref.binding.images.some(i => lost?.has(i.imageId))) throw Error('皮肤仍有落盘引用：' + ref.path);
   }
-  return result;
+  const taken = new Set(files.map(file => file.name.toLowerCase()));
+  for (const { skin } of result.entries) {
+    if (keys.has(skin.id)) continue;
+    const key = uuid.test(skin.id) ? safeFileName(skin.name.trim()) : skin.id;
+    const filename = key.toLowerCase() + '.json';
+    if (taken.has(filename)) throw Error('程序贴图 Key 冲突，不能覆盖已有文件：' + key);
+    taken.add(filename);
+    keys.set(skin.id, key);
+  }
+  return { ...result, keys: Object.fromEntries(keys) };
 }
 
 export async function saveSkins(workspace: string, document: UIDocument, assets: ImageAsset[]) {
@@ -82,7 +116,8 @@ export async function saveSkins(workspace: string, document: UIDocument, assets:
 
 export async function prepareSkinSave(workspace: string, document: UIDocument, assets: ImageAsset[]) {
   const { skinDrafts = [], ...ui } = document;
-  const { entries } = await skinLibrary(workspace, skinDrafts, false, assets, ui.format === 'eggy-ui' ? 'eggy' : 'mini');
+  const { entries, keys } = await skinLibrary(workspace, skinDrafts, false, assets, ui.format === 'eggy-ui' ? 'eggy' : 'mini');
+  if (ui.format === 'eggy-ui') imageKeys(assets, { entries, keys }).checkDocument(ui);
   checkReferences(ui.root, entries.map(entry => entry.skin));
   for (const { path, size } of references(ui, null)) {
     try { skinSize(size.x, size.y); }
@@ -90,16 +125,16 @@ export async function prepareSkinSave(workspace: string, document: UIDocument, a
   }
   const used = new Set(references(ui,null).map(row => row.binding.skinId));
   for (const { skin } of entries) if (used.has(skin.id)) validateSkin(skin, assets);
-  return { document: ui, commitSkins: skinDrafts.length ? () => commitDrafts(workspace, skinDrafts, entries) : undefined };
+  return { document: ui, commitSkins: skinDrafts.length ? () => commitDrafts(workspace, skinDrafts, entries, keys) : undefined };
 }
 
-async function commitDrafts(workspace: string, drafts: SkinDraft[], entries: SkinDraft[]) {
+async function commitDrafts(workspace: string, drafts: SkinDraft[], entries: SkinDraft[], keys: Record<string, string>) {
   const dir = await directory(workspace);
   await mkdir(dir, { recursive: true });
   const undo: (() => Promise<void>)[] = [];
   try {
     for (const draft of drafts) {
-      const path = join(dir, draft.skin.id + '.json');
+      const path = join(dir, keys[draft.skin.id] + '.json');
       if (draft.removed) {
         const raw = await readFile(path, 'utf8');
         if (!draft.base || hash(raw) !== draft.base) throw Error('删除前皮肤已变化。');

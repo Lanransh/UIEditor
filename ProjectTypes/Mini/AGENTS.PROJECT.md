@@ -15,7 +15,7 @@ AI 制作交互界面时，按制作指南自动执行适用的交互测试，�
 - 通过 `uie.execute` 先核对 `editor.project.capabilities()` 返回的当前能力与限制，再按实际接口制作和预览。外层脚本使用 Lua 5.4，旧 Luau 制作片段传给 `editor.ui:author(source)`。运行预览使用 Lua 5.4，普通按钮由 Click 事件触发。
 - 制作与预览先读 [Mini UI 制作指南](Docs/ui-authoring.md)。装饰默认使用可编辑皮肤，包括整页背景、弹窗底板、标题栏、卡片、按钮、进度槽和多层装饰。先查项目样式和已有皮肤，同款共享，缺少时新建。不要只给按钮绑皮肤，也不要在界面树里重复拼装饰图层。
 - 新界面用 `editor.ui:setImage(key,source)` 登记图片，再用 `node:setImage(key)` 选择静态底图。普通图片与程序贴图的英文 Key 不得重名。Mini 仅支持静态底图，动态取图需另行验证。
-- 以下为兼容制作片段。工程皮肤使用 ui-skin v1。先查项目样式与 ui.skins.list，Frame、ImageLabel、ImageButton、TextButton 只用一张底图，调用 `ui.skins.bind(id, skin.id, {{key="base", imageId=imageId}})`。不填写 field，保留动态文字、动作和子节点。图片用途通过 `ui.skins.setRole(id, "icon")` 设置，传 nil 清除。先 dryRun，再提交并用 editor.skins.preview 和整屏截图复查。
+- 以下为兼容制作片段。工程皮肤使用 ui-skin v1。先查项目样式与 ui.skins.list，Frame、ImageLabel、ImageButton、TextButton 只用一张底图，调用 `ui.skins.bind(id, skin.id, {{key="base", imageId=imageId}})`。不填写 field，保留动态文字、动作和子节点。图片用途通过 `ui.skins.setRole(id, "icon")` 设置，传 nil 清除。先 dryRun，再提交并用 editor.images.preview 和整屏截图复查。
 - `ui.skins.getBindings(skinId)` 的每条引用仅在 `sizeAvailable` 为真时提供像素尺寸 `size.x`、`size.y`。脚本修改界面节点属性或层级后，工作副本尺寸暂不可用，提交后重新查询。
 - Mini 导出维护节点、贴图、View、共享 CUIView 和框架加载登记。客户端业务组件、入口和玩家注册由游戏项目维护。`mini-node-batches.json` 保存导出批次和节点编号映射，随工程共享。
 - 交付时说明已保存位置、导出范围和验证方式；App 内预览与导出结果不能替代游戏客户端中的实际显示和业务验证。

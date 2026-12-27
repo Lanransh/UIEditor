@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { _electron as electron } from 'playwright';
 import { createProject } from '../electron/projects';
@@ -87,13 +87,24 @@ try {
   const preview=await run(`local project=editor.project.current().projectId
     local key=editor.ui:getImage("ButtonBG")
     local opts={project=project}
-    local skin=editor.skins.get(key.skinId,opts)
-    assert(skin.id==key.skinId and #editor.skins.list(opts).items==1)
-    editor.skins.preview(key.skinId,opts)
+    local skin=editor.images.get(key.key,opts)
+    assert(not editor.skins and skin.outputs[1]=="ButtonBG" and skin.layers[1].root)
+    assert(skin.key==key.key and skin.kind=="procedural" and not key.skinId and #editor.images.list(opts).items==1)
+    editor.images.preview(key.key,opts)
     return editor.state().activeTab`);
   assert.equal(preview.screenshots.length,1);
   assert.equal(preview.result,'界面');
-  await run('local u=editor.ui local uses=u:skinUses(u:getImage("ButtonBG").skinId) assert(uses.complete and #uses.uses==1)');
+  await run('local u=editor.ui local uses=editor.images.references("ButtonBG") assert(uses.complete and uses.count==1 and #uses.uses==1)');
+  await run('local u=editor.ui editor.images.delete("ButtonBG")',/仍有引用/);
+  await run(`local u=editor.ui
+    assert(editor.images.get("ButtonBG").name=="ButtonBG")
+    u:setImage("Unused",function(c) return c:create("Frame",{Size=UDim2.fromScale(1,1)}) end,{width=32,height=32})
+    local id=u:getImage("Unused").key
+    u:removeImage("Unused")
+    u:save()
+    assert(editor.images.references(id).count==0 and editor.images.delete(id))
+    u:save()
+    assert(not editor.images.get(id))`);
   await run('editor.ui:saveAs("RewardUI")',/已存在|覆盖|EEXIST/);
   await run(`local u=editor.ui
     assert(u:document().documentId=="${result.result.documentId}")
@@ -103,7 +114,7 @@ try {
       panel:create("UIStroke",{name="Outline",Thickness=2})
       return panel
     end,{width=300,height=80})
-    assert(old.skinId==u:getImage("ButtonBG").skinId)
+    assert(old.sourceKey==u:getImage("ButtonBG").sourceKey)
     assert(not u:state().dirty)`);
   const green = async (data:string) => app.evaluate(({nativeImage},png)=>{
     const buf=nativeImage.createFromBuffer(Buffer.from(png,'base64')).getBitmap() as unknown as Buffer;
@@ -113,18 +124,18 @@ try {
   assert.ok(await green(result.images[0]),'missing baked pixels');
   await run('local u=editor.ui u:close() u:open("RewardUI") assert(u:getImage("ButtonBG"))');
   await run('editor.ui:editImage("ButtonBG",function(root) root:find("Outline"):set("Thickness",3) end) editor.ui:save()');
-  await run('editor.ui:setImage("无效","x")',/key/);
+  await run('editor.ui:setImage("无/效","x")',/key/);
   await run('editor.ui:setImage("ButtonBG","Coin.png")',/Key 冲突.*程序贴图/);
   await run('editor.ui:removeImage("ButtonBG")',/仍被引用.*Icon.*Image/);
   await run(`local u=editor.ui
-    assert(u:getImage("ButtonBG").kind=="skin" and not u:state().dirty)
+    assert(u:getImage("ButtonBG").kind=="procedural" and not u:state().dirty)
     u:edit("解除引用并移除",function()
       u:find("Icon"):setImage(nil)
       assert(u:removeImage("ButtonBG"))
       assert(not u:removeImage("ButtonBG"))
     end)
     assert(not u:getImage("ButtonBG"))
-    assert(u:undo() and u:getImage("ButtonBG").kind=="skin")`);
+    assert(u:undo() and u:getImage("ButtonBG").kind=="procedural")`);
   const live=await run('local u=editor.ui u:run() u:screenshot("live","png") u:drag({from=u:find("Icon"),to={x=350,y=350},steps=2}) u:stop()');
   assert.ok(await green(live.images[0]),'missing static image at runtime');
   await run('local u=editor.ui local ref=u:document() editor.documents.rename(ref,"SecondUI") assert(u:state().interface=="SecondUI")');
@@ -141,10 +152,32 @@ try {
   await run('editor.styles.save("IconStyle",editor.ui:find("Portrait"))');
   assert.equal((await run('editor.styles.preview("IconStyle")')).screenshots.length,1);
   await run('editor.ui:root():insertStyle("IconStyle") assert(#editor.ui:findAll({name="Portrait"})==2) editor.ui:undo()');
+  await run(`local s=editor.images.list().items[1]
+    assert(s.key=="ButtonBG" and editor.images.conflicts().count==0)
+    editor.ui:find("Portrait"):setImage(s.key)
+    assert(editor.images.references(s.key).count==2)`);
+  await run('editor.ui:undo()');
+  await run('editor.ui:setImage("ButtonBG",function(c) return c:create("Frame") end,{width=32,height=32})',/Key 冲突/);
+  const art=join(target.path,'..','ArtSource','UI');
+  await mkdir(art,{recursive:true});
+  await copyFile('src/assets/images/Placeholder.png',join(art,'ButtonBG.png'));
+  await run(`local report=editor.images.conflicts()
+    assert(report.complete and report.count==1)
+    local conflict=report.conflicts[1]
+    assert(conflict.selected.path=="ButtonBG.png" and conflict.others[1].path=="skins/ButtonBG.json")
+    assert(editor.images.list({kind="file"}).total==1 and editor.images.get("ButtonBG").kind=="file")
+    editor.ui:setImage("ButtonBG")
+    assert(editor.images.references("ButtonBG").count==1)`);
+  await run('editor.ui:undo()');
+  assert.equal((await run('editor.images.preview("ButtonBG")')).screenshots.length,1);
+  await run('editor.images.delete("ButtonBG")',/Key 冲突/);
+  await run('editor.images.references("Missing")',/找不到工程图片/);
+  await run('editor.ui:setImage("Alias","ButtonBG.png")',/文件名一致/);
   await writeFile(join(target.path,'skins','broken.json'),'{');
+  await run('editor.images.delete("ButtonBG")',/扫描不完整/);
   await run(`local u=editor.ui
     for _,opts in ipairs({{}, {project=editor.project.current().projectId}}) do
-      local lib=editor.skins.list(opts)
+      local lib=editor.images.list(opts)
       assert(#lib.items>0 and lib.errors[1]:find("broken.json"))
     end
     local list=u:create("EUIListView",{name="List",Size={x=200,y=100},ScrollEnabled=true,ScrollDirection=1})

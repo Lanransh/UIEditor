@@ -32,6 +32,7 @@ import { interfacePath, openInterface, saveInterface, fileVersion } from './auto
 import { createCodexMcpSettingsStore } from './codex-mcp-settings.cjs';
 import { createCursorMcpSettingsStore } from './cursor-mcp-settings.cjs';
 import { preflightEggy } from './runtime/eggy';
+import { imageKeys } from './image-keys';
 import { skinLibrary, prepareSkinSave } from './skins';
 import { changeStyle, readStyles } from './project-styles';
 import { checkReferences, type SkinRender } from '../src/shared/skinBinding';
@@ -295,18 +296,18 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     const dispatch = async (request: import('../src/shared/automation').AutomationRequest & { playOwner?: string }): Promise<any> => {
       if (request.name === 'uie.execute') return play.execute(request.playOwner, request.arguments.source, dispatch);
       if (request.name === 'script.snapshot' && !automationReady) return { state: 'hub', document: null };
-      if (request.name === 'script.skins') return currentLibrary(request.arguments.drafts as any);
+      if (request.name === 'script.skins') return requireProject().manifest.mode === 'roblox'
+        ? skinLibrary(requireProject().path, [], true, undefined, 'roblox') : currentLibrary(request.arguments.drafts as any);
       if (request.name === 'script.assets') return imageStore().list();
       const a = request.arguments;
       if (request.name==='script.sourceSkins') {
         const project=await reader.project(a.projectId,a.projectPath);
         const mode=project.manifest.mode;
-        if(mode==='roblox') throw Error('该工程不支持皮肤。');
-        const {entries,errors}=await skinLibrary(project.path,[],false,undefined,mode);
-        if(!a.preview) return {entries,errors};
-        const skin=entries.find(e=>e.skin.id===a.skinId)?.skin;
-        if(!skin) throw Error('皮肤 ID 不存在。');
+        const library=await skinLibrary(project.path,[],!a.preview,undefined,mode);
         const assets=await new ImageAssetStore(runtime,project.path,permanentImages,mode==='eggy'?{project:project.manifest.id,stud}:undefined).list(true);
+        if(!a.preview) return {library,assets};
+        const skin=library.entries.find(e=>e.skin.id===a.skinId)?.skin;
+        if(!skin) throw Error('程序图片不存在。');
         const previews=[];
         for(const image of skin.images) {
           if(a.imageId!==undefined && image.id!==a.imageId) continue;
@@ -926,9 +927,11 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       const skins = hasSkins(document);
       if (!skins && !document.root.imageResources?.length && !allNodes(document.root).some(n => n.assetBindings)) return result;
       const workspace = referenceWorkspace ?? skinWorkspace();
-      const { entries } = skins ? await skinLibrary(workspace, document.skinDrafts, false, undefined, mode === 'mini' ? 'mini' : 'eggy') : { entries: [] };
+      const library = skins || mode === 'eggy' ? await skinLibrary(workspace, document.skinDrafts, false, undefined, mode === 'mini' ? 'mini' : 'eggy') : { entries: [] };
+      const { entries } = library;
       checkReferences(document.root, entries.map(e => e.skin));
       const assets = snapshot ?? await imageStore().list();
+      if (mode === 'eggy') imageKeys(assets, library).checkDocument(document);
       const batch: SkinBatch = {};
       const sources = new Map(entries.map(({ skin }) => [skin.id, new Map(skin.images.map(image => [image.id, image.root]))]));
       const cache = new Map<string, string>();

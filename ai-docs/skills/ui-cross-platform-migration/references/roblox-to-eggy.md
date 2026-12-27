@@ -7,7 +7,7 @@
 1. 从设计节点、隐藏模板、脚本、模拟数据及运行时状态收集图片。检查 Image、按钮各状态、列表条目、按业务 ID 切换的图标和图集裁切。记录每张图的使用位置、源资产 ID、目标 ID 和处理结果。同一源图只复制一次，所有使用处复用。
 2. 用源节点的 imageAssetId 和 `editor.assets.get(id,{project=path})` 核对原图。只有 rbxassetid 时，分页读取 `editor.assets.list({project=path,offset=offset,limit=100})`，按返回的 robloxId 精确匹配，必要时查看永久库和预览。不要把 Roblox 数字 ID 当作图片库 ID。ID 与画面不符时核对当前状态和脚本，不能靠同名猜测。
 3. 确认前台是目标蛋仔工程并停止预览。对每张已确认的原图调用 `editor.assets.copy(sourceAssetId,{project=path})`。来源为已登记 Roblox 工程，永久图也传该工程 ID。复制立即保存到目标项目图片库，按内容复用，不上传，无法通过界面撤销。记录返回的 assetId 和 reused。path 使用 editor.project.list() 返回的绝对路径以消除 UUID 歧义。来源仅有未登记路径时仍可用后台 UI 取证，不能用目标工程 ID 代替。
-4. 在目标 UI 执行 `u:setImage("CoinIcon",assetId)`，静态默认图再用 `icon:setImage("CoinIcon","Image")`。动态候选图同样注册到根，如 `u:setImage("GemIcon",otherId)`。按钮字段查 `editor.project.capabilities().imageFields`。先查 u:getImages()。资源图片和程序图片的 Key 冲突时分配新英文 Key，同步更新静态字段与脚本。仅同类型同用途才复用，更新会影响全部引用。
+4. 在目标 UI 执行 `u:setImage("Coin",assetId)`，静态默认图再用 `icon:setImage("Coin","Image")`。动态候选图同样注册到根，如 `u:setImage("Gem",otherId)`。按钮字段查 `editor.project.capabilities().imageFields`。先查 u:getImages()。用 `editor.images.conflicts()` 查冲突，按目标文件的实际 Key 登记，同步更新静态字段与脚本。仅同类型同用途才复用，更新会影响全部引用。
 5. 静态图由节点字段直接显示，无需在 View 初始化时重绑。仅动态切换时用 `icon.Image = assert(root:GetAttribute(key))` 取图，按业务 ID 选择已绑定的键。列表各行从 UI Root 取图，缺图时清除上一条目的显示。不要在脚本中写入编辑器资产 ID、临时引用、本地路径、Custom 或 Roblox 地址。逐个触发切图分支，核对还原效果。
 6. 对照两端相同数据和操作的截图，逐项核对图标、按钮、平铺、图集区域、缩放与染色，修复后重测。用 `u:scroll(list,{dy=700})` 验证滚动后点击的业务 ID。检查既有节点的 Color、按钮三态颜色和 ButtonText，避免意外染色和文字叠加。检查 `editor.diagnostics()`，保存重开复查。缺原图、引用有歧义、未获授权或平台不能等效表达时，先完成其他素材，记录具体节点、缺口及替代方案。占位图须明确标注，不能把截图当原图。交付时说明复制、复用、替代和未解决项。上传和写地图另按用户授权及目标导出流程执行。
 

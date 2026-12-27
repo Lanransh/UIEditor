@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { SkinArt } from './Canvas';
 import type { DocumentEditor } from './useDocumentEditor';
 import { EggyUploadDialog } from './EggyDialogs';
 import { assetGroup } from '../shared/eggyExport';
@@ -19,34 +20,21 @@ function ProgramImages({ editor, selection, reveal }: LibraryProps) {
   const images = useMemo(() => entries?.flatMap(({ skin }) => skin.images.map(image => ({
     skin, image, name: skin.images.length === 1 && image.name === skin.name ? skin.name : skin.name + ' · ' + image.name,
   }))), [entries]);
-  const [previews, setPreviews] = useState(new Map<object, { url?: string; error?: string }>());
-  useEffect(() => {
-    let current = true;
-    setPreviews(new Map());
-    // Each uncached render can open a hidden capture window. Render one at a time.
-    async function render() {
-      for (const item of images ?? []) {
-        const { width, height } = item.skin.size;
-        const result = await window.imageAssets.renderSkin(item.image.root, width, height);
-        if (!current) return;
-        setPreviews(previous => new Map(previous).set(item, result.ok ? { url: result.value } : { error: result.error }));
-      }
-    }
-    void render();
-    return () => { current = false; };
-  }, [images, editor.imageAssetRevision]);
   return <div className="image-assets"><div className="image-asset-list">
     <div className="image-folder-path">项目共用 · 程序图片{images && `（${images.length}）`}</div>
     {editor.skinLibrary?.errors.map((message, index) => <p key={index} role="alert" className="asset-error">{message}</p>)}
     {!images ? <p role="status">正在加载程序图片…</p> : !images.length ? <p>暂无程序图片</p> :
       <div className="asset-grid">{images.map(item => {
-        const { skin, image, name } = item, preview = previews.get(item);
+        const { skin, image, name } = item;
+        const { width, height } = skin.size;
         const draft = editor.hasDocument && editor.document.skinDrafts?.some(d => d.skin.id === skin.id);
         const id = skin.id + '/' + image.id;
         const selected = selection?.id === id;
         return <div className="image-asset-entry" key={id}>
-          <div ref={selected ? reveal : undefined} className={selected ? 'ui-asset current' : 'ui-asset'} title={preview?.error || name}>
-            <span className="ui-asset-preview image-checker">{preview?.url ? <img src={preview.url} alt={name} /> : preview?.error ? '预览失败' : '生成中…'}</span>
+          <div ref={selected ? reveal : undefined} className={selected ? 'ui-asset current' : 'ui-asset'} title={name}>
+            <div className="ui-asset-preview image-checker" role="img" aria-label={name} style={{ position: 'relative' }}>
+              <SkinArt root={image.root} width={width} height={height} assets={editor.imageAssets} scale={Math.min(122 / width, 74 / height)} />
+            </div>
             <span className="ui-asset-name">{name}</span>
             <small>{skin.size.width}×{skin.size.height} · {draft ? '草稿' : '已保存'}</small>
           </div>

@@ -231,7 +231,6 @@ svg { flex-shrink: 0; }
 .skin-columns section:nth-child(2) { background: #f2f7f7; }
 .skin-dialog button[aria-pressed=true], .skin-dialog header button:last-child { background: #15756f; color: white; }
 .skin-stage { display: grid; place-items: center; min-height: 150px; background: repeating-conic-gradient(#e2e9ea 0 25%,white 25% 50%) 0 0 / 20px 20px; }
-.skin-stage img { max-width: 100%; max-height: 32vh; object-fit: contain; }
 .skin-stage { min-height: 220px; }
 .skin-dialog button { margin: 1px; }
 .skin-dialog > header { position: sticky; top: 0; background: white; z-index: 2; }

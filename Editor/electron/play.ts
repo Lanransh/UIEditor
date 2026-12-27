@@ -5,10 +5,10 @@ import { Worker } from 'node:worker_threads';
 import type { Project } from '../src/shared/project';
 import type { UIDocument } from '../src/shared/uiDocument';
 import type { ImageAsset } from '../src/shared/imageAssets';
-import { references, type SkinRender } from '../src/shared/skinBinding';
+import type { SkinRender } from '../src/shared/skinBinding';
 import { RuntimeManager } from './runtime/manager';
 import { encodeScreenshot } from './screenshot';
-import { resources, scrollDelta, ScriptSession, type Slot } from './script-session';
+import { pageImage, resources, scrollDelta, ScriptSession, type Slot } from './script-session';
 import type { AutomationRequest } from '../src/shared/automation';
 import { nodeTree } from '../src/shared/automation';
 import { fileVersion, interfacePath, saveInterface } from './automation-files';
@@ -250,7 +250,7 @@ export class PlayManager {
         } while (Date.now()<end);
         throw Error('等待节点超时。');
       }
-      if (slot.writable && !slot.readOnly && !running && ['root','get','create','find','findAll','node','tree','begin','commit','getScript','setScript','setImage','getImages','getImage','removeImage','layer','beginImage','beginShared','finishImage','resources','skinUses','undo','redo','save','saveAs'].includes(op)) {
+      if (slot.writable && !slot.readOnly && !running && ['root','get','create','find','findAll','node','tree','begin','commit','getScript','setScript','setImage','getImages','getImage','removeImage','layer','beginImage','beginShared','finishImage','resources','undo','redo','save','saveAs'].includes(op)) {
         if (!sessions.has(name)) {
           const child = new ScriptSession(async req=>{
             const active=owned().find(i=>i.handle===slot.handle);
@@ -267,7 +267,7 @@ export class PlayManager {
               projectType:mode,projectId:project.manifest.id,relativePath:src.relativePath,library:'project'};
             if(req.name==='script.assets') return src.assets;
             if(req.name==='script.style') return (await readStyles(project.path,strategy)).find(s=>s.name===args.name)?.node;
-            if(req.name==='script.skins' && mode!=='roblox') return skinLibrary(project.path,args.drafts as UIDocument['skinDrafts'],true,src.assets,mode);
+            if(req.name==='script.skins') return skinLibrary(project.path,args.drafts as UIDocument['skinDrafts'],true,src.assets,mode);
             if(req.name==='script.commit'){
               const next=strategy.validate(args.document);
               if(!args.dryRun && JSON.stringify(src.document)!==JSON.stringify(next)) {
@@ -314,22 +314,18 @@ export class PlayManager {
       }
       const ref = {projectId:snapshot.project.manifest.id,documentId:snapshot.document.id,library:snapshot.library??'project'};
       if (op==='resolution') return snapshot.document.canvas;
-      if (op==='skinUses') {
+      if (op==='resources'||op==='getImages'||op==='getImage') {
         const {project,document,assets}=snapshot;
-        const mode=project.manifest.mode;
-        if(mode==='roblox') throw Error('当前工程不支持皮肤。');
-        const lib=await skinLibrary(project.path,document.skinDrafts,true,assets,mode);
-        const uses=[...lib.uses.filter(r=>r.documentId!==document.id),...references(document,null)].filter(r=>r.binding.skinId===a);
-        return {uses,complete:!lib.errors.length,errors:lib.errors};
-      }
-      if (op==='resources') {
+        const library=await skinLibrary(project.path,document.skinDrafts,false,assets,project.manifest.mode);
+        if (op!=='resources') {
+          const images=(document.root.imageResources??[]).map(item=>pageImage(item,library,assets));
+          return op==='getImages'?images:images.find(i=>i.key===a);
+        }
         if (a?.view==='runtime' && !running) throw Error('请先运行界面。');
-        return resources(a?.view==='runtime' ? await run('snapshot') : snapshot.document,state.mode,a?.view);
+        return resources(a?.view==='runtime' ? await run('snapshot') : document,state.mode,a?.view,library,assets);
       }
       if (op==='document') return snapshot.relativePath ? ref : null;
       if (op==='getScript') return snapshot.document.scripts[a as 'source'|'integration'];
-      if (op==='getImages') return snapshot.document.root.imageResources??[];
-      if (op==='getImage') return snapshot.document.root.imageResources?.find(i=>i.key===a);
       if (op==='screenshot') return run(op,...(b?[a??'',b]:a?[a]:[]));
       if (['state','run','reset','stop','reload','wait'].includes(op)) {
         if(op==='reload') {

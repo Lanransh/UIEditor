@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { channels } from './appearance';
 import { withoutListSession } from './miniList';
 import { allNodes, type UIDocument } from '../shared/uiDocument';
@@ -10,6 +10,7 @@ import type { UINode, Vector2 } from '../shared/uiDocument';
 import { eggyLayout, eggySize, managed } from './eggy';
 
 interface Props {
+  renderSkin?: ((id: string, imageId: string, rect: PreviewRect, size?: { width: number; height: number }) => React.ReactNode) | null;
   renderLayer?: (node: UINode, field: string, rect: PreviewRect) => React.ReactNode;
   pressed?: string;
   design?: UIDocument;
@@ -39,11 +40,12 @@ export function useSkinImages(design?: UIDocument, assets?: ImageAsset[]) {
   return { images, pending, error: bound && !pending ? ready?.error : undefined };
 }
 
-export function EggyPreview({ canvas, root, selected, running, onDown, onResize, design, assets, pressed, renderLayer }: Props) {
+export function EggyPreview({ renderSkin, canvas, root, selected, running, onDown, onResize, design, assets, pressed, renderLayer }: Props) {
   const prefix = useId();
-  const { images, error, pending } = useSkinImages(design, assets);
+  const { images, error, pending } = useSkinImages(renderSkin === undefined ? design : undefined, assets);
+  const resources = useMemo(() => new Map(root.imageResources?.map(item => [item.key, item])), [root.imageResources]);
   const [offsets, setOffsets] = useState<Record<string, number>>({});
-  const sources = new Map(allNodes(root).map(n => [n.id, n]));
+  const sources = useMemo(() => new Map(allNodes(root).map(n => [n.id, n])), [root]);
   function copies(list: UINode, width: number, height: number, owner: string): React.ReactNode {
     const config = list.eggyList;
     if (!config || running || renderLayer) return null;
@@ -83,11 +85,16 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
       const rect = rects.get(node.id)!;
       const a = p.Anchor as Vector2, scale = p.Scale as Vector2, shadow = p.ShadowOffset as Vector2;
       const button = type === 'EUIButton', ring = type === 'EUIProgressTimer', bar = type === 'EUILoadingBar';
-      const has = (key: string) => p[key] || node.assetBindings?.some(b => b.field === key) || images.some(img => img.node === node.id && img.field === key);
+      const has = (key: string) => p[key] || (renderSkin && (node.imageFields?.[key] || node.skinBinding?.images.some(i => i.field === key))) || node.assetBindings?.some(b => b.field === key) || images.some(img => img.node === node.id && img.field === key);
       const field = button ? p.Disabled && has('DisableImage') ? 'DisableImage' : !p.Disabled && pressed === node.id && has('PressImage') ? 'PressImage' : 'NormalImage' : type === 'EUIClippingNode' ? 'ClippingImage' : type === 'EUIListView' ? 'BackgroundImage' : 'Image';
-      const layer = renderLayer?.(node, field, rect);
+      const resource = renderSkin ? resources.get(node.imageFields?.[field] ?? '') : undefined;
+      const binding = node.skinBinding;
+      const item = binding?.images.find(i => i.field === field);
+      const layer = resource?.kind === 'skin' ? renderSkin?.(resource.skinId, resource.imageId, rect, resource.size)
+        : binding && item && renderSkin ? renderSkin(binding.skinId, item.imageId, rect)
+        : renderLayer?.(node, field, rect);
       const raw = p[field];
-      const original = node.assetBindings?.find(b => b.field === field);
+      const original = resource?.kind === 'image' ? resource : node.assetBindings?.find(b => b.field === field);
       const png = (original && assets?.find(a => a.id === original.assetId)?.previewImage.dataUrl)
         ?? (!running ? images.find(img => img.node === node.id && img.field === field)?.png : undefined)
         ?? (running && typeof raw === 'string' && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(raw) ? raw : undefined);
@@ -96,8 +103,8 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
       const tint = (png || layer) && typeof color === 'string' && color.toLowerCase() !== '#ffffff' ? channels(color) : null;
       const filterId = `${prefix}-tint-${copy}${node.id}`;
       const flip = `scale(${p.FlippedX ? -1 : 1}, ${p.FlippedY ? -1 : 1})`;
-      const fill = png ? '#000' : p.Color;
-      const progress = bar ? `linear-gradient(to ${p.Direction ? 'left' : 'right'}, ${fill} ${p.Percent}%, ${png ? 'transparent' : '#0002'} 0%)`
+      const fill = png || layer ? '#000' : p.Color;
+      const progress = bar ? `linear-gradient(to ${p.Direction ? 'left' : 'right'}, ${fill} ${p.Percent}%, ${png || layer ? 'transparent' : '#0002'} 0%)`
         : ring ? p.Direction ? `conic-gradient(transparent ${100 - Number(p.Percent)}%, ${fill} 0%)`
           : `conic-gradient(${fill} ${p.Percent}%, transparent 0%)` : undefined;
       const hint = type === 'EUIEffect' ? '特效 · ' + (p.Effect || '未配置') : (!png && original) ? '原图缺失' : '';
@@ -113,7 +120,7 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
           transformOrigin: `${a.x * 100}% ${(1 - a.y) * 100}%`,
           transform: `rotate(${p.Rotation}deg) scale(${scale.x}, ${scale.y})`,
           cursor: running ? p.TouchDragEnabled ? 'grab' : p.TouchEnabled ? 'pointer' : 'default' : undefined,
-          outline: !running && !renderLayer && !text && !bar && !ring && !png && type !== 'EUIImage' ? '1px dashed #54778b88' : undefined,
+          outline: !running && !renderLayer && !text && !bar && !ring && !png && !layer && type !== 'EUIImage' ? '1px dashed #54778b88' : undefined,
         }}>
         {tint && <svg width="0" height="0" aria-hidden="true" style={{ position: 'absolute' }}><defs>
           <filter id={filterId} colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%">
@@ -127,7 +134,7 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
             : png ? `url("${png}") center / contain no-repeat`
             : type === 'EUIImage' ? String(p.Color) : type === 'EUIInputField' ? '#fff'
             : progress,
-          maskImage: png ? progress : undefined,
+          maskImage: png || layer ? progress : undefined,
           borderRadius: ring ? '50%' : button && !png && !layer ? 10 : 0,
         }}>{layer}</div>
         {/* Keep captions and child nodes outside the image filter. */}
@@ -161,6 +168,6 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
     });
   }
   return <>{!!root.properties.Visible && children(root, canvas.width, canvas.height)}
-    {pending && <span hidden data-skin-pending />}
+    {(pending || renderSkin === null) && <span hidden data-skin-pending />}
     {error && <div role="alert" data-skin-error>{error}</div>}</>;
 }

@@ -40,7 +40,7 @@ local function ui(name)
     local view = {}
     local function action(method,...) return send("ui",name,method,...) end
     function view:author(source,options) return action("author",source,options) end
-    for method in ("state resolution document new open fromTemplate reload save saveAs close destroy undo redo getScript setScript export tree getImage getImages removeImage resources run stop reset logs errors screenshot wait down move up drag skinUses"):gmatch("%S+") do
+    for method in ("state resolution document new open fromTemplate reload save saveAs close destroy undo redo getScript setScript export tree getImage getImages removeImage resources run stop reset logs errors screenshot wait down move up drag"):gmatch("%S+") do
         view[method]=function(self,...) return action(method,...) end
     end
     for method in ("root get find create"):gmatch("%S+") do
@@ -78,8 +78,8 @@ local function ui(name)
         fn(node(root))
         return action("finishImage",root)
     end
-    function view:editSkin(skinId,imageId,fn)
-        local root=action("beginShared",skinId,imageId)
+    function view:editSharedImage(key,fn,output)
+        local root=action("beginShared",key,output)
         fn(node(root))
         return action("finishImage",root)
     end
@@ -97,7 +97,7 @@ local namespaces={
     assets="folders list search get preview import configure copy",
     templates="list get preview",
     styles="list get preview save",
-    skins="list get preview"
+    images="list get preview references delete conflicts"
 }
 for group,methods in pairs(namespaces) do
     editor[group]={}

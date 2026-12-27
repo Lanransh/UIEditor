@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { dim2, findParent, type UINode } from '../shared/uiDocument';
 import { layoutChildren } from './layout';
 import { isObject } from './roblox';
-import { DocumentPreview } from './Canvas';
+import { DocumentPreview, SkinArt } from './Canvas';
 import { EggyPreview } from './EggyPreview';
 import type { DocumentEditor } from './useDocumentEditor';
 
@@ -32,9 +32,9 @@ function Caption({ editor, width, height }: { editor: DocumentEditor; width: num
   </div>;
 }
 
-export function SkinStage({ editor, root, layer, select, preview, caption, background, zoom, pending, width, height }: {
+export function SkinStage({ editor, root, layer, select, caption, background, zoom, pending, width, height }: {
   editor: DocumentEditor; root: UINode; layer: UINode; select(id: string): void;
-  preview: string; caption: boolean; background: string; zoom: number; pending: boolean; width: number; height: number;
+  caption: boolean; background: string; zoom: number; pending: boolean; width: number; height: number;
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(1);
@@ -59,11 +59,13 @@ export function SkinStage({ editor, root, layer, select, preview, caption, backg
     });
   }
   return <div ref={stage} className="skin-stage" style={{ background: background || undefined, height: '32vh', overflow: 'auto' }}>
-    {preview && <div style={{ position: 'relative', width, height, zoom: zoom || fit }}>
-      <img src={preview} alt="皮肤预览" style={{ width, height, maxWidth: 'none', maxHeight: 'none' }} />
+    <div style={{ position: 'relative', width, height, zoom: zoom || fit }}>
+      <div role="img" aria-label="皮肤预览" style={{ position: 'absolute', inset: 0 }}>
+        <SkinArt root={root} width={width} height={height} assets={editor.imageAssets} />
+      </div>
       {caption && <Caption editor={editor} width={width} height={height} />}
       {targets({ ...root, className: 'Frame', children: [root] }, width, height)}
-    </div>}
-    {pending && <small>更新中…</small>}
+    </div>
+    {pending && <small>正在检查成图…</small>}
   </div>;
 }

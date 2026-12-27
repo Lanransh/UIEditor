@@ -64,4 +64,4 @@ return {state=ref:state(), tree=tree}
 
 - 连接中断先 `return editor.listUIs()`，按工程路径、文档 ID 和运行状态找回对象。未确认来源前不要复用同名实例。
 - 调用 `editor.ui:stop()` 后编辑。`reset()` 重启模拟，`reload()` 才重读存档。脚本自动管理版本，冲突时重查状态和文件。
-- 先查 `editor.styles.list()` 和目标 `u:getImages()`，需要复用项目程序图片时查 `editor.skins.list()`。检查返回的 `errors`，异常程序图片会被跳过。核对目标引用，缺图时单独修复，不修改无关文件或跳过验收。程序图片草稿随 UI 保存。试跑的临时 ID 不可用于正式绑定。
+- 先查 `editor.styles.list()` 和目标 `u:getImages()`，需要复用项目程序图片时查 `editor.images.list()`。检查返回的 `errors`，异常程序图片会被跳过。核对目标引用，缺图时单独修复，不修改无关文件或跳过验收。程序图片草稿随 UI 保存。试跑的临时 ID 不可用于正式绑定。

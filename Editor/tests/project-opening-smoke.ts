@@ -198,23 +198,23 @@ try {
     assert(asset.reused)
     local u=editor.ui
     u:new("RootImages")
-    u:setImage("DefaultIcon","Placeholder.png")
-    assert(u:getImage("DefaultIcon").assetId==asset.assetId)
-    u:setImage("SelectedIcon","${alt.assetId}")
+    u:setImage("Placeholder","Placeholder.png")
+    assert(u:getImage("Placeholder").assetId==asset.assetId)
+    u:setImage("CloseButton","${alt.assetId}")
     local icon=u:create("EUIImage",{name="Icon"})
-    icon:setImage("DefaultIcon")
+    icon:setImage("Placeholder")
     u:setImage("CloseBG",function(canvas)
       return canvas:create("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3="#52D638"})
     end,{width=86,height=86})
     local button=u:create("EUIButton",{name="Close"})
     button:setImage("CloseBG","NormalImage")
-    button:setImage("DefaultIcon","PressImage")
+    button:setImage("Placeholder","PressImage")
     u:setScript("source",[[
       local View={}
       function View:Ctor(root)
         local icon=assert(root:FindFirstChild("Icon"))
-        assert(icon.Image==root:GetAttribute("DefaultIcon"))
-        icon.Image=assert(root:GetAttribute("SelectedIcon"))
+        assert(icon.Image==root:GetAttribute("Placeholder"))
+        icon.Image=assert(root:GetAttribute("CloseButton"))
       end
       return View
     ]])
@@ -227,33 +227,36 @@ try {
     return value`});
   assert.equal(scripted.result,selected.previewImage.dataUrl,scripted.error);
   for(const source of [
-    'editor.ui:setImage("DefaultIcon",function() error("must not run") end)',
-    'editor.ui:setImage("DefaultIcon",{skinId="x",imageId="y"})',
+    'editor.ui:setImage("Placeholder",function() error("must not run") end)',
+    'editor.ui:setImage("Placeholder",{skinId="x",imageId="y"})',
   ]){
     const conflict=await raw('uie.execute',{source});
     assert.match(conflict.structuredContent.error,/Key 冲突.*普通图片/);
   }
-  assert.equal((await call('uie.execute',{source:'return editor.ui:getImage("DefaultIcon")'})).result.assetId,copy.assetId);
+  assert.equal((await call('uie.execute',{source:'return editor.ui:getImage("Placeholder")'})).result.assetId,copy.assetId);
   const pageDoc=(await state()).document;
   const baked=await page.evaluate(doc=>window.imageAssets.skinImages(doc),pageDoc);
   assert.ok(baked.ok);
   const packet=eggyBatch([await prepareEggy(pageDoc,rendered.value,eggy.manifest.id,new Map(),baked.value)]).documents[0];
-  assert.deepEqual(packet.native,{[pageDoc.root.children[0].id]:{Image:'DefaultIcon'},
-    [pageDoc.root.children[1].id]:{NormalImage:'CloseBG',PressImage:'DefaultIcon'}});
+  assert.deepEqual(packet.native,{[pageDoc.root.children[0].id]:{Image:'Placeholder'},
+    [pageDoc.root.children[1].id]:{NormalImage:'CloseBG',PressImage:'Placeholder'}});
   assert.equal(packet.attributes[0].nodeId,pageDoc.root.id);
-  assert.deepEqual(Object.keys(packet.attributes[0].attributes).sort(),['CloseBG','DefaultIcon','SelectedIcon']);
+  assert.deepEqual(Object.keys(packet.attributes[0].attributes).sort(),['CloseBG','CloseButton','Placeholder']);
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  const board = page.getByTestId('ui-artboard');
+  await board.locator('[data-skin-art]').first().waitFor();
+  assert.equal(await board.locator('[data-skin-art] [data-node-id]').count(), 0);
   await click('选择节点 Close');
   assert.equal(await page.locator('.skin-card').count(), 0);
   assert.equal(await page.getByLabel('NormalImage', { exact: true }).inputValue(), 'CloseBG');
   await click('定位 NormalImage 图片');
-  await page.locator('.ui-asset.current img').waitFor();
+  await page.locator('.ui-asset.current [data-skin-art]').waitFor();
   assert.equal(await page.getByRole('button', { name: '程序图片', exact: true }).getAttribute('aria-pressed'), 'true');
   await click('定位 PressImage 图片');
   await page.locator('.ui-asset.current').filter({ hasText: 'Placeholder' }).waitFor();
   await click('选择节点 Icon');
   await click('定位 Image 图片');
-  assert.equal(await page.getByLabel('Image', { exact: true }).inputValue(), 'DefaultIcon');
+  assert.equal(await page.getByLabel('Image', { exact: true }).inputValue(), 'Placeholder');
   assert.equal((await state()).dirty, false);
   await app.close(); app = undefined;
 

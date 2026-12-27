@@ -109,15 +109,21 @@ try {
     const { sessionId, revision } = await call('uie.editor.get_state');
     return call(name, { sessionId, revision, ...args });
   }
+  createdWindows = 0;
+  app.on('window', countWindow);
   await button('图片资产').click();
   await button('程序图片').click();
-  await page.locator('.image-asset-entry img').first().waitFor();
+  await page.locator('.image-asset-entry [data-skin-art]').first().waitFor();
+  assert.equal(await page.locator('.image-asset-entry [data-skin-art]').count(), await page.locator('.image-asset-entry').count());
+  app.off('window', countWindow);
+  assert.equal(createdWindows, 0, 'program images render in the editor');
   assert.equal(await button('导入本地图片').count(), 0);
   await button('UI 资产').click();
   await mutate('uie.document.new', { name: 'SkinTest' });
   await page.getByText('新界面尚未保存', { exact: true }).waitFor();
   const caps = await call('uie.editor.get_capabilities');
   assert.ok(caps.skins.nodes.Frame && !caps.nodes.Frame);
+  const deliveryScripts = (await call('uie.editor.get_state', { detail: 'full' })).document.scripts;
   const source = `
 local button = ui.nodes.create("EUIButton", {name="ClaimButton", properties={Size=Vector2.new(300,80), ButtonText="领取", TouchEnabled=true}})
 local skin = ui.skins.create({name="绿色领取按钮",width=300,height=80})
@@ -189,7 +195,7 @@ world:CreateUnit("EUIButton", {
   const snapshot = await call('uie.editor.get_state');
   assert.equal(snapshot.dirty, true);
   assert.equal(snapshot.relativePath, null);
-  const skinPath = join(path, 'UIEditorWorkspace', 'skins', skinId + '.json');
+  const skinPath = join(path, 'UIEditorWorkspace', 'skins', '绿色领取按钮.json');
   const originalSkin = await readFile(skinPath, 'utf8');
   const shot = await call('uie.skins.preview', { skinId, imageId: images[0].imageId, width: 400, height: 80 });
   assert.equal(Buffer.from(shot.previews[0].png, 'base64').readUInt32BE(16), 400);
@@ -250,6 +256,9 @@ world:CreateUnit("EUIButton", {
   await mutate('uie.runtime.control', { action: 'stop' });
   assert.equal((await state()).root.children[0].properties.NormalImage, '');
   await button('选择节点 ClaimButton').click();
+  await hit.locator('[data-skin-art]').waitFor();
+  const tint = (await state()).root.children[0].properties.ButtonNormalColor;
+  await checkTint([82, 214, 56].map((value, i) => Math.round(value * parseInt(tint.slice(1 + i * 2, 3 + i * 2), 16) / 255)));
   await page.screenshot({ path: join(path, 'eggy-card.png') });
   await page.getByRole('button', { name: /编辑皮肤 ·/ }).click();
   await page.getByRole('img', { name: '皮肤预览' }).waitFor();
@@ -258,6 +267,7 @@ world:CreateUnit("EUIButton", {
   await page.getByRole('dialog', { name: '工程皮肤' }).screenshot({ path: join(path, 'skin-editor.png') });
   await button('复制皮肤，仅改此节点').click();
   await button('应用并返回').click();
+  await page.getByRole('dialog', { name: '工程皮肤' }).waitFor({ state: 'detached' });
   assert.notEqual((await state()).root.children[0].skinBinding.skinId, skinId);
   await page.keyboard.press('Control+z');
   assert.equal((await state()).root.children[0].skinBinding.skinId, skinId);
@@ -266,7 +276,7 @@ world:CreateUnit("EUIButton", {
   await button('选择节点 ClaimButton').click();
   await page.getByLabel('样式名称', { exact: true }).fill('领取按钮');
   await button('保存选中控件').click();
-  await button('插入样式 领取按钮').locator('[style*="data:image/png"]').first().waitFor();
+  await button('插入样式 领取按钮').locator('[data-skin-art]').first().waitFor();
   await page.locator('.panel.assets').screenshot({ path: join(path, 'project-styles.png') });
   const copy = await mutate('uie.styles.insert', { name: '领取按钮', parentId: (await state()).root.id });
   assert.notEqual(copy.id, btn.id);
@@ -278,6 +288,8 @@ world:CreateUnit("EUIButton", {
   await inserted.waitFor({ state: 'detached' });
   assert.equal((await state()).root.children.some((child: { id: string }) => child.id === copy.id), false);
   await button('UI 资产').click();
+  await mutate('uie.scripts.set', deliveryScripts);
+  await mutate('uie.document.save', {});
   // Replace the main-process transport before opening any delivery controls.
   await app.evaluate(() => {
     const state = globalThis as typeof globalThis & { uploads: number; exports: unknown[]; releasePlan?: () => void; finishRecovery?: () => void };
@@ -290,7 +302,7 @@ world:CreateUnit("EUIButton", {
     globalThis.fetch = async (url, options) => {
       const body = JSON.parse(String(options!.body));
       const { taskId } = body;
-      if (String(url).endsWith('/target')) return Response.json({ projectId: 'mock', mapId: 'map', mapName: '模拟地图', pid: disconnect ? 12 : 13, skinAttributes: 1, nativeSkin: 1, overwrite: 1,
+      if (String(url).endsWith('/target')) return Response.json({ projectId: 'mock', mapId: 'map', mapName: '模拟地图', pid: disconnect ? 12 : 13, skinAttributes: 1, nativeSkin: 1, overwrite: 1, viewProtocol: 1,
         saveVerification: 'reopen', deletion: false, deletionReason: '缺少独占证据' });
       if (String(url).endsWith('/verify-save')) return Response.json({ taskId, state: 'success', phase: 'verified', message: '重开核验通过' });
       if (String(url).endsWith('/plan')) {
@@ -327,7 +339,9 @@ world:CreateUnit("EUIButton", {
         row.attributes[key] = uris[sha256];
       }
       state.exports.push(doc);
-      return Response.json({ taskId, state: 'success', phase: 'waitingSave', uris, results: { [doc.documentId]: doc },
+      const scripts = [{ cls: 'CUIView', sha256: batch.viewBundle.sha256 }, ...batch.viewBundle.pages]
+        .map(row => ({ ...row, target: row.sha256, readback: row.sha256 }));
+      return Response.json({ taskId, state: 'success', phase: 'waitingSave', scripts, uris, results: { [doc.documentId]: doc },
         message: '已更新，等待保存地图 · 本次执行 22017 ms · 恢复 1 次 · 累计画布调用 29 次 · 最长创建批次 3995 ms',
         warnings: { other: '引用未核实，保留旧图：CollectionUI / [string "MCP_EVAL"]:100: 同名冲突，已保留原画布' },
         uploaded: state.uploads, deleted: [],
@@ -360,7 +374,11 @@ world:CreateUnit("EUIButton", {
   await button('继续查询').click();
   await page.getByText(/没有对应任务或计划已过期/).waitFor();
   await button('重新检查').click();
-  await page.getByText('请在蛋仔世界编辑器保存地图。').waitFor();
+  const saveMap = page.getByText('请在蛋仔世界编辑器保存地图。');
+  const processing = page.getByText(/正在处理工程，请稍后重试/);
+  await saveMap.or(processing).first().waitFor();
+  if (await processing.isVisible()) await button('导出 UI 和脚本').click();
+  await saveMap.waitFor();
   const report = page.locator('dialog.eggy-export');
   assert.equal(await report.getByRole('progressbar', { name: '界面写入' }).getAttribute('value'), '1');
   assert.match(await report.innerText(), /CollectionUI.*同名冲突/);

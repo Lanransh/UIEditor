@@ -2,15 +2,16 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { DocumentAsset, DocumentLibrary } from '../shared/documents';
 import type { DocumentEditor } from './useDocumentEditor';
-import type { UIDocument } from '../shared/uiDocument';
+import type { SkinDraft, UIDocument } from '../shared/uiDocument';
 import { resolveImageAssets } from '../shared/imageAssets';
 import { DocumentPreview } from './Canvas';
 
 const libraryNames: Record<DocumentLibrary, string> = { permanent: '永久UI', project: '项目UI', templates: '模板参考' };
 
-const DocumentThumbnail = memo(function DocumentThumbnail({ asset, currentDocument, imageAssets, strategy, library }: {
+const DocumentThumbnail = memo(function DocumentThumbnail({ asset, currentDocument, imageAssets, strategy, library, skins }: {
   asset: { name: string; path: string | null };
   currentDocument: UIDocument | null;
+  skins?: SkinDraft[];
   library: DocumentLibrary;
 } & Pick<DocumentEditor, 'imageAssets' | 'strategy'>) {
   const [saved, setSaved] = useState<UIDocument | null>(currentDocument);
@@ -32,7 +33,7 @@ const DocumentThumbnail = memo(function DocumentThumbnail({ asset, currentDocume
   }, [asset, currentDocument, library]);
   const document = useMemo(() => currentDocument ?? (saved ? resolveImageAssets(saved, imageAssets) : null), [currentDocument, saved, imageAssets]);
   return <span className="ui-asset-preview ui-document-thumbnail" role="img" aria-label={`${asset.name} 缩略图`} title={error || undefined}>
-    {document ? <span className="ui-thumbnail-artboard" style={document.format === 'eggy-ui' ? { width: document.canvas.width, height: document.canvas.height, transform: `scale(${Math.min(122 / document.canvas.width, 69 / document.canvas.height)})`, overflow: 'hidden' } : undefined} aria-hidden="true"><DocumentPreview document={document} imageAssets={imageAssets} strategy={strategy} /></span>
+    {document ? <span className="ui-thumbnail-artboard" style={document.format === 'eggy-ui' ? { width: document.canvas.width, height: document.canvas.height, transform: `scale(${Math.min(122 / document.canvas.width, 69 / document.canvas.height)})`, overflow: 'hidden' } : undefined} aria-hidden="true"><DocumentPreview skins={skins ?? null} document={document} imageAssets={imageAssets} strategy={strategy} /></span>
       : <span className="ui-thumbnail-message">{error ? '预览不可用' : '加载中…'}</span>}
   </span>;
 });
@@ -87,7 +88,7 @@ export function DocumentAssets({ editor, library }: { editor: DocumentEditor; li
           const bounds = event.currentTarget.getBoundingClientRect();
           setMenu({ path: asset.path, x: Math.max(8, Math.min(event.clientX || bounds.left, window.innerWidth - 150)), y: Math.max(8, Math.min(event.clientY || bounds.bottom, window.innerHeight - 150)) });
         }}>
-        <DocumentThumbnail asset={asset} currentDocument={asset.path === editor.path ? editor.document : null}
+        <DocumentThumbnail skins={asset.path === editor.path ? editor.skinLibrary?.entries : editor.skinLibrary?.savedEntries ?? editor.skinLibrary?.entries} asset={asset} currentDocument={asset.path === editor.path ? editor.document : null}
           imageAssets={editor.imageAssets} strategy={editor.strategy} library={assetLibrary} />
         <span className="ui-asset-name">{asset.name}</span>
         {!asset.path && <small>未保存</small>}

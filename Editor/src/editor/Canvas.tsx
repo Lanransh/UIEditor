@@ -5,11 +5,11 @@ import { beginListDrag, eggyHits, moveListDrag } from './eggyInput';
 import { localDelta, layoutOwner, parentDelta } from './eggy';
 import { runtimeGeometry, localMousePoint, movedPointer } from './runtimeMouse';
 import { miniDiagnostics } from './miniDiagnostics';
-import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
-import { findNode, findParent, updateNode, type UIDocument, type UDim, type UDim2, type UINode, type Vector2 } from '../shared/uiDocument';
+import { memo, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { findNode, findParent, updateNode, type SkinDraft, type UIDocument, type UDim, type UDim2, type UINode, type Vector2 } from '../shared/uiDocument';
 import type { DocumentEditor } from './useDocumentEditor';
 import type { PreviewRect, ProjectStrategy } from './strategy';
-import { auxiliary, isObject, layoutComponent } from './roblox';
+import { auxiliary, isObject, layoutComponent, robloxStrategy } from './roblox';
 import { pixels } from './layout';
 import { channels, gradientStyle, imageGradient, rgba, scrollGeometry } from './appearance';
 import scrollTop from '../assets/roblox-scrollbars/scroll-top.png';
@@ -290,7 +290,7 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
       setPan({ x: x - (x - pan.x) * zoomLevel / next, y: y - (y - pan.y) * zoomLevel / next }); setZoomLevel(next);
     }}>
       <div ref={editor.runtime.artboard} className="ui-artboard" data-testid="ui-artboard" style={{ width: cw, height: ch, overflow: eggy ? 'hidden' : undefined, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
-        <DocumentPreview pressed={pressed} document={shown} strategy={editor.strategy} imageAssets={editor.imageAssets} selected={!capturing && !editor.runtime.active ? editor.selected : undefined} runtime={editor.runtime}
+        <DocumentPreview skins={editor.skinLibrary?.entries ?? null} pressed={pressed} document={shown} strategy={editor.strategy} imageAssets={editor.imageAssets} selected={!capturing && !editor.runtime.active ? editor.selected : undefined} runtime={editor.runtime}
           onNodePointerDown={(event, node) => { if (editor.runtime.active) return; start(event, space || event.button === 1 ? 'pan' : 'move', space || event.button === 1 ? undefined : node); }}
           onResize={(event, node) => start(event, space || event.button === 1 ? 'pan' : 'resize', space || event.button === 1 ? undefined : node)} />
       </div>
@@ -299,7 +299,23 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
   </section>;
 }
 
-export function DocumentPreview({ document: shown, strategy, imageAssets, isolated, previewLists = !isolated, selected: selection, runtime, pressed, respectRootEnabled = runtime?.active, onNodePointerDown, onResize }: {
+export const SkinArt = memo(function SkinArt({ root, width, height, assets, scale = 1 }: {
+  root: UINode; width: number; height: number; assets?: ImageAsset[]; scale?: number;
+}) {
+  try {
+    const frame = skinFrame(root, width, height, assets);
+    return <div data-skin-art style={{ position: 'absolute', left: '50%', top: '50%', width, height,
+      transform: `translate(-50%, -50%) scale(${scale})`, pointerEvents: 'none', overflow: 'hidden' }}>
+      <DocumentPreview document={frame.document} strategy={robloxStrategy} imageAssets={frame.assets} decorative />
+    </div>;
+  } catch (error) {
+    return <span data-skin-error title={String(error)}>预览失败</span>;
+  }
+});
+
+export function DocumentPreview({ document: shown, skins, decorative, strategy, imageAssets, isolated, previewLists = !isolated, selected: selection, runtime, pressed, respectRootEnabled = runtime?.active, onNodePointerDown, onResize }: {
+  skins?: SkinDraft[] | null;
+  decorative?: boolean;
   pressed?: string;
   document: UIDocument;
   strategy: ProjectStrategy;
@@ -316,11 +332,24 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, isolat
   const { images, error, pending } = useSkinImages(strategy.mode === 'mini' && !isolated ? shown : undefined, imageAssets);
   const [, fontsLoaded] = useState(0);
   useEffect(() => {
+    if (decorative && !shown.root.children.some(hasText)) return;
+    function hasText(node: UINode): boolean { return node.className === 'TextLabel' || node.children.some(hasText); }
     let active = true;
     void Promise.all(["400 20px 'Roblox Montserrat'", "700 20px 'Roblox Montserrat'", "400 20px 'Roblox Source Sans Pro'", "400 20px 'Roblox Arimo'", "20px 'Roblox Symbols'"].map(font => window.document.fonts.load(font))).then(() => { if (active) fontsLoaded(value => value + 1); });
     return () => { active = false; };
   }, []);
-  if (shown.format === 'eggy-ui') return <EggyPreview pressed={pressed} design={runtime?.active ? undefined : shown} assets={imageAssets} canvas={shown.canvas} root={shown.root} selected={selection} running={runtime?.active} onDown={onNodePointerDown} onResize={onResize} />;
+  const skinIndex = useMemo(() => skins && new Map(skins.map(({ skin }) => [skin.id, skin])), [skins]);
+  if (shown.format === 'eggy-ui') {
+    return <EggyPreview pressed={pressed} design={runtime?.active ? undefined : shown} assets={imageAssets}
+      canvas={shown.canvas} root={shown.root} selected={selection} running={runtime?.active} onDown={onNodePointerDown} onResize={onResize}
+      renderSkin={runtime?.active ? undefined : skinIndex && ((id, imageId, rect, size) => {
+        const image = skinIndex.get(id)?.images.find(i => i.id === imageId);
+        if (!image) return <span data-skin-error>缺少皮肤 {id}/{imageId}</span>;
+        const width = size?.width ?? Math.round(rect.width), height = size?.height ?? Math.round(rect.height);
+        return <SkinArt root={image.root} width={width} height={height} assets={imageAssets}
+          scale={Math.min(rect.width / width, rect.height / height)} />;
+      })} />;
+  }
   if (strategy.mode === 'eggy') return null;
   const previewFor = imagePreviewResolver(imageAssets);
   function renderNode(node: UINode, rect: PreviewRect, copy = false, sourceId = node.id) {
@@ -336,7 +365,7 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, isolat
     const gradient = binding ? undefined : auxiliary(node, 'UIGradient')?.properties;
     const textNode = node.className.startsWith('Text');
     const selected = selection && (selection.id === node.id || (strategy.nodes[selection.className].category === 'component' && findParent(shown.root, selection.id)?.id === node.id));
-    const resizeLocked = copy || layoutComponent(findParent(shown.root, node.id)!)?.className === 'UIGridLayout';
+    const resizeLocked = decorative || copy || layoutComponent(findParent(shown.root, node.id)!)?.className === 'UIGridLayout';
     const radius = corner ? Math.max(0, pixels(corner, Math.min(rect.width, rect.height))) : 0;
     const style: CSSProperties = {
       position: 'absolute', left: rect.x, top: rect.y, width: rect.width, height: rect.height,
@@ -388,7 +417,7 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, isolat
     const scrollTexture = (length: number, horizontal = false) => <div style={{ position: 'absolute', width: thickness, height: length, top: horizontal ? thickness : 0, transform: horizontal ? 'rotate(-90deg)' : undefined, transformOrigin: '0 0', backgroundImage: `url("${scrollTop}"), url("${scrollBottom}"), url("${scrollMiddle}")`, backgroundSize: `100% ${thickness}px, 100% ${thickness}px, 100% ${Math.max(0, length - 2 * thickness)}px`, backgroundPosition: 'top, bottom, center', backgroundRepeat: 'no-repeat' }} />;
     const button = ['TextButton', 'ImageButton'].includes(node.className);
     const disabled = runtime?.frame?.disabled.includes(node.id);
-    return <div key={node.id} data-node-id={copy ? undefined : node.id} data-list-preview={copy || undefined} data-class-name={runtime ? node.className : undefined} className="preview-node" style={{ ...style, pointerEvents: copy ? 'none' : undefined, cursor: runtime?.active ? button ? disabled ? 'not-allowed' : 'pointer' : 'default' : undefined }}
+    return <div key={node.id} data-node-id={copy || decorative ? undefined : node.id} data-list-preview={copy || undefined} data-class-name={runtime ? node.className : undefined} className="preview-node" style={{ ...style, pointerEvents: copy ? 'none' : undefined, cursor: runtime?.active ? button ? disabled ? 'not-allowed' : 'pointer' : 'default' : undefined }}
       role={runtime?.active && button ? 'button' : undefined} aria-label={runtime?.active && button ? node.name : undefined} aria-disabled={runtime?.active && button ? disabled : undefined}
       onPointerDown={copy ? undefined : event => onNodePointerDown?.(event, node)}>
       {binding && pending && !png ? <div className="preview-image-missing"><small>加载皮肤中…</small></div> : <div style={contentStyle}>

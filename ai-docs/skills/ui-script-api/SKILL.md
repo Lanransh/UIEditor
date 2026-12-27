@@ -43,34 +43,33 @@ edit 回调只做同一 UI 的设计修改。失败丢弃尚未提交的草稿�
 
 ## 资源图片与程序图片
 
-在 UI 根上定义英文 Key，节点按 Key 引用。先用 `editor.assets.search("Coin")` 和 `editor.assets.preview(id)` 核实素材。下面假设 Coin.png 是库内唯一匹配路径。只有支持图片字段的节点提供 setImage，字段查 `editor.project.capabilities().imageFields`。
+在 UI 根登记图片，节点按 Key 引用。蛋仔工程先查 `editor.images.conflicts()` 和 `editor.images.list()`。项目图片和程序贴图共用工程唯一的文件名 Key，去掉最后一个扩展名，不含目录。跨界面复用同一文件时沿用它的 Key。优先通过 MCP 创建和保存，尽量避免直接写入贴图 JSON。用 `editor.images.list({query="Coin"})` 和 `editor.images.preview("Coin")` 核实素材。列表的 kind 为 file（文件图片）或 procedural（程序图片），可按 kind 筛选。下面假设 Coin.png 是库内唯一匹配路径。只有支持图片字段的节点提供 setImage，字段查 `editor.project.capabilities().imageFields`。
 
 ```lua
 local u = editor.ui
-u:setImage("CoinIcon","Coin.png")
-u:find("RewardIcon"):setImage("CoinIcon")
+u:find("RewardIcon"):setImage("Coin")
 u:screenshot("默认图","png")
 return u:resources()
 ```
 
-蛋仔和 Mini 可用 Roblox 风格节点烘焙图片。同一 UI 内资源图片和程序图片不能重名。先查 `u:getImages()`，跨类型冲突时另选英文 Key。同类型重复设置会更新原登记，引用节点无需重绑。回调必须返回一个可绘制根节点。只改一处时用 editImage。
+蛋仔和 Mini 可用 Roblox 风格节点烘焙图片。先查 `u:getImages()`。新建程序贴图时先判断是否跨界面共享。仅供当前界面使用时，Key 用固定前缀 `UI_` 加能说明用途的图片英文名，例如 `UI_RewardBadge`，蛋仔工程保存为 `skins/UI_RewardBadge.json`。创建前用 `editor.images.get(key)` 检查是否已占用。若已被其他图片占用，改用更具体的英文名，例如 `UI_DailyRewardBadge`。共享图片沿用原 Key，不加此前缀。已有图片用 `node:setImage(key)` 直接复用。多输出时先用 `u:setImage(key,{output="底图"})` 登记。回调必须返回一个可绘制根节点。只改一处时用 editImage。
 
 ```lua
 local u = editor.ui
-u:setImage("RewardBadge",function(canvas)
+u:setImage("UI_RewardBadge",function(canvas)
     local p=canvas:create("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3="#52D638"})
     p:create("UIStroke",{name="Outline",Thickness=2})
     return p
 end,{width=128,height=128})
-u:find("RewardIcon"):setImage("RewardBadge")
-u:editImage("RewardBadge",function(root)
+u:find("RewardIcon"):setImage("UI_RewardBadge")
+u:editImage("UI_RewardBadge",function(root)
     root:find("Outline"):set("Thickness",3)
 end)
 u:screenshot("替换后","png")
-return u:getImage("RewardBadge")
+return u:getImage("UI_RewardBadge")
 ```
 
-切回普通图时用 `u:find("RewardIcon"):setImage("CoinIcon")`。静态字段在导出时解析，动态换图按平台根属性能力取值。核对设计和运行截图后再保存。资源扫描无法穷举脚本分支。
+切回普通图时用 `u:find("RewardIcon"):setImage("Coin")`。静态字段在导出时解析。蛋仔的按钮状态、选中框等界面样式可用 `GetAttribute` 切换。武器、商品、头像等业务图片在编辑器里先放占位图，接入代码通过 Config/State 提供图片 ID。View 直接赋值，缺图时恢复占位，避免为每件物品登记图片。核对设计和运行截图后再保存。资源扫描无法穷举脚本分支。
 
 ## 删除 Key
 
@@ -79,8 +78,8 @@ return u:getImage("RewardBadge")
 ```lua
 local u=editor.ui
 u:edit("清理奖励底图",function()
-    u:find("RewardIcon"):setImage("CoinIcon")
-    u:removeImage("RewardBadge")
+    u:find("RewardIcon"):setImage("Coin")
+    u:removeImage("UI_RewardBadge")
 end)
 return u:getImages()
 ```
@@ -95,5 +94,5 @@ return u:getImages()
 - `u:new(name)` 新建，`u:open(docRef)` 或 `u:open(name)` 打开，`u:document()` 取绑定。首次 `u:save()` 以界面名保存并返回引用，之后更新原文件。`u:saveAs(name)` 另存并切换。用 `u:reload()` 重读，`u:close()` 关闭。保护未保存改动。导出调用 `u:export(options)`，按当前平台核对参数和授权。
 - `u:root()`、`u:get(id)`、`u:find(name)`、`u:findAll({className=type})` 返回节点或列表。节点提供 `name()`、`rect()`、`properties()`、`get(property)`、`parent()`、`children()`、`descendants()`、`find(name)`、`tree(options)`。编辑用 `parent:create(type,props)`、`n:set(property,value)`、`n:rename(name)`、`n:clone()`、`n:moveTo(parent)`、`n:delete()`。切换文档、运行或重置后重新取句柄。
 - `editor.templates.list()` 查 items，`editor.templates.get(ref)` 查树，`editor.templates.preview(ref)` 看图，`u:fromTemplate(ref)` 打开未保存副本。样式用 `editor.styles.get(name)`、`parent:insertStyle(name)`、`editor.styles.save(name,node)`。
-- `editor.assets.folders()` 查目录，`editor.assets.list({folder=path})` 分页，`editor.assets.get(id)` 查详情，`editor.assets.import(absolutePath,{library="project"})` 导入。导入和复制会独立写入资产库。查询已有程序图片用 `editor.skins.list()`、`editor.skins.get(id)`、`editor.skins.preview(id)`。复用用 `u:setImage(key,{skinId=s,imageId=i})`，查引用用 `u:getImages()`、`u:skinUses(s)`，清除静态字段用 `n:setImage(nil,field)`，确认无引用后 `u:removeImage(key)`。仅明确要改共享原件时用 `u:editSkin(s,i,fn)`。
+- `editor.assets.folders()` 查目录，`editor.assets.list({folder=path})` 分页，`editor.assets.get(id)` 查详情，`editor.assets.import(absolutePath,{library="project"})` 导入。导入和复制会独立写入资产库。工程图片统一用 `editor.images.list()`、`editor.images.get(key)`、`editor.images.preview(key)`。复用用 `u:setImage(key)`，查引用用 `u:getImages()`、`editor.images.references(key)`，清除静态字段用 `n:setImage(nil,field)`，确认无引用后 `u:removeImage(key)`。清理程序贴图时先保存解绑，再确认 `editor.images.references(key)` 返回 `complete=true` 且 `count=0`，用 `editor.images.delete(key)` 标记删除并 `u:save()`。仅明确要改共享原件时用 `u:editSharedImage(key,fn,output)`。
 - `u:run()` 启动，`u:reset()` 重启模拟，`u:wait(seconds)` 按秒等待。用 `u:click(node)`、`u:hover(node)`、`u:scroll(node,{dy=120})`、`u:drag({from=item,to=slot,steps=8,holdMs=350})` 模拟操作。画布坐标用 `u:down({x=10,y=20})`、`u:move(point)`、`u:up()`。核对 `u:logs()`、`u:errors()`、`editor.diagnostics()` 和画面。停止后保存、重开复查。

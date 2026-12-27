@@ -6,7 +6,7 @@ import { cloneNode, insertNode } from './commands';
 import { listStyles, saveStyle, type ProjectStyle } from './styleLibrary';
 import type { DocumentEditor } from './useDocumentEditor';
 
-function Thumbnail({ editor: { strategy, imageAssets }, node }: { editor: DocumentEditor; node: UINode }) {
+function Thumbnail({ editor: { strategy, imageAssets, skinLibrary }, node }: { editor: DocumentEditor; node: UINode }) {
   const doc = useMemo(() => {
     const value = strategy.createDocument();
     value.root.children = [{ ...node, properties: { ...node.properties, Visible: true } }];
@@ -18,7 +18,7 @@ function Thumbnail({ editor: { strategy, imageAssets }, node }: { editor: Docume
   return <span className="ui-asset-preview ui-document-thumbnail" aria-hidden="true">
     <span className="ui-thumbnail-artboard" style={{ width, height, left: '50%', top: '50%', background: 'transparent',
       transform: `scale(${zoom}) translate(${-rect.x - rect.width / 2}px, ${-rect.y - rect.height / 2}px)` }}>
-      <DocumentPreview document={doc} strategy={strategy} imageAssets={imageAssets} />
+      <DocumentPreview skins={skinLibrary?.savedEntries ?? skinLibrary?.entries ?? null} document={doc} strategy={strategy} imageAssets={imageAssets} />
     </span>
   </span>;
 }
