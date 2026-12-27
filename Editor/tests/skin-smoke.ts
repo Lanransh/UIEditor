@@ -109,7 +109,13 @@ try {
     const { sessionId, revision } = await call('uie.editor.get_state');
     return call(name, { sessionId, revision, ...args });
   }
+  await button('图片资产').click();
+  await button('程序图片').click();
+  await page.locator('.image-asset-entry img').first().waitFor();
+  assert.equal(await button('导入本地图片').count(), 0);
+  await button('UI 资产').click();
   await mutate('uie.document.new', { name: 'SkinTest' });
+  await page.getByText('新界面尚未保存', { exact: true }).waitFor();
   const caps = await call('uie.editor.get_capabilities');
   assert.ok(caps.skins.nodes.Frame && !caps.nodes.Frame);
   const source = `
@@ -166,11 +172,20 @@ world:CreateUnit("EUIButton", {
   const state = async () => (await call('uie.editor.get_state', { detail: 'full' })).document;
   const btn = (await state()).root.children[0];
   const { skinId, images } = btn.skinBinding;
+  await button('图片资产').click();
+  await button('程序图片').click();
+  const generated = page.locator('.image-asset-entry').filter({ hasText: '绿色领取按钮' });
+  await generated.filter({ hasText: '草稿' }).first().waitFor();
+  assert.equal(await generated.count(), 4);
   await button('文件').click();
   await button('保存为模板参考').click();
   await page.getByRole('dialog', { name: '保存UI' }).getByRole('button', { name: '保存', exact: true }).click();
   await page.waitForFunction(() => !document.querySelector('fieldset')?.disabled);
   assert.equal((await state()).skinDrafts, undefined);
+  await generated.filter({ hasText: '已保存' }).first().waitFor();
+  await button('项目图片').click();
+  await button('导入本地图片').waitFor();
+  await button('UI 资产').click();
   const snapshot = await call('uie.editor.get_state');
   assert.equal(snapshot.dirty, true);
   assert.equal(snapshot.relativePath, null);

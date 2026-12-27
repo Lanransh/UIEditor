@@ -62,9 +62,9 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
   }), [project.path]);
   const document = useMemo(() => resolveImageAssets(history.state, imageAssets), [history.state, imageAssets]);
   useEffect(() => {
-    if (!hasDocument || strategy.mode === 'roblox') return;
+    if (strategy.mode === 'roblox') return;
     let current = true;
-    void window.imageAssets.skins(document.skinDrafts).then(result => {
+    void window.imageAssets.skins(hasDocument ? document.skinDrafts : undefined).then(result => {
       if (current) setLibrary(result.ok ? result.value : { entries: [], uses: [], errors: [result.error] });
     });
     return () => { current = false; };
@@ -152,7 +152,7 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
     const baseline = resolveImageAssets(JSON.parse(file.saved), liveImageAssets.current);
     const merged = strategy.validate(mergeSavedDocument(baseline, current, disk));
     if (JSON.stringify(merged) !== JSON.stringify(current)) history.reset(merged);
-    fileState.current = { path: file.path, saved: JSON.stringify(disk) };
+    fileState.current = { path: file.path, saved: JSON.stringify(mergeSavedDocument(baseline, baseline, disk)) };
     setSaved(fileState.current.saved); setError('');
     return merged;
   }

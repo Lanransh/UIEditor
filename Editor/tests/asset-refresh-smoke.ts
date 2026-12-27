@@ -22,12 +22,27 @@ try {
   await page.getByRole('button', { name: '创建工程', exact: true }).click();
   await page.getByRole('dialog', { name: '创建工程', exact: true }).getByRole('button', { name: '下一步', exact: true }).click();
   await page.getByText('请打开一个工程', { exact: true }).waitFor();
+  const workspace = join(parent, 'UIEditorWorkspace');
+  for (const name of ['First', 'Second', 'Unchanged']) {
+    await writeFile(join(workspace, 'interfaces', name + '.json'), JSON.stringify(robloxStrategy.createDocument(name)));
+  }
+  const openAsset = async (name: string) => {
+    const card = page.getByRole('button', { name: 'UI 资产 ' + name, exact: true });
+    await card.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '打开', exact: true }).click();
+    await page.locator('.ui-asset.current').filter({ hasText: name }).waitFor();
+  };
+  await openAsset('First');
+  const previous = await page.getByRole('img', { name: 'First 缩略图' }).locator('.ui-thumbnail-artboard').elementHandle();
+  const thumbnail = await page.getByRole('img', { name: 'Unchanged 缩略图' }).locator('.ui-thumbnail-artboard').elementHandle();
+  await openAsset('Second');
+  assert.ok(await thumbnail.evaluate(el => el.isConnected), 'Switching documents must preserve unrelated thumbnails');
+  assert.ok(await previous.evaluate(el => el.isConnected), 'The previous thumbnail must remain visible while reading its saved version');
   await page.getByRole('button', { name: '文件', exact: true }).click();
   await page.getByRole('button', { name: '新建界面', exact: true }).click();
   await page.getByRole('textbox', { name: '新界面名称', exact: true }).fill('UnsavedWork');
   await page.getByRole('button', { name: '创建', exact: true }).click();
   await page.getByRole('textbox', { name: '界面名称', exact: true }).fill('UnsavedEdit');
-  const workspace = join(parent, 'UIEditorWorkspace');
   const ui = join(workspace, 'interfaces', 'External.json');
   await writeFile(ui, JSON.stringify(robloxStrategy.createDocument()));
   await page.getByRole('button', { name: 'UI 资产 External', exact: true }).waitFor();

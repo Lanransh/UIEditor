@@ -84,9 +84,13 @@
 
 蛋仔工程的 `uie.debug.get_diagnostics` 在有界面时返回 `authoringIssues`，按节点路径和字段报告旧图、失效绑定及原图缺失。疑似拆分的静态装饰只提示，不自动删除或阻断导出。当前画布截图等待皮肤就绪，超时明确报错。按目标读取的已保存截图使用来源工程的皮肤和图片，不执行交互脚本。
 
-选中 EUIButton 或 EUIImage，在属性面板打开[工程皮肤](../../Editor/src/editor/SkinPanel.tsx)。命名图片使用受限 Roblox 静态图层，支持本地 ImageLabel 平铺、圆角、描边、渐变等。可复制单张图制作其他状态，或复制皮肤后只重绑当前节点。应用并返回后，以一次历史命令提交绑定和设计修改。取消将放弃弹窗内的局部修改。
+选中 EUIImage 或 EUIButton 时，属性面板在已绑定的 Image、NormalImage、PressImage、DisableImage 行显示引用 Key。悬停可查看来源和 ID，点击十字定位按钮会打开对应图片库、滚动并高亮目标，保留当前节点属性。缺图时禁用定位。
 
-保存时，[工程皮肤存储](../../Editor/electron/skins.ts)先校验来源和外部变更。界面文件和两份脚本写入成功后才提交 `skins/<id>.json`。皮肤提交失败时回滚本次皮肤改动和界面文件，回滚遇到外部冲突时提示用户。界面节点只保存 `skinBinding`。
+页面引用在 JSON 的节点 `imageFields` 中按字段保存 Key，根节点 `imageResources` 按 Key 登记来源。资源图片用 `kind="image"` 和 `assetId`，程序图片用 `kind="skin"`、`skinId`、`imageId` 和尺寸。导出时将图片登记为根节点扩展属性，静态字段按 Key 关联。旧版节点级 `assetBindings` 和 `skinBinding` 也支持定位。
+
+在节点树右键 EUIButton 或 EUIImage，可打开[工程皮肤](../../Editor/src/editor/SkinPanel.tsx)。命名图片使用受限 Roblox 静态图层，支持本地 ImageLabel 平铺、圆角、描边、渐变等。可复制单张图制作其他状态，或复制皮肤后只重绑当前节点。应用并返回后，以一次历史命令提交绑定和设计修改。取消将放弃弹窗内的局部修改。
+
+保存时，[工程皮肤存储](../../Editor/electron/skins.ts)先校验来源和外部变更。界面文件和两份脚本写入成功后才提交 `skins/<id>.json`。皮肤提交失败时回滚本次皮肤改动和界面文件，回滚遇到外部冲突时提示用户。
 
 应用后到保存前可以撤销。提交皮肤草稿后重置当前文档历史。另存模板副本也会提交皮肤，但原界面仍按原路径和上次保存的内容判断是否有未保存修改。删除检查覆盖项目、模板和当前编辑副本。永久 UI 不携带工程皮肤源，含皮肤绑定的界面须先解除绑定并保存，才能移入永久库。修改共享皮肤后需重新导出受影响的界面。
 

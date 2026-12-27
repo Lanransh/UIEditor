@@ -4,7 +4,7 @@ import { listLabels, nodePaths } from './miniList';
 import { miniHosts } from '../shared/skinBinding';
 import { Palette, TriangleAlert, Square, Sparkles, Timer, Gauge, EyeOff } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
-import { Layers3, Move } from 'lucide-react';
+import { Layers3, Locate, Move } from 'lucide-react';
 import { allNodes, findParent, type PropertyValue, type UDim, type UDim2, type UINode, type Vector2 } from '../shared/uiDocument';
 import type { PropertyDefinition } from './strategy';
 import type { DocumentEditor } from './useDocumentEditor';
@@ -427,7 +427,37 @@ function toggleRole(editor: DocumentEditor, node: UINode) {
   editor.editNode(node.id, ({ editorRole, ...rest }) => editorRole ? rest : { ...rest, editorRole: 'icon' }, '图片用途');
 }
 
-export function NodeProperties({ editor }: { editor: DocumentEditor }) {
+type NodeProps = { editor: DocumentEditor; locateImage(library: string, id: string): void };
+
+function ImageReference({ editor, field, locateImage }: NodeProps & { field: string }) {
+  const node = editor.selected;
+  const pageKey = node.imageFields?.[field];
+  const resource = editor.document.root.imageResources?.find(item => item.key === pageKey);
+  const original = node.assetBindings?.find(item => item.field === field);
+  const output = node.skinBinding?.images.find(item => item.field === field);
+  const key = pageKey ?? original?.key ?? output?.key;
+  if (!key) return null;
+  const assetId = resource?.kind === 'image' ? resource.assetId : original?.assetId;
+  const skinId = resource?.kind === 'skin' ? resource.skinId : node.skinBinding?.skinId;
+  const imageId = resource?.kind === 'skin' ? resource.imageId : output?.imageId;
+  const asset = assetId ? editor.imageAssets.find(item => item.id === assetId) : undefined;
+  const skin = imageId ? editor.skinLibrary?.entries.find(item => item.skin.id === skinId)?.skin : undefined;
+  const image = skin?.images.find(item => item.id === imageId);
+  const library = asset ? (asset.library === 'permanent' ? '永久图片' : '项目图片') : '程序图片';
+  const id = asset ? asset.id : skin && image ? skin.id + '/' + image.id : undefined;
+  const title = id ? `${library} · ${asset ? asset.name : skin?.name + ' · ' + image?.name}\n${id}` : '找不到图片来源 · ' + (assetId ?? imageId ?? key);
+  return <div className="property-field">
+    <span>{field}</span>
+    <div className="image-reference" title={title}>
+      <input readOnly aria-label={field} value={key} />
+      <button type="button" aria-label={`定位 ${field} 图片`} disabled={!id} onClick={() => id && locateImage(library, id)}>
+        <Locate size={16} />
+      </button>
+    </div>
+  </div>;
+}
+
+export function NodeProperties({ editor, locateImage }: NodeProps) {
   const node = editor.selected, parent = findParent(editor.inspectionDocument.root, node.id);
   const layout = parent && (editor.strategy.mode === 'eggy' ? layoutOwner(editor.inspectionDocument.root, parent) : layoutComponent(parent));
   const descendants = new Set(allNodes(node).map(value => value.id));
@@ -439,7 +469,7 @@ export function NodeProperties({ editor }: { editor: DocumentEditor }) {
     <p className="property-note">{node.className} · <span title={node.id}>{node.id.slice(0, 8)}</span></p>
     {editor.strategy.mode !== 'roblox' && ['ImageLabel', 'EUIImage'].includes(node.className) && <label className="property-field">用途<select disabled={editor.runtime.active} value={node.editorRole ?? ''} onChange={() => toggleRole(editor, node)}>
       <option value="">普通图片</option><option value="icon">图标</option></select></label>}
-    {canBind(editor, node) && <SkinPanel editor={editor} field={PropertyField} />}
+    {editor.strategy.mode === 'mini' && canBind(editor, node) && <SkinPanel editor={editor} field={PropertyField} />}
     {parent && <div className="property-field"><span>父节点</span><select disabled={editor.runtime.active} aria-label="父节点" value={parent.id} onChange={event => editor.reparent(event.target.value)}>{parents.map(value => <option key={value.id} value={value.id}>{value.name} · {value.className}</option>)}</select></div>}
     {layout && editor.strategy.nodes[node.className].category === 'object' && <p className="property-note">位置由 {layout.className} 控制；网格同时控制尺寸。请调整 LayoutOrder 或父容器布局。</p>}
     {node.properties.AutomaticSize === true && <p className="property-note">{node.properties.AutoLayout
@@ -449,14 +479,18 @@ export function NodeProperties({ editor }: { editor: DocumentEditor }) {
     {node.className === 'EUIListView' && !editor.runtime.active && <EggyTemplates editor={editor} />}
     {editor.strategy.mode === 'eggy' && parent && !layout && <EggyConstraints editor={editor} />}
     {node.className === 'UIList' && <ListTemplates editor={editor} />}
-    {Object.entries(editor.strategy.nodes[node.className].properties).filter(([name]) => !Object.hasOwn(adaptFields, name) && (editor.strategy.mode !== 'eggy' || !eggyFields.includes(name))
+    {Object.entries(editor.strategy.nodes[node.className].properties).filter(([name]) => !Object.hasOwn(adaptFields, name)
       && (node.className !== 'UIList' || (name !== 'ColumnCount' || ['FLOW_HORIZONTAL','PAGINATION'].includes(String(node.properties.ScrollType)))
-        && (name !== 'LineCount' || ['FLOW_VERTICAL','PAGINATION'].includes(String(node.properties.ScrollType))))).map(([name, definition]) => <PropertyField list={node.className === 'UIList'} robux={editor.strategy.mode !== 'eggy'} key={name} name={name} definition={definition} value={node.properties[name] ?? definition.value} disabled={(name === 'Image' && !!node.imageAssetId) || (!!layout && editor.strategy.nodes[node.className].category === 'object' && (name === 'Position' || (name === 'Rotation' && editor.strategy.mode !== 'eggy') || (name === 'Size' && ['UIGridLayout', 'EUIGridLayout'].includes(layout.className))))} change={value => editor.editProperty(node.id, name, value)} />)}
+        && (name !== 'LineCount' || ['FLOW_VERTICAL','PAGINATION'].includes(String(node.properties.ScrollType))))).map(([name, definition]) =>
+        editor.strategy.mode === 'eggy' && eggyFields.includes(name)
+          ? <ImageReference key={name} editor={editor} field={name} locateImage={locateImage} />
+          : <PropertyField list={node.className === 'UIList'} robux={editor.strategy.mode !== 'eggy'} key={name} name={name} definition={definition} value={node.properties[name] ?? definition.value} disabled={(name === 'Image' && !!node.imageAssetId) || (!!layout && editor.strategy.nodes[node.className].category === 'object' && (name === 'Position' || (name === 'Rotation' && editor.strategy.mode !== 'eggy') || (name === 'Size' && ['UIGridLayout', 'EUIGridLayout'].includes(layout.className))))} change={value => editor.editProperty(node.id, name, value)} />)}
+    {editor.strategy.mode === 'eggy' && canBind(editor, node) && <SkinPanel editor={editor} field={PropertyField} />}
     {node.assetBindings?.map(({ assetId, key, field }) => {
       const asset = editor.imageAssets.find(a => a.id === assetId);
       return <div key={key} className="image-preview-tools">
         <p className="property-note">{key} · {field ?? '动态图片'} · {asset?.name ?? '原图缺失，请重新绑定'}</p>
-        <button disabled={!asset} onClick={() => window.dispatchEvent(new CustomEvent('uie:configure-asset', { detail: assetId }))}>定位图片资产</button>
+        {!field && <button disabled={!asset} onClick={() => window.dispatchEvent(new CustomEvent('uie:configure-asset', { detail: assetId }))}>定位图片资产</button>}
         <button onClick={() => editor.editNode(node.id, current => {
           const { assetBindings, ...rest } = current;
           const remaining = assetBindings?.filter(b => b.key !== key);

@@ -84,7 +84,7 @@ scripts.get 读取交互代码 source、接入代码 integration，可用 kind �
 
 App 启动时在发现文件旁原子更新 `ui-editor-automation.json.launch.json`，记录本机可执行文件、开发版入口和可选隔离运行目录；退出后保留。已有 MCP 配置升级后需先运行新版 App 一次生成此文件。服务不依赖 AI 的工作目录，不执行工程里的 Run.bat，也不接受调用方指定可执行文件。发现文件缺失或端口拒绝连接时只发起一次启动，清除继承的 Electron Node 模式、旧工作区和开发 URL；等待桥接后显式打开工程。其他连接错误不触发重启。启动失败、单实例持锁但桥接不可用或就绪超时均报错，不强杀进程；MCP 拉起的第二实例请求不恢复已有窗口。
 
-minimized 默认 true，正常窗口保留任务栏入口并最小化；false 恢复并显示窗口。测试专用 BACKGROUND 模式优先保持完全隐藏，不伪称已最小化。成功返回当前编辑会话状态、workspacePath、agentWorkspacePath、reused 和实际 minimized，等待新工程渲染会话建立后才成功返回。
+脚本入口 `editor.project.open(path)` 冷启动和复用时均默认显示或恢复窗口，传 `{minimized=true}` 可最小化。AI 默认用前台 `editor.ui` 分阶段制作和预览目标，用只读后台对象查看来源。底层兼容调用 `uie.project.open` 仍默认最小化。测试专用 BACKGROUND 模式优先保持完全隐藏，不伪称已最小化。成功返回当前编辑会话状态、workspacePath、agentWorkspacePath、reused 和实际 minimized，等待新工程渲染会话建立后才成功返回。
 
 同一真实路径的工作区重复打开复用当前会话，不重载文档、不清空修改或历史。不同工作区只在当前会话无未保存界面/图片属性、无运行会话且不忙碌时切换；复用进程，卸载旧工程会话，而非退出整个 App。主进程与渲染器都检查安全状态。不能安全切换时明确报错，包含当前工作区路径与“需要人工介入，请保存并关闭当前 UI 编辑器后重试”；不自动保存、不丢弃、不提供 force/discard 参数，不弹等待人工确认的对话框。目标损坏或切换前准备失败保留旧画布。
 

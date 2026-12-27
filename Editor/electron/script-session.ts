@@ -369,7 +369,7 @@ export class ScriptSession {
       if(op==='current') return (await this.snapshot()).state==='hub' ? null : this.invoke('uie.editor.get_state');
       if(op==='list') return this.invoke('uie.project.list');
       if(op==='open') {
-        const r=await this.invoke('uie.project.open',{path:a,minimized:b?.minimized});
+        const r=await this.invoke('uie.project.open',{path:a,minimized:b?.minimized ?? false});
         await this.refresh(true);
         return r;
       }

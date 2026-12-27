@@ -17,7 +17,7 @@ const env: Record<string, string> = { ...Object.fromEntries(Object.entries(proce
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.UI_EDITOR_OPEN_WORKSPACE;
 const mcp = spawn(process.execPath, [resolve('mcp-dist/server.mjs'), '--discovery', discovery], {
-  // Only the final cold-start test uses a real minimized window; all existing-instance checks stay hidden.
+  // Only the final cold-start test uses a real window.
   env: { ...env, UI_EDITOR_BACKGROUND: '0' }, stdio: 'pipe', windowsHide: true,
 });
 const replies = new Map<number, { resolve(value: any): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
@@ -203,6 +203,12 @@ try {
     u:setImage("SelectedIcon","${alt.assetId}")
     local icon=u:create("EUIImage",{name="Icon"})
     icon:setImage("DefaultIcon")
+    u:setImage("CloseBG",function(canvas)
+      return canvas:create("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3="#52D638"})
+    end,{width=86,height=86})
+    local button=u:create("EUIButton",{name="Close"})
+    button:setImage("CloseBG","NormalImage")
+    button:setImage("DefaultIcon","PressImage")
     u:setScript("source",[[
       local View={}
       function View:Ctor(root)
@@ -232,9 +238,23 @@ try {
   const baked=await page.evaluate(doc=>window.imageAssets.skinImages(doc),pageDoc);
   assert.ok(baked.ok);
   const packet=eggyBatch([await prepareEggy(pageDoc,rendered.value,eggy.manifest.id,new Map(),baked.value)]).documents[0];
-  assert.deepEqual(packet.native,{[pageDoc.root.children[0].id]:{Image:'DefaultIcon'}});
+  assert.deepEqual(packet.native,{[pageDoc.root.children[0].id]:{Image:'DefaultIcon'},
+    [pageDoc.root.children[1].id]:{NormalImage:'CloseBG',PressImage:'DefaultIcon'}});
   assert.equal(packet.attributes[0].nodeId,pageDoc.root.id);
-  assert.deepEqual(Object.keys(packet.attributes[0].attributes).sort(),['DefaultIcon','SelectedIcon']);
+  assert.deepEqual(Object.keys(packet.attributes[0].attributes).sort(),['CloseBG','DefaultIcon','SelectedIcon']);
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await click('选择节点 Close');
+  assert.equal(await page.locator('.skin-card').count(), 0);
+  assert.equal(await page.getByLabel('NormalImage', { exact: true }).inputValue(), 'CloseBG');
+  await click('定位 NormalImage 图片');
+  await page.locator('.ui-asset.current img').waitFor();
+  assert.equal(await page.getByRole('button', { name: '程序图片', exact: true }).getAttribute('aria-pressed'), 'true');
+  await click('定位 PressImage 图片');
+  await page.locator('.ui-asset.current').filter({ hasText: 'Placeholder' }).waitFor();
+  await click('选择节点 Icon');
+  await click('定位 Image 图片');
+  assert.equal(await page.getByLabel('Image', { exact: true }).inputValue(), 'DefaultIcon');
+  assert.equal((await state()).dirty, false);
   await app.close(); app = undefined;
 
   // Real cold start through stdio, using the persisted launch configuration, not Playwright.
@@ -244,11 +264,14 @@ try {
   coldPid = JSON.parse(await readFile(discovery, 'utf8')).pid;
   assert.ok(Number.isInteger(coldPid) && coldPid !== process.pid);
   assert.equal(cold.workspacePath, other.path);
-  assert.equal(cold.minimized, true);
+  assert.equal(cold.minimized, false);
   assert.equal((await call('uie.execute',{source:'return editor.project.current()'})).result.workspacePath,other.path);
   assert.equal((await state()).workspacePath, other.path);
   const duplicate = await call('uie.project.open', { path: other.path });
   assert.equal(duplicate.reused, true); assert.equal(duplicate.minimized, true);
+  const reopen = (await call('uie.execute',{source:'return editor.project.open('+JSON.stringify(other.path)+')'})).result;
+  assert.equal(reopen.reused, true); assert.equal(reopen.minimized, false);
+  assert.equal((await call('uie.execute',{source:'return editor.project.open('+JSON.stringify(other.path)+',{minimized=true})'})).result.minimized,true);
   assert.equal(JSON.parse(await readFile(discovery, 'utf8')).pid, coldPid);
   const visible = await call('uie.project.open', { path: other.path, minimized: false });
   assert.equal(visible.minimized, false);

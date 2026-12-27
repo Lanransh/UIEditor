@@ -269,6 +269,7 @@ print("Created reward UI")`;
   const repeatedSave = await mutate('uie.document.save', { relativePath: 'reward/reward.json' });
   assert.equal(repeatedSave.revision, firstSave.revision);
   assert.equal((await state()).dirty, false);
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).some(key => key.startsWith('uie.draft.v1:'))), false);
   await uiHistory('undo'); assert.equal((await state()).dirty, true);
   await uiHistory('redo'); assert.equal((await state()).dirty, false);
   // Interleave a real UI edit with MCP history.
@@ -351,6 +352,18 @@ print("Created reward UI")`;
   assert.equal((await call('uie.document.list', { projectId: initial.projectId, library: 'templates' })).interfaces[0].documentId, reference.id);
   assert.equal((await call('uie.nodes.get', { target: { library: 'permanent', documentId: reference.id }, format: 'tree' })).target.documentId, reference.id);
   assert.ok(!(await raw('uie.debug.screenshot', { target: { library: 'permanent', documentId: reference.id } })).isError);
+  // Legacy local drafts must not prompt for recovery when reopening the project.
+  await page.evaluate(({ key, document }) => localStorage.setItem(key, JSON.stringify(document)), {
+    key: 'uie.draft.v1:' + JSON.stringify([initial.workspacePath, initial.projectId, 'roblox']) + ':previous', document: created.document,
+  });
+  await call('uie.project.open', { path: projectPath });
+  await page.getByRole('button', { name: '文件', exact: true }).waitFor();
+  assert.equal(await page.getByText(/本地草稿/).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '恢复为新界面' }).count(), 0);
+  assert.equal((await state('full')).document, null);
+  await page.getByRole('button', { name: '文件', exact: true }).click();
+  await page.getByRole('button', { name: '返回 Hub', exact: true }).click();
+  await page.getByRole('heading', { name: '选择工程', exact: true }).waitFor();
   await checkEggyExport(app, root, call);
   assert.deepEqual(pageErrors, []);
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every(window => !window.isVisible() && !window.isFocused())), true);

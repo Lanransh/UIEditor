@@ -145,7 +145,12 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
   const [uiLibrary, setUiLibrary] = useState('项目UI');
   const [imageLibrary, setImageLibrary] = useState('永久图片');
   const [bottomTab, setBottomTab] = useState<'assets' | 'images' | 'styles' | 'output'>('assets');
-  const [selectedAssetId, selectAsset] = useState<string | null>(null);
+  const [assetSelection, selectAsset] = useState<{ id: string }>();
+  function locateImage(library: string, id: string) {
+    selectAsset({ id });
+    setImageLibrary(library);
+    setBottomTab('images');
+  }
   const assetLibrary = bottomTab === 'images' ? imageLibrary : uiLibrary;
   const inspectedAsset = editor.imageAssets.find(asset => asset.id === editor.inspectedAssetId);
   function changeBottomTab(tab: typeof bottomTab) { if (tab === bottomTab || editor.clearAssetInspection()) setBottomTab(tab); }
@@ -154,10 +159,10 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
       if (bottomTab === 'images') setImageLibrary(library); else setUiLibrary(library);
     }
   }
-  function changeSelectedAsset(id: string) { if (editor.inspectAsset(id)) selectAsset(id); }
+  function changeSelectedAsset(id: string) { if (editor.inspectAsset(id)) selectAsset({ id }); }
   function configureAsset(id: string) {
     const asset = editor.imageAssets.find(a => a.id === id);
-    if (asset && editor.inspectAsset(id)) { selectAsset(id); setImageLibrary(asset.library === 'permanent' ? '永久图片' : '项目图片'); setBottomTab('images'); }
+    if (asset && editor.inspectAsset(id)) locateImage(asset.library === 'permanent' ? '永久图片' : '项目图片', id);
   }
   useEffect(() => {
     const listener = (event: Event) => configureAsset((event as CustomEvent<string>).detail);
@@ -316,7 +321,7 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
         </div>
       </section>
       {separator('properties', '调整属性面板宽度')}
-      <aside className="panel properties" aria-label="属性面板"><h2>属性面板</h2>{inspectedAsset ? <ImageAssetProperties key={inspectedAsset.id} editor={editor} asset={inspectedAsset} /> : editor.hasDocument ? <NodeProperties editor={editor} /> : null}</aside>
+      <aside className="panel properties" aria-label="属性面板"><h2>属性面板</h2>{inspectedAsset ? <ImageAssetProperties key={inspectedAsset.id} editor={editor} asset={inspectedAsset} /> : editor.hasDocument ? <NodeProperties editor={editor} locateImage={locateImage} /> : null}</aside>
     </div>
     {separator('assets', '调整资产目录高度')}
     <section className="panel assets" aria-label="底部面板">
@@ -329,9 +334,9 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
       </nav>
       {bottomTab === 'styles' ? <ProjectStyles editor={editor} /> : <div className="assets-body" hidden={bottomTab === 'output'}>
         <nav className="asset-libraries" aria-label="资产库">
-          {(bottomTab === 'images' ? ['永久图片', '项目图片'] : ['永久UI', '项目UI', '模板参考']).map(library => <button key={library} className={assetLibrary === library ? 'selected' : ''} aria-pressed={assetLibrary === library} title={library.startsWith('项目') ? project.path : '跨项目复用的资产'} onClick={() => changeAssetLibrary(library)}><Folder size={16} />{library}</button>)}
+          {(bottomTab === 'images' ? (editor.strategy.mode === 'roblox' ? ['永久图片', '项目图片'] : ['永久图片', '项目图片', '程序图片']) : ['永久UI', '项目UI', '模板参考']).map(library => <button key={library} className={assetLibrary === library ? 'selected' : ''} aria-pressed={assetLibrary === library} title={library === '程序图片' ? '本项目通过代码或图层生成的图片' : library.startsWith('项目') ? project.path : '跨项目复用的资产'} onClick={() => changeAssetLibrary(library)}><Folder size={16} />{library}</button>)}
         </nav>
-        {bottomTab === 'images' ? <ImageAssets editor={editor} library={imageLibrary} selectedId={selectedAssetId} select={changeSelectedAsset} /> : <DocumentAssets editor={editor} library={uiLibrary} />}
+        {bottomTab === 'images' ? <ImageAssets editor={editor} library={imageLibrary} selection={assetSelection} select={changeSelectedAsset} /> : <DocumentAssets key={uiLibrary} editor={editor} library={uiLibrary} />}
       </div>}
       <div className="bottom-output" hidden={bottomTab !== 'output'}><RuntimeOutput editor={editor} /></div>
     </section>

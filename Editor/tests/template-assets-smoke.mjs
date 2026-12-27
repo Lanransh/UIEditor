@@ -11,9 +11,9 @@ const runtime = join(root, 'runtime');
 const env = { ...process.env, UI_EDITOR_BACKGROUND: '1', UI_EDITOR_USER_DATA: runtime }; delete env.ELECTRON_RUN_AS_NODE;
 let app, page;
 const errors = [];
-const templatePath = parent => join(parent, 'UIEditorWorkspace', 'styles', 'templates', 'TemplateDemo.json');
+const templatePath = parent => join(parent, 'UIEditorWorkspace', 'styles', 'templates', 'TemplateDemo', 'TemplateDemo.json');
 let templateFile = templatePath(first);
-const projectFile = parent => join(parent, 'UIEditorWorkspace', 'interfaces', 'TemplateDemo.json');
+const projectFile = parent => join(parent, 'UIEditorWorkspace', 'interfaces', 'TemplateDemo', 'TemplateDemo.json');
 const textOf = document => document.root.children[0].children[0].properties.Text;
 
 async function launch() {
@@ -57,10 +57,11 @@ async function openTemplate() {
   await page.getByRole('menuitem', { name: '打开', exact: true }).click();
   await idle();
 }
-async function move(target) {
+async function move(target, expectConflict = false) {
   await page.getByRole('button', { name: 'UI 资产 TemplateDemo', exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: '移动', exact: true }).click();
   await page.getByRole('menuitem', { name: target, exact: true }).click();
+  if (!expectConflict) await page.getByRole('button', { name: 'UI 资产 TemplateDemo', exact: true }).waitFor({ state: 'detached' });
   await idle();
 }
 
@@ -105,6 +106,8 @@ try {
   await saveSnapshot('templates');
   await preview('更新参考');
   const reference = await readFile(templateFile, 'utf8');
+  const snapshot = await page.evaluate(path => window.documents.previewAsset(path, 'templates'), templateFile);
+  assert.ok(snapshot.ok, snapshot.error);
   // Existing project folders remain usable without a folder-creation UI.
   await mkdir(join(first, 'UIEditorWorkspace', 'styles', 'templates', '奖励界面'));
   await preview('更新参考');
@@ -120,8 +123,8 @@ try {
     visiblePaths.push(await card.getAttribute('title'));
     await card.locator('.preview-text-fill').getByText('更新参考', { exact: true }).waitFor();
   }
-  assert.deepEqual(visiblePaths.sort(), [templateFile, join(first, 'UIEditorWorkspace', 'styles', 'templates', '奖励界面', 'TemplateDemo.json')].sort());
-  assert.equal(await readFile(join(first, 'UIEditorWorkspace', 'styles', 'templates', '奖励界面', 'TemplateDemo.json'), 'utf8'), reference);
+  assert.deepEqual(visiblePaths.sort(), [templateFile, join(first, 'UIEditorWorkspace', 'styles', 'templates', '奖励界面', 'TemplateDemo', 'TemplateDemo.json')].sort());
+  assert.equal(await readFile(join(first, 'UIEditorWorkspace', 'styles', 'templates', '奖励界面', 'TemplateDemo', 'TemplateDemo.json'), 'utf8'), reference);
   const invalidFolder = await page.evaluate(() => window.documents.createTemplateFolder('../escape'));
   assert.equal(invalidFolder.ok, false);
   const duplicateFolder = await page.evaluate(() => window.documents.createTemplateFolder('奖励界面'));
@@ -142,8 +145,8 @@ try {
   }
   const rejectedMove = await page.evaluate(path => window.documents.moveAsset(path, 'templates', 'permanent'), templateFile);
   assert.equal(rejectedMove.ok, false);
-  const savedInSecond = await page.evaluate(document => window.documents.saveTemplate(document), JSON.parse(reference));
-  assert.equal(savedInSecond.ok, true);
+  const savedInSecond = await page.evaluate(document => window.documents.saveTemplate(document), snapshot.value.document);
+  assert.ok(savedInSecond.ok, savedInSecond.error);
   templateFile = templatePath(second);
   assert.equal(savedInSecond.value.path, templateFile);
   await page.getByRole('button', { name: '项目UI', exact: true }).click();
@@ -184,12 +187,12 @@ try {
   await page.keyboard.press('Escape');
   assert.equal(await readFile(templateFile, 'utf8'), reference);
   await move('永久UI');
-  const permanentFile = join(runtime, 'ui-assets', 'TemplateDemo.json');
+  const permanentFile = join(runtime, 'ui-assets', 'TemplateDemo', 'TemplateDemo.json');
   assert.equal(await readFile(permanentFile, 'utf8'), reference);
   await assert.rejects(readFile(templateFile), { code: 'ENOENT' });
   await page.getByRole('button', { name: '永久UI', exact: true }).click();
   await preview('更新参考');
-  await move('项目UI');
+  await move('项目UI', true);
   await page.locator('.editor-error').getByText('目标文件夹已有同名UI，请先改名后再移动。', { exact: true }).waitFor();
   assert.equal(await readFile(permanentFile, 'utf8'), reference);
   assert.equal(textOf(JSON.parse(await readFile(projectFile(second), 'utf8'))), '工程B副本');

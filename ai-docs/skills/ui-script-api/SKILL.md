@@ -1,6 +1,6 @@
 ---
 name: ui-script-api
-description: 通过 UIEditor MCP 的 uie.execute 查询工程、创建和编辑 UI 与节点、绑定图片或程序贴图、管理存档、运行交互和截图。所有平台共用，适用于前台和后台 UI。
+description: 通过 UIEditor MCP 的 uie.execute 查询工程、创建和编辑 UI 与节点、绑定资源图片或程序图片、管理存档、运行交互和截图。所有平台共用，适用于前台和后台 UI。
 ---
 
 # UIEditor 脚本 API
@@ -11,7 +11,11 @@ description: 通过 UIEditor MCP 的 uie.execute 查询工程、创建和编辑 
 {"source":"return {project=editor.project.current(), main=editor.ui:state(), views=editor.listUIs()}"}
 ```
 
-核对工作区、平台、存档、dirty 和 mode。空界面先打开或新建。仅在需要切换制作工程时用 `editor.project.open(工作区绝对路径)`，冷启动时让它成为第一条操作，随后重读平台入口。跨工程参考按[迁移技能](../ui-cross-platform-migration/SKILL.md)打开后台对象。
+**默认在前台主对象 `editor.ui`（main）打开、新建、编辑、运行和保存目标 UI，让用户看到制作过程。** 核对工作区、平台、存档、dirty 和 mode。已打开目标就直接复用，不要另建可写后台副本。跨工程参考按[迁移技能](../ui-cross-platform-migration/SKILL.md)用只读后台对象打开来源。用户明确要求后台制作时才使用可写后台对象。
+
+冷启动或切换制作工程时用 `editor.project.open(工作区绝对路径)`，默认显示窗口。冷启动时让它成为第一条操作，随后重读平台入口。用户要求显示已最小化的窗口时，可用同一路径恢复，不要每步重复打开。切换前保护未保存的修改和运行现场。
+
+较长任务按可独立验收的部分分次调用 `uie.execute`，例如先完成并提交主面板和标题，再处理内容和按钮。每阶段在主画布核对结果，保持相关联的改动在同一事务内。查资料、准备素材或 `dryRun` 期间画布可能没有变化，耗时较长时主动告诉用户正在做什么、下一步会看到什么。
 
 ## 先读后改
 
@@ -37,7 +41,7 @@ return u:state()
 
 edit 回调只做同一 UI 的设计修改。失败丢弃尚未提交的草稿。保存、运行、截图和库操作放在回调外，已经提交的修改或磁盘操作不会被后续报错撤销。用 `u:undo()`、`u:redo()` 检查历史。运行中先 `u:stop()` 再编辑。用 `u:getScript("source")` 读展示代码，`u:setScript("integration",text)` 改模拟接入，两者都支持这两种类型。平台文档中使用 ui.nodes 等旧制作环境的 Luau 片段单独传给 `u:author(luauSource,{dryRun=true,label="检查"})`，通过后去掉 dryRun。不要把 editor 调用存进展示代码。
 
-## 图片与程序贴图
+## 资源图片与程序图片
 
 在 UI 根上定义英文 Key，节点按 Key 引用。先用 `editor.assets.search("Coin")` 和 `editor.assets.preview(id)` 核实素材。下面假设 Coin.png 是库内唯一匹配路径。只有支持图片字段的节点提供 setImage，字段查 `editor.project.capabilities().imageFields`。
 
@@ -49,7 +53,7 @@ u:screenshot("默认图","png")
 return u:resources()
 ```
 
-蛋仔和 Mini 可用 Roblox 风格节点烘焙图片。同一 UI 内普通图和程序贴图不能重名。先查 `u:getImages()`，跨类型冲突时另选英文 Key。同类型重复设置会更新原登记，引用节点无需重绑。回调必须返回一个可绘制根节点。只改一处时用 editImage。
+蛋仔和 Mini 可用 Roblox 风格节点烘焙图片。同一 UI 内资源图片和程序图片不能重名。先查 `u:getImages()`，跨类型冲突时另选英文 Key。同类型重复设置会更新原登记，引用节点无需重绑。回调必须返回一个可绘制根节点。只改一处时用 editImage。
 
 ```lua
 local u = editor.ui
@@ -81,7 +85,7 @@ end)
 return u:getImages()
 ```
 
-删除成功返回 true，未登记返回 false。仍有静态引用时会报错并回滚本次编辑。删除 Key 保留原始资产和皮肤文件，确认后用 `u:save()` 保存。
+删除成功返回 true，未登记返回 false。仍有静态引用时会报错并回滚本次编辑。删除 Key 保留原始资产和程序图片源文件，确认后用 `u:save()` 保存。
 
 ## 常用调用
 
@@ -91,5 +95,5 @@ return u:getImages()
 - `u:new(name)` 新建，`u:open(docRef)` 或 `u:open(name)` 打开，`u:document()` 取绑定。首次 `u:save()` 以界面名保存并返回引用，之后更新原文件。`u:saveAs(name)` 另存并切换。用 `u:reload()` 重读，`u:close()` 关闭。保护未保存改动。导出调用 `u:export(options)`，按当前平台核对参数和授权。
 - `u:root()`、`u:get(id)`、`u:find(name)`、`u:findAll({className=type})` 返回节点或列表。节点提供 `name()`、`rect()`、`properties()`、`get(property)`、`parent()`、`children()`、`descendants()`、`find(name)`、`tree(options)`。编辑用 `parent:create(type,props)`、`n:set(property,value)`、`n:rename(name)`、`n:clone()`、`n:moveTo(parent)`、`n:delete()`。切换文档、运行或重置后重新取句柄。
 - `editor.templates.list()` 查 items，`editor.templates.get(ref)` 查树，`editor.templates.preview(ref)` 看图，`u:fromTemplate(ref)` 打开未保存副本。样式用 `editor.styles.get(name)`、`parent:insertStyle(name)`、`editor.styles.save(name,node)`。
-- `editor.assets.folders()` 查目录，`editor.assets.list({folder=path})` 分页，`editor.assets.get(id)` 查详情，`editor.assets.import(absolutePath,{library="project"})` 导入。导入和复制会独立写入资产库。皮肤用 `editor.skins.list()`、`editor.skins.get(id)`、`editor.skins.preview(id)`。复用用 `u:setImage(key,{skinId=s,imageId=i})`，查引用用 `u:getImages()`、`u:skinUses(s)`，清除静态字段用 `n:setImage(nil,field)`，确认无引用后 `u:removeImage(key)`。仅明确要改共享原件时用 `u:editSkin(s,i,fn)`。
+- `editor.assets.folders()` 查目录，`editor.assets.list({folder=path})` 分页，`editor.assets.get(id)` 查详情，`editor.assets.import(absolutePath,{library="project"})` 导入。导入和复制会独立写入资产库。查询已有程序图片用 `editor.skins.list()`、`editor.skins.get(id)`、`editor.skins.preview(id)`。复用用 `u:setImage(key,{skinId=s,imageId=i})`，查引用用 `u:getImages()`、`u:skinUses(s)`，清除静态字段用 `n:setImage(nil,field)`，确认无引用后 `u:removeImage(key)`。仅明确要改共享原件时用 `u:editSkin(s,i,fn)`。
 - `u:run()` 启动，`u:reset()` 重启模拟，`u:wait(seconds)` 按秒等待。用 `u:click(node)`、`u:hover(node)`、`u:scroll(node,{dy=120})`、`u:drag({from=item,to=slot,steps=8,holdMs=350})` 模拟操作。画布坐标用 `u:down({x=10,y=20})`、`u:move(point)`、`u:up()`。核对 `u:logs()`、`u:errors()`、`editor.diagnostics()` 和画面。停止后保存、重开复查。

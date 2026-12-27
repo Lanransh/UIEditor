@@ -9,8 +9,8 @@
 
 ## 蛋仔派对 SE
 
-- 读取设计画布、EUILayout、适配边距、触摸穿透、列表模板、按钮状态图及 GetAttribute 取图键。检查图来自原图还是皮肤。
-- 目标按 Docs/ui-authoring.md、Docs/presentation-contract.md 和 Docs/runtime-api.md 实现，沿用生成的生命周期和事件签名。在 UI Root 用 `u:setImage(key, assetId)` 或 `u:setImage(key, {skinId=s, imageId=i}, size)` 登记原图或皮肤。静态字段用 `node:setImage(key, field)`，动态切换用 `self.Root:GetAttribute(key)`。长宽比变化后复查裁剪与触控范围。
+- 读取设计画布、EUILayout、适配边距、触摸穿透、列表模板、按钮状态图及 GetAttribute 取图键。区分资源图片和程序图片。
+- 目标按 Docs/ui-authoring.md、Docs/presentation-contract.md 和 Docs/runtime-api.md 实现，沿用生成的生命周期和事件签名。在 UI Root 用 `u:setImage(key, assetId)` 登记资源图片，用 `u:setImage(key, build, size)` 制作程序图片，局部修改用 `u:editImage(key, callback)`。静态字段用 `node:setImage(key, field)`，动态切换用 `self.Root:GetAttribute(key)`。长宽比变化后复查裁剪与触控范围。
 
 ## 迷你世界 Mini
 

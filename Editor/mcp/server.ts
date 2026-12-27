@@ -9,7 +9,7 @@ import { loadDocumentation } from './documentation';
 import { documentationInstructions } from '../src/shared/documentation';
 
 export const scriptTools = [
-  { name: 'uie.execute', description: 'Run Lua 5.4 with editor.ui and named background UIs. Read AGENTS.PROJECT.md and skills/ui-script-api/SKILL.md via uie.docs.read first. Start with return editor.state().',
+  { name: 'uie.execute', description: 'Run Lua 5.4. Use the foreground editor.ui for target edits and previews by default. Use named background UIs for references or explicit background tasks. Read AGENTS.PROJECT.md and skills/ui-script-api/SKILL.md via uie.docs.read first. Start with return editor.state().',
     inputSchema: { type: 'object', properties: { source: { type: 'string', minLength: 1, maxLength: 65536 } }, required: ['source'], additionalProperties: false } },
   ...definitions.filter(tool => tool.name.startsWith('uie.docs.')),
 ];
@@ -46,7 +46,7 @@ async function executeScript(args: Record<string, unknown>, discoveryPath: strin
     const [op,group,method,path,options]=first.args??[];
     if (first.method!=='script'||op!=='library'||group!=='project'||method!=='open')
       throw Error('请先启动编辑器，或将 editor.project.open(path) 作为首次调用。');
-    await openEditor({path,minimized:options?.minimized},discoveryPath);
+    await openEditor({path,minimized:options?.minimized ?? false},discoveryPath);
     return requestEditor('uie.execute',args,discoveryPath);
   }
 }

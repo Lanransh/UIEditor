@@ -100,8 +100,8 @@ test('蛋仔空白和棋格工程安装通用入口与 SE 平台规范，重开�
     assert.doesNotMatch(instructions, /eggy-se-|eggy-editor-eui-ops-se/);
     assert.doesNotMatch(instructions, /roblox-ui-authoring|uie\.docs\.read/);
     assert.match(instructions, /直接写简体中文.*不翻译/);
-    assert.match(instructions, /默认使用可编辑皮肤/);
-    assert.doesNotMatch(common, /默认使用可编辑皮肤/);
+    assert.match(instructions, /默认使用可编辑的程序图片/);
+    assert.doesNotMatch(common, /默认使用可编辑的程序图片/);
     await assert.rejects(stat(join(project.path, '.agents')), /ENOENT/);
     await assert.rejects(stat(join(project.path, 'AGENTS.LOCAL.md')), /ENOENT/);
     const files = ['Eggy.md', 'chinese-copy.md', 'coding-standards.md', 'editor-api.md', 'presentation-contract.md',

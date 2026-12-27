@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DocumentEditor } from './useDocumentEditor';
 import { EggyUploadDialog } from './EggyDialogs';
 import { assetGroup } from '../shared/eggyExport';
@@ -8,9 +8,62 @@ import { ImageFolderDialog } from './ImageFolderDialog';
 import { Folder } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
-export function ImageAssets({ editor, library, selectedId, select }: {
-  editor: DocumentEditor; library: string; selectedId: string | null; select(id: string): void;
-}) {
+type ImageProps = {
+  editor: DocumentEditor; library: string; selection?: { id: string }; select(id: string): void;
+};
+
+type LibraryProps = ImageProps & { reveal(el: HTMLElement | null): void };
+
+function ProgramImages({ editor, selection, reveal }: LibraryProps) {
+  const entries = editor.skinLibrary?.entries;
+  const images = useMemo(() => entries?.flatMap(({ skin }) => skin.images.map(image => ({
+    skin, image, name: skin.images.length === 1 && image.name === skin.name ? skin.name : skin.name + ' · ' + image.name,
+  }))), [entries]);
+  const [previews, setPreviews] = useState(new Map<object, { url?: string; error?: string }>());
+  useEffect(() => {
+    let current = true;
+    setPreviews(new Map());
+    // Each uncached render can open a hidden capture window. Render one at a time.
+    async function render() {
+      for (const item of images ?? []) {
+        const { width, height } = item.skin.size;
+        const result = await window.imageAssets.renderSkin(item.image.root, width, height);
+        if (!current) return;
+        setPreviews(previous => new Map(previous).set(item, result.ok ? { url: result.value } : { error: result.error }));
+      }
+    }
+    void render();
+    return () => { current = false; };
+  }, [images, editor.imageAssetRevision]);
+  return <div className="image-assets"><div className="image-asset-list">
+    <div className="image-folder-path">项目共用 · 程序图片{images && `（${images.length}）`}</div>
+    {editor.skinLibrary?.errors.map((message, index) => <p key={index} role="alert" className="asset-error">{message}</p>)}
+    {!images ? <p role="status">正在加载程序图片…</p> : !images.length ? <p>暂无程序图片</p> :
+      <div className="asset-grid">{images.map(item => {
+        const { skin, image, name } = item, preview = previews.get(item);
+        const draft = editor.hasDocument && editor.document.skinDrafts?.some(d => d.skin.id === skin.id);
+        const id = skin.id + '/' + image.id;
+        const selected = selection?.id === id;
+        return <div className="image-asset-entry" key={id}>
+          <div ref={selected ? reveal : undefined} className={selected ? 'ui-asset current' : 'ui-asset'} title={preview?.error || name}>
+            <span className="ui-asset-preview image-checker">{preview?.url ? <img src={preview.url} alt={name} /> : preview?.error ? '预览失败' : '生成中…'}</span>
+            <span className="ui-asset-name">{name}</span>
+            <small>{skin.size.width}×{skin.size.height} · {draft ? '草稿' : '已保存'}</small>
+          </div>
+        </div>;
+      })}</div>}
+  </div></div>;
+}
+
+export function ImageAssets(props: ImageProps) {
+  const reveal = useCallback((el: HTMLElement | null) => {
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [props.selection]);
+  return props.library === '程序图片' ? <ProgramImages {...props} reveal={reveal} /> : <ResourceImages {...props} reveal={reveal} />;
+}
+
+function ResourceImages({ editor, library, selection, select, reveal }: LibraryProps) {
+  const selectedId = selection?.id;
   const [error, setError] = useState('');
   const [menu, setMenu] = useState<{ id: string | null; x: number; y: number } | null>(null);
   const [folder, setFolder] = useState(''), [folders, setFolders] = useState<string[]>([]);
@@ -38,10 +91,10 @@ export function ImageAssets({ editor, library, selectedId, select }: {
     return () => { alive = false; };
   }, [scope, editor.imageAssetRevision]);
   useEffect(() => {
-    if (scope !== 'project' || editor.inspectedAssetId !== selectedId) return;
+    if (scope !== 'project') return;
     const selected = editor.imageAssets.find(asset => asset.id === selectedId && asset.library === 'project');
     if (selected) setFolder(selected.folder ?? '');
-  }, [scope, selectedId, editor.inspectedAssetId]);
+  }, [scope, selection]);
   useEffect(() => {
     const remove = (event: Event) => {
       const id = (event as CustomEvent<string>).detail;
@@ -110,7 +163,7 @@ export function ImageAssets({ editor, library, selectedId, select }: {
           if (editor.clearAssetInspection()) { setFolder(path); setMenu(null); }
         }}><span className="ui-asset-preview"><Folder size={36} /></span><span className="ui-asset-name">{path.split('/').at(-1)}</span><small>双击打开</small></button>)}
         {assets.map(a => <div key={a.id} className="image-asset-entry">
-          <button className={`ui-asset${selectedId === a.id ? ' current' : ''}`} disabled={editor.busy} aria-label={`图片资产 ${a.name}`} aria-pressed={selectedId === a.id}
+          <button ref={selectedId === a.id ? reveal : undefined} className={`ui-asset${selectedId === a.id ? ' current' : ''}`} disabled={editor.busy} aria-label={`图片资产 ${a.name}`} aria-pressed={selectedId === a.id}
             draggable={!editor.busy && a.id !== studId} onDragStart={event => { event.dataTransfer.setData('application/x-uie-image-asset', a.id); event.dataTransfer.effectAllowed = 'copy'; }}
             onClick={() => { select(a.id); setMenu(null); }}
             onContextMenu={event => {

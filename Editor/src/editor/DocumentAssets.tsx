@@ -13,20 +13,23 @@ const DocumentThumbnail = memo(function DocumentThumbnail({ asset, currentDocume
   currentDocument: UIDocument | null;
   library: DocumentLibrary;
 } & Pick<DocumentEditor, 'imageAssets' | 'strategy'>) {
-  const [saved, setSaved] = useState<UIDocument | null>(null);
+  const [saved, setSaved] = useState<UIDocument | null>(currentDocument);
   const [error, setError] = useState('');
-  const current = currentDocument !== null;
   useEffect(() => {
-    if (current || !asset.path) return;
+    if (currentDocument) {
+      setSaved(currentDocument);
+      return;
+    }
+    if (!asset.path) return;
     let cancelled = false;
-    setSaved(null); setError('');
+    // Keep the previous frame until the saved document is available.
     void window.documents.previewAsset(asset.path, library).then(result => {
       if (cancelled) return;
-      if (result.ok) setSaved(result.value.document);
-      else setError(result.error);
-    }).catch(() => { if (!cancelled) setError('无法读取缩略图'); });
+      if (result.ok) { setSaved(result.value.document); setError(''); }
+      else { setSaved(null); setError(result.error); }
+    }).catch(() => { if (!cancelled) { setSaved(null); setError('无法读取缩略图'); } });
     return () => { cancelled = true; };
-  }, [asset, current, library]);
+  }, [asset, currentDocument, library]);
   const document = useMemo(() => currentDocument ?? (saved ? resolveImageAssets(saved, imageAssets) : null), [currentDocument, saved, imageAssets]);
   return <span className="ui-asset-preview ui-document-thumbnail" role="img" aria-label={`${asset.name} 缩略图`} title={error || undefined}>
     {document ? <span className="ui-thumbnail-artboard" style={document.format === 'eggy-ui' ? { width: document.canvas.width, height: document.canvas.height, transform: `scale(${Math.min(122 / document.canvas.width, 69 / document.canvas.height)})`, overflow: 'hidden' } : undefined} aria-hidden="true"><DocumentPreview document={document} imageAssets={imageAssets} strategy={strategy} /></span>
@@ -43,9 +46,7 @@ export function DocumentAssets({ editor, library }: { editor: DocumentEditor; li
   const menuElement = useRef<HTMLDivElement>(null);
   const assetLibrary: DocumentLibrary = library === '模板参考' ? 'templates' : library === '永久UI' ? 'permanent' : 'project';
   useEffect(() => {
-    if (editor.busy) return;
     let cancelled = false;
-    setLoading(true); setAssets([]);
     void window.documents.listAssets(assetLibrary).then(result => {
       if (cancelled) return;
       if (result.ok) { setAssets(result.value); setError(''); }
@@ -53,7 +54,7 @@ export function DocumentAssets({ editor, library }: { editor: DocumentEditor; li
     }).catch(() => { if (!cancelled) setError('无法读取界面资产，请重试。'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [editor.busy, editor.path, revision, library, assetLibrary, editor.documentAssetRevision]);
+  }, [revision, assetLibrary, editor.documentAssetRevision]);
 
   useEffect(() => { setMenu(null); }, [library, editor.busy]);
   useEffect(() => {

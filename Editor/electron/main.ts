@@ -681,6 +681,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       for (const [directory, kind] of [
         [documentAssetDirectory(project.path, 'project'), 'documents'],
         [documentAssetDirectory(project.path, 'templates'), 'documents'],
+        [documentAssetDirectory(runtime, 'permanent'), 'documents'],
         [join(dirname(project.path), 'ArtSource', 'UI'), 'images'],
       ] as const) {
         const notify = (error?: string) => {

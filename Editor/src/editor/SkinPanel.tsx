@@ -43,6 +43,8 @@ export function SkinPanel(props: Props) {
   const [picking, setPicking] = useState(false);
   const [local, setLocal] = useState(false);
   const open = editor.skinTarget === node.id;
+  const dialog = open && !editor.runtime.active && <SkinDialog {...props} picking={picking} local={local} close={() => { setPicking(false); setLocal(false); editor.setSkinTarget(null); }} />;
+  if (!mini && !binding) return dialog || null;
   return <div className="skin-card">
     <strong>外观 · {skin?.name ?? (binding ? '缺失 ' + binding.skinId : direct.length ? '直接图片' : '原生外观')}</strong>
     <span>{size?.x} × {size?.y} {mini && ' · 底图 · 导出 1 张'}{skin && ` · 源图 ${skin.size.width} × ${skin.size.height}`}</span>
@@ -62,7 +64,7 @@ export function SkinPanel(props: Props) {
       {binding && <><button onClick={() => { setPicking(true); editor.setSkinTarget(node.id); }}>更换皮肤</button>
         <button onClick={() => { setLocal(true); editor.setSkinTarget(node.id); }}>仅改本节点</button>
         <button onClick={() => editor.editNode(node.id, ({ skinBinding, ...rest }) => rest, '解除皮肤')}>解除绑定</button></>}
-      {open && <SkinDialog {...props} picking={picking} local={local} close={() => { setPicking(false); setLocal(false); editor.setSkinTarget(null); }} />}</>}
+      {dialog}</>}
   </div>;
 }
 

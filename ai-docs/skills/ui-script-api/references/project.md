@@ -18,7 +18,7 @@ return {state=u:state(),binding=u:document(),files=editor.documents.list({limit=
 | `editor.diagnostics(options?)` | 补充工作台诊断。options.consoleCursor 为可选的上次控制台游标，返回 App 控制台记录、下一游标和截断标记。各 UI 的运行日志仍通过 ui:logs 查询 |
 | `editor.project.current()` | 返回前台工程 ID、路径、名称、平台，Hub 返回 nil |
 | `editor.project.list()` | 返回当前及最近工程、不可用记录和重复 ID 问题 |
-| `editor.project.open(path, options?)` | 打开已有工作区绝对路径。options.minimized 为布尔值，默认 true。返回工程信息和实际窗口状态。切换前检查未保存内容和运行状态 |
+| `editor.project.open(path, options?)` | 按绝对路径打开已有工作区。同工程复用。options.minimized 默认 false，显示或恢复窗口，传 true 可最小化。返回工程信息和实际窗口状态。切换前检查未保存内容和运行状态 |
 | `editor.project.capabilities(options?)` | `{project?,className?,detail?}`，detail 默认 summary，可选 full。返回平台支持的节点、属性、父子约束和运行能力 |
 | `editor.documents.list(options?)` | `{project?,library?,offset?,limit?}`，分页返回存档引用、名称、路径和异常信息，不加载画布 |
 | `editor.documents.rename(ref, newName)` | DocRef 和非空新名称，返回改名后的存档信息 |
