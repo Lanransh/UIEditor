@@ -2,8 +2,9 @@ import { findNode, findParent, type UINode, type UDim2, type Vector2 } from '../
 import type { RuntimeCommand, RuntimeFrame, MouseEventName, RuntimeInputMode } from '../shared/runtime';
 import { type MouseAction, type Point, validateMouseAction } from '../shared/runtime-mouse';
 import type { ProjectStrategy } from './strategy';
-import { pixels } from './layout';
+import { pixels, miniMetrics } from './layout';
 import { scrollGeometry } from './appearance';
+import { isObject } from './roblox';
 
 type Matrix = [number, number, number, number, number, number];
 const transform = (m: Matrix, p: Point): Point => ({ x: m[0] * p.x + m[2] * p.y + m[4], y: m[1] * p.x + m[3] * p.y + m[5] });
@@ -24,10 +25,11 @@ function visitGeometry(root: UINode, strategy: ProjectStrategy, visitNode: (node
       if (visitNode(node, r.width, r.height, m, clip, shown, matrix)) return true;
       const canvas = node.properties.CanvasSize as UDim2 | undefined;
       const w = canvas ? Math.max(r.width, pixels(canvas.x, r.width)) : r.width, h = canvas ? Math.max(r.height, pixels(canvas.y, r.height)) : r.height;
-      const pos = node.properties.CanvasPosition as Vector2 | undefined;
+      const list = node.className === 'UIList';
+      const pos = list ? undefined : node.properties.CanvasPosition as Vector2 | undefined;
       const scroll = pos ? scrollGeometry(r.width, r.height, w, h, Number(node.properties.ScrollBarThickness), pos.x, pos.y, node.properties.ScrollingDirection as string) : { x: 0, y: 0 };
       const found = visit(node, w, h, multiply(m, [1, 0, 0, 1, -scroll.x, -scroll.y]),
-        canvas || node.properties.ClipsDescendants || node.className === 'CanvasGroup' ? node.id : clip, shown);
+        (list ? node.properties.OverflowType !== 'VISIBLE' : canvas || node.properties.ClipsDescendants || node.className === 'CanvasGroup') ? node.id : clip, shown);
       if (found) return true;
     }
     return false;
@@ -63,16 +65,32 @@ function scrollMetrics(node: UINode, width: number, height: number) {
   return scrollGeometry(width, height, Math.max(width, pixels(canvas.x, width)), Math.max(height, pixels(canvas.y, height)), Number(p.ScrollBarThickness), position.x, position.y, p.ScrollingDirection as string);
 }
 
+function logicalIndex(list: UINode, item?: string) {
+  return list.miniVirtual?.indices[list.children.filter(isObject).findIndex(n => n.id === item)];
+}
+
 type DetectorGesture = { detector: string; owner: string; start: Point; grabbed: Point; started: boolean; cancelled: boolean };
 export class RuntimeMouse {
   private mode: RuntimeInputMode = 'pc';
   private hovered: string | null = null;
   private pressed: { id: string; button: number; point: Point; downTime: number; drag?: DetectorGesture; scroll?: { id: string; matrix: Matrix; start: Point; position: Vector2; moved: boolean } } | null = null;
-  constructor(private frame: () => RuntimeFrame | null, private send: (command: RuntimeCommand) => Promise<unknown>, private strategy: ProjectStrategy) {}
+  constructor(private frame: () => RuntimeFrame | null, private send: (command: RuntimeCommand) => Promise<unknown>, private strategy: ProjectStrategy,
+    private bounce?: (id:string, delta?:Point) => void) {}
   async setMode(mode: RuntimeInputMode) { await this.cancel(); this.mode = mode; }
-  clear() { this.hovered = null; this.pressed = null; }
+  clear() { this.hovered = null; this.pressed = null; this.releaseMini(); }
   inspect() {
     const frame = this.frame();
+    if (frame && this.strategy.mode === 'mini') {
+      const lists: {id:string; range:Point; position:Point; total?:number; indices?:number[]; instances:number}[] = [];
+      visitGeometry(frame.document.root,this.strategy,(node,w,h,_m,_c,visible) => {
+        if (visible && node.className === 'UIList') {
+          const { range, position } = miniMetrics(node,w,h);
+          lists.push({ id: node.id, range, position, total:node.miniVirtual?.total, indices:node.miniVirtual?.indices, instances:node.children.filter(isObject).length });
+        }
+        return false;
+      });
+      return { hoveredId:null, pressedId:this.miniPress?.button ?? null, lists };
+    }
     return { hoveredId: frame && this.hovered && this.available(this.hovered) ? this.hovered : null, pressedId: frame && this.pressed && this.available(this.pressed.id) ? this.pressed.id : null };
   }
   private available(id: string) {
@@ -184,7 +202,90 @@ export class RuntimeMouse {
     }
     await this.alignDetector(drag, point, true);
   }
+  private miniHit(point: Point) {
+    const root = this.frame()!.document.root;
+    const inside = new Set<string>();
+    let hit: UINode | undefined;
+    for (const r of runtimeHitRegions(root,this.strategy)) {
+      if (r.clip && !inside.has(r.clip)) continue;
+      const {x,y} = localMousePoint(r.matrix,point);
+      if (x >= 0 && y >= 0 && x < r.width && y < r.height) {
+        inside.add(r.id);
+        hit = findNode(root,r.id);
+      }
+    }
+    let button: string | undefined, item: string | undefined;
+    for (let n = hit; n; n = findParent(root,n.id) ?? undefined) {
+      if (n.className === 'UIList') return { button, list: n, item };
+      if (n.className.endsWith('Button') && !button && inside.has(n.id)) button = n.id;
+      item = n.id;
+    }
+    return { button };
+  }
+  private miniPress?: { point: Point; current: Point; button?: string; list?: string; item?: string; logical?:number; moved: boolean; position: Point };
+  private releaseMini() {
+    if (this.miniPress?.list) this.bounce?.(this.miniPress.list);
+    this.miniPress = undefined;
+  }
+  private async miniPointer(action: string, point: Point, button: number) {
+    const frame = this.frame();
+    if (!frame || action === 'cancel' || frame.mini?.accepting === false) { this.releaseMini(); return; }
+    if (action === 'down') {
+      const hit = this.miniHit(point);
+      this.miniPress = button === 0 ? {
+        point, current: point, button: hit.button && this.available(hit.button) ? hit.button : undefined,
+        list: hit.list?.id, item: hit.item, moved: false,
+        logical: hit.list && logicalIndex(hit.list,hit.item),
+        position: hit.list?.properties.CanvasPosition as Point ?? { x: 0, y: 0 },
+      } : undefined;
+      return;
+    }
+    const press = this.miniPress;
+    if (!press) return;
+    press.current = point;
+    if (action === 'up') this.releaseMini();
+    press.moved ||= movedPointer(press.point,point);
+    const list = press.list && findNode(frame.document.root,press.list);
+    if (press.list && (!list || !this.available(press.list))) { this.releaseMini(); return; }
+    if (list && press.moved) {
+      const {matrix} = runtimeGeometry(frame,this.strategy,list.id)!;
+      const start = localMousePoint(matrix,press.point), end = localMousePoint(matrix,point);
+      const to = {x:press.position.x+start.x-end.x,y:press.position.y+start.y-end.y};
+      const result = await this.scroll(list.id,to);
+      if (list.properties.Bounceback && action === 'move' && result.range) {
+        const elastic = (v:number,max:number) => max ? Math.max(-48, Math.min(48,(Math.max(0,Math.min(max,v))-v)*.28)) : 0;
+        this.bounce?.(list.id,{x:elastic(to.x,result.range.x),y:elastic(to.y,result.range.y)});
+      }
+      return;
+    }
+    if (action !== 'up' || press.moved) return;
+    if (list && press.logical !== undefined && logicalIndex(list,press.item) !== press.logical) return;
+    const hit = this.miniHit(point);
+    const clicked = press.button && hit.button === press.button && this.available(press.button) ? press.button : undefined;
+    const virtualClick = clicked && list && list.miniVirtual;
+    // Scrolling can recycle the pressed instance before its click handler runs.
+    if (virtualClick) {
+      await this.send({type:'event',node:clicked});
+    }
+    if (list && press.item && list.properties.ScrollItemToViewOnClick && hit.item === press.item) {
+      const current = this.frame();
+      if (!current || current.mini?.accepting === false || !this.available(list.id)) return;
+      const updated = findNode(current.document.root,list.id)!;
+      if (virtualClick && logicalIndex(updated,press.item) !== press.logical) return;
+      const {width,height} = runtimeGeometry(current,this.strategy,list.id)!;
+      const {rects,position} = miniMetrics(updated,width,height);
+      const r = rects.get(press.item);
+      if (r) {
+        const [left,right,top,bottom] = updated.properties.Padding as number[];
+        await this.scroll(list.id,{ x:position.x+Math.min(0,r.x-left)+Math.max(0,r.x+r.width*r.scale-width+right),
+          y:position.y+Math.min(0,r.y-top)+Math.max(0,r.y+r.height*r.scale-height+bottom) });
+      }
+    }
+    if (clicked && !virtualClick && this.available(clicked))
+      await this.send({type:'event',node:clicked});
+  }
   async pointer(action: 'down' | 'move' | 'up' | 'cancel', id: string | null, point: Point, button = 0, time = performance.now(), scrollbarCaptured = false) {
+    if (this.strategy.mode === 'mini') return this.miniPointer(action,point,button);
     if (action === 'down') {
       if (!id || (this.mode === 'mobile' && button !== 0)) return;
       const reason = this.target(id).reason;
@@ -252,6 +353,7 @@ export class RuntimeMouse {
     }
   }
   async cancel() {
+    this.releaseMini();
     const pressed = this.pressed;
     if (pressed) await this.pointer('cancel', null, pressed.point);
     await this.hover(null);
@@ -265,6 +367,18 @@ export class RuntimeMouse {
   }
   async scroll(id: string, to?: Partial<Point>, delta?: Partial<Point>) {
     const { node, reason } = this.target(id);
+    if (node.className === 'UIList' && reason) return {dispatched:false,reason};
+    if (node.className === 'UIList' && !reason) {
+      const r = runtimeGeometry(this.frame()!,this.strategy,id)!;
+      const { position, range } = miniMetrics(node,r.width,r.height);
+      const next = {
+        x: Math.max(0,Math.min(range.x,to?.x ?? position.x + (delta?.x || (!range.y && delta?.y) || 0))),
+        y: Math.max(0,Math.min(range.y,to?.y ?? position.y + (delta?.y ?? 0))),
+      };
+      if (next.x !== position.x || next.y !== position.y)
+        await this.send({type:'set',node:id,property:'CanvasPosition',value:next});
+      return { dispatched:true, reason:null, position:next, range };
+    }
     if (node.className !== 'ScrollingFrame') throw new Error('滚动目标必须是 ScrollingFrame。');
     if (reason) return { dispatched: false, reason };
     if (delta) await this.wheelEvents(id, { x: delta.x ?? 0, y: delta.y ?? 0 });
@@ -295,6 +409,13 @@ export class RuntimeMouse {
     return false;
   }
   async wheel(id: string, delta: Point) {
+    if (this.strategy.mode === 'mini') {
+      const root = this.frame()!.document.root;
+      let n = findNode(root,id);
+      while (n && n.className !== 'UIList') n = findParent(root,n.id) ?? undefined;
+      if (n) await this.scroll(n.id,undefined,delta);
+      return;
+    }
     if (this.mode === 'mobile') return;
     const { node, reason } = this.target(id);
     if (reason) return;
@@ -308,6 +429,22 @@ export class RuntimeMouse {
     if (input.action === 'hover') return this.hover(input.id);
     if (input.action === 'scroll') return this.scroll(input.id, input.to, input.delta);
     const { phase, id, targetId } = input;
+    if (this.strategy.mode === 'mini') {
+      const from = phase && phase !== 'down' && this.miniPress ? this.miniPress.current : this.point(id,input.from);
+      const to = input.canvasTo ?? (targetId || input.to ? this.point(targetId ?? id,input.to) : from);
+      if (phase) await this.pointer(phase,id,to);
+      else {
+        await this.pointer('down',id,from);
+        try {
+          const steps = input.steps ?? 8;
+          for (let i = 1; i <= steps && this.miniPress; i++) {
+            await this.pointer('move',id,{x:from.x+(to.x-from.x)*i/steps,y:from.y+(to.y-from.y)*i/steps});
+          }
+          await this.pointer('up',id,to);
+        } finally { this.releaseMini(); }
+      }
+      return {dispatched:true,reason:null};
+    }
     const captured = this.pressed;
     if (!phase || phase === 'down') {
       if (captured) throw new Error('已有按下的指针，请先释放或取消。');

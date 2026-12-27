@@ -27,8 +27,11 @@ export async function sendEggy(request: EggyRequest): Promise<EggyTask> {
 }
 
 export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], project: string, target?: EggyTarget, known = new Map<string, string>()) {
-  if (target && usesEggyView(document.scripts.source) && (!target.overwrite || target.viewProtocol !== 1))
+  if (!usesEggyView(document.scripts.source)) throw Error(document.name + ' 旧协议请先备份脚本并迁移到 CUIView，再导出。');
+  if (target && (!target.overwrite || target.viewProtocol !== 1))
     throw Error('请升级 Kit 以支持 CUIView v1，再导出界面。');
+  const checked = await window.eggyKit.preflight(document);
+  if (!checked.ok) throw Error(checked.error);
   const bound = allNodes(document.root).some(n => n.imageResources?.length || n.skinBinding || n.assetBindings);
   if (!target?.skinAttributes) return prepareEggy(document, assets, project, known);
   let renders: SkinRender[] = [];
@@ -191,6 +194,11 @@ export function taskMessage(task: EggyTask) {
     s && `预计收集 ${s.collected} · 去重 ${s.unique} · 复用 ${s.reused} · 新增 ${s.added} · 替换 ${s.replaced} · 可回收 ${s.recyclable} · 写入 ${s.writes} · 解绑 ${s.unbinds}`,
     repairSummary(task.plan)?.message,
     ...(task.scripts ?? []).map(s => [s.path, s.intent ? '写入' : '复用', s.readback ?? '待读回'].join(' ')),
+    ...Object.entries(task.integration ?? {}).map(([id, checks]) => {
+      const page = task.scripts?.find(s => s.documentId === id)?.cls ?? id;
+      const labels = {verified:'已核对',issue:'发现问题',unknown:'无法判定'};
+      return page + ' 接入检查 ' + checks.map(c => [c.check, labels[c.status], c.reason, c.path].join(' ')).join(' / ');
+    }),
     task.uploaded !== undefined && '已获上传回执 ' + task.uploaded,
     task.deleted && '已确认回收 ' + task.deleted.length, ...Object.values(task.warnings ?? {})].filter(Boolean).join(' · ');
 }

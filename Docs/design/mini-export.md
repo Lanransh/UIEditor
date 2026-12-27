@@ -1,8 +1,12 @@
 # MiniStudio 工程导出
 
-创建 Mini 工程时选择游戏项目根目录，编辑器在其中建立 `UIEditorWorkspace`。点击「导出」一次写入当前界面的节点、贴图、展示模块和客户端接入文件。节点写入同级的 `Code/ServiceNodes/StarterGui/<界面名>.json` 和同名子树目录，PNG 和纹理元数据写入 `Assets/UI/UIEditor/<界面名>/`。游戏里其他界面仍可引用原有 Figma 贴图。编辑器同步维护 StarterGui 和子树的 `childrenIndex`，每行格式为 `NodeId;名称`。首次导出遇到已有同名界面或资源目录会提示冲突。重复导出会替换该界面的节点子树和编辑器贴图目录。
+Mini 的 TextLabel、TextButton 和 TextBox 通过「自动调整大小」设置原生文字层的 [IsAutoSize](https://studio.mini1.cn/wiki/Api/Enums/AutoSizeType.html)。旧文档缺省为 NONE（0），沿用原有 TextScaled 和 TextWrapped 计算。新建 TextButton 默认 SHRINK，其他文字默认 NONE。按钮的设置写入 Label 子节点。
 
-底图按显式绑定生成。Frame、ImageLabel、ImageButton、TextButton 支持一张工程皮肤底图，绑定键固定为 `base`，省略 field。使用设计布局的最终尺寸向上取整。未绑定节点仅绘制自身，TitleBox 和 CloseBtn 同样保留独立子层。宿主文字独立导出，以 UITextLabel 保存文案、字号、颜色、对齐与已启用的文字描边。带文字的按钮清空自身标题。隐藏节点保留层级和初始 Visible，隐藏模板的图片在独立预览窗口烘焙。布局使用设计画布尺寸计算。带 UIListLayout 或 UIGridLayout 的 ScrollingFrame 输出为原生 UIList。
+画布按文字层模拟 BOTH（1，按内容调整宽高）、HEIGHT（2，固定宽度并换行增高）和 SHRINK（3，保留显式换行，在框内缩小字号），不改写设计框或重排相邻节点。这三种模式导出受字号约束限制的 TextSize，运行时更换 Title 后由 Mini 重新适配。实际字体、换行与缩放以 Studio 为准。
+
+创建 Mini 工程时选择游戏项目根目录，编辑器在其中建立 `UIEditorWorkspace`。点击「导出」一次写入当前界面的节点、贴图、View 和共享 CUIView。节点写入同级的 `Code/ServiceNodes/StarterGui/<界面名>.json` 和同名子树目录，PNG 和纹理元数据写入 `Assets/UI/UIEditor/<界面名>/`。游戏里其他界面仍可引用原有 Figma 贴图。编辑器同步维护 StarterGui 和子树的 `childrenIndex`，每行格式为 `NodeId;名称`。首次导出遇到已有同名界面或资源目录会提示冲突。重复导出会替换该界面的节点子树和编辑器贴图目录。
+
+底图按显式绑定生成。Frame、ImageLabel、ImageButton、TextButton 支持一张工程皮肤底图，绑定键固定为 `base`，省略 field。使用设计布局的最终尺寸向上取整。未绑定节点仅绘制自身，TitleBox 和 CloseBtn 同样保留独立子层。宿主文字独立导出，以 UITextLabel 保存文案、字号、颜色、对齐与已启用的文字描边。带文字的按钮清空自身标题。隐藏节点保留层级和初始 Visible，隐藏模板的图片在独立预览窗口烘焙。布局使用设计画布尺寸计算。旧 ScrollingFrame 带 UIListLayout 或 UIGridLayout 时兼容导出为 UIList，并在结果中提示方向转换。
 
 完全透明的 CanvasGroup 跳过整棵子树。滚动视口、CanvasGroup 和开启 ClipsDescendants 的容器如果包含独立导出的子节点，工作台和 MCP 导出结果会列出受影响的容器，提示越界内容可能显示。半透明 CanvasGroup 的独立子节点也会收到整组透明度提示。
 
@@ -12,20 +16,22 @@
 
 隐藏模板中的自适应文字也使用设计快照的布局尺寸和字号约束计算。原生 UIList 保留背景色和透明度；圆角、渐变和描边等无法保留的装饰会列入导出提示。
 
-## 在线奖励
+发现 FX 父类的工程首次运行预览时会自动补装缺失的 CUIView 和框架登记，不写入界面和业务组件。已有公共类直接读入隔离环境。独立预览缺少框架时使用内置版本。导出时用标准版本重新预检并同步，仅更新由工具管理的模块。
 
-打开名为 `OnlineRewardUI` 的设计后直接点「导出」。编辑器自动使用在线奖励的约定，把面板的 CloseBtn 绑定到关闭动作，把奖励模板的 ClaimBtn 绑定到领取当前档位。已显式保存自定义动作的旧设计沿用其绑定。导出器按最终节点名检查下列相对路径，生成的 Lua 模块保存对应引用。
+## 原生列表
 
-- 面板位于 `PopupPanelImg`，包含 `CloseBtn` 和 `ContentImg`。
-- 内容节点包含 `OnlineStatusImg/OnlineTimeValueTxt`、原生列表 `RewardList` 和初始隐藏的同级模板 `RewardItemTemplate`。
-- 模板包含 `MilestoneTxt`、`RewardAmountTxt`、`RewardIconImg` 和 `ClaimBtn/ClaimTxt`。领取按钮直接带文字时，导出器创建 ClaimTxt。
+旧界面可在脚本面板选择“迁移旧界面”。确认转换清单后，编辑器在工作区 `migration-backups` 下另存布局与两份脚本，再把迁移结果作为一次可撤销编辑载入。只转换带布局的 ScrollingFrame，按旧画布将尺寸和间距换算为像素，保留静态项顺序与节点 ID。旧自定义脚本需要人工移植，生成骨架中的报错用于阻止未完成的导出。MainUI 不参与迁移。
 
-首次接入 Y3 参考版本时，编辑器可以在确认后接管同名界面和贴图目录。需要迁移已有的 `COnlineRewardUICompClass.lua` 时，会单独显示组件路径并要求确认；取消会终止整次导出。玩家数据监听、跨天计时、奖励图标选择和 `C2S_ClaimOnlineReward(milestoneIndex)` 由游戏组件维护。后续导出只刷新界面、贴图及生成的展示模块。
+单个列表的设计预览上限为 5000 项，包含静态项。模板副本随设计截图显示，运行、烘焙及导出均不包含这些副本。
 
-已自定义的组件由游戏作者接入。通过 `require(script.Parent:WaitForChild("OnlineRewardUIView"))` 加载展示模块，再以 `View.new(function(action, milestoneIndex) ... end)` 创建实例。组件将 `close` 交给自己的 Hide，将 `claim` 和档位索引交给已有领取方法。每个配置档位调用一次 `view:AddReward(index, milestoneText, amountText)`，用返回的图标节点设置奖励图片。打开界面和数据更新时调用 `view:SetOnlineTime(text)`、`view:UpdateReward(index, claimed, remainingSeconds)`。展示模块提供 Show、Hide 和 Destroy，负责显隐、按钮状态、倒计时与连接清理。
+Mini 的设计基准为 1280 × 720。AI 默认检查这一种尺寸，游戏端负责屏幕适配。UIList 直接配置排布和溢出轴，支持单列、单行、横向流式、纵向流式和分页。行列上限 0 表示自动计算。Padding 按左、右、上、下保存。列表按子项顺序导出，忽略 ZIndex 对排列次序的影响。
 
-## 自定义界面
+用 miniList.templateNodeIds 关联本界面隐藏模板，previewCounts 按稳定 ID 保存各组设计预览数量。多个列表可以共享模板。列表不能嵌套，模板也不能包含列表。设计副本仅用于画布。运行时由 View 创建条目，导出只写源模板。列表项根 Pivot 取左上角。条目根、模板及其所有后代（含按钮文字）均导出 IsTouchEventBlocked=false 和 IsNotifyEventStop=false，允许触摸传到父列表。ClickPass 保持关闭，避免点击穿透到游戏场景。参见 [UIComponent](https://studio.mini1.cn/wiki/Api/Classes/Scene/UIComponent.html)。
 
-选中需要响应业务点击的按钮后填写「Mini 点击动作」。界面保存动作名称和稳定节点 ID。点击「导出」生成 `<界面名>View.lua`，位于 `Code/ServiceNodes/StartPlayer/StarterPlayerScripts/ClientMain/UI/`。同名 ModuleScript JSON 和目录 childrenIndex 随 Lua 一起写入。没有绑定按钮的界面也会生成支持数据刷新的展示模块。
+## 交互与接入
 
-对于新界面，首次导出按 Y3 客户端结构创建 `C<界面名>CompClass.lua` 和对应节点，在 ClientMain 加载模块并在玩家对象构造函数中挂载组件。这个组件归游戏维护。组件的 `Show(state)` 和 `Render(state)` 接受以设计节点 ID 为键的表，按需提供 `text`、`icon`、`visible`、`enabled`。游戏在 `OnUIAction(action, nodeId)` 中接收已绑定动作并处理业务。重复导出保留组件修改及已有挂载。
+单个导出使用当前快照。批量导出读取已保存的布局和两份脚本，逐项报告预检、写入和失败状态。停止后等待当前写入完成或回退，继续时重新读取未处理项。MainUI 由游戏项目维护。
+
+Mini 导出依赖 FX 框架。FClient.lua 须已有 FCUICompClass 加载登记。编辑器维护 Framework/Client/Player/CUIView.lua、加载登记以及 ClientMain/UI/View 下的 View 模块和节点索引。游戏项目自行创建和挂载真实业务子类，维护 ClientMain.lua 和 CPlayerObjectClass.lua。模拟接入代码不进入游戏。
+
+交互源码在隔离 VM 中验证后按返回类名写入，模块在返回前设置 ScreenGuiName。根和节点使用英文字母开头的英文、数字、下划线，同级名称必须唯一。导出根初始隐藏。旧脚本需先迁移至类模式。交互接口与奖励示例见 [Mini Lua 预览](ui-runtime.md#mini-lua-预览)。

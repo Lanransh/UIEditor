@@ -48,15 +48,20 @@ export function createEggyExport() {
       : [structuredClone(editor.history.inspect().state)];
     const assets = await editor.refreshImages();
     verify();
-    const plans = [];
+    const plans = [], failures = [];
     for (const document of documents) {
-      plans.push(await deliveryPlan(editor.strategy.validate(document), assets, editor.projectId, target));
+      try {
+        plans.push(await deliveryPlan(editor.strategy.validate(document), assets, editor.projectId, target));
+      } catch (error) {
+        failures.push({ documentId: document.id, name: document.name, preflight: 'failed', delivery: 'notSent', reason: String(error) });
+      }
       verify();
     }
+    if (!plans.length) return { operation, target, pages: failures, canApply: false };
     const { preview, request } = await planBatch(target, plans, undefined,
       { canvasIds: args.canvasIds as Record<string, string> | undefined });
     verify();
-    const pages = plans.map(({ snapshot, warnings }) => ({ documentId: snapshot.id, name: snapshot.name, warnings }));
+    const pages = [...plans.map(({ snapshot, warnings }) => ({ documentId: snapshot.id, name: snapshot.name, preflight: 'passed', warnings })), ...failures];
     if (request.action === 'resume') {
       return { operation, target, pages, canApply: false, repairSummary: repairSummary(preview.plan), task: { ...preview, taskId: request.taskId } };
     }

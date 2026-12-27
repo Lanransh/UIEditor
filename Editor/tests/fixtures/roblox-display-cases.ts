@@ -5,6 +5,7 @@ import type { PropertyDefinition } from '../../src/editor/strategy';
 
 function values(key: string, p: PropertyDefinition): unknown[] {
   switch (p.kind) {
+    case 'padding': return [[1,2,3,4]];
     case 'boolean': return [!p.value];
     case 'enum': return p.choices!;
     case 'colors': return [['#ffffff', '#168b85']];

@@ -141,6 +141,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
       const documents = request.batch.documents.map(({ document, attributes, native = {} }) => {
         const { name, canvas, root, scripts } = projectStrategy('eggy').validate(document);
         const nodes = allNodes(root);
+        for (const node of nodes) delete node.eggyList;
         if (nodes.some(n => n.skinBinding || n.assetBindings))
           throw Error('请先解析图片和皮肤。');
         attributeMap(attributes.map(row => ({ nodeId: row.nodeId, attributes: Object.fromEntries(
@@ -197,6 +198,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
     const input = structuredClone(request.document);
     const { name, canvas, root, scripts } = projectStrategy('eggy').validate(input);
     if (usesEggyView(scripts.source)) throw Error('请升级 Kit 并使用整批预检交付 CUIView。');
+    for (const node of allNodes(root)) delete node.eggyList;
     if (allNodes(root).some(n => n.skinBinding || n.assetBindings)) throw Error('图片扩展属性尚未解析。');
     if (request.attributes !== undefined) {
       attributeMap(request.attributes, allNodes(root));

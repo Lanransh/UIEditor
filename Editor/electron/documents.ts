@@ -2,8 +2,10 @@ import type { ProjectManifest } from '../src/shared/project';
 import { readFile, writeFile, mkdir, rename, unlink, stat, readdir, copyFile, lstat, rmdir, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, basename, join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { eggyCases } from '../src/shared/eggyCases';
 import { projectStrategy } from '../src/editor/roblox';
+import { miniScripts } from '../src/shared/miniView';
 import { allNodes, type UIDocument } from '../src/shared/uiDocument';
 import type { DocumentAsset, DocumentLibrary } from '../src/shared/documents';
 
@@ -22,7 +24,7 @@ export async function listDocumentAssets(rootPath: string, library: DocumentLibr
     for (const entry of entries) {
       const path = join(directory, entry.name);
       if (entry.isDirectory()) assets.push(...await collect(path));
-      else if (entry.isFile() && entry.name.toLowerCase().endsWith('.json')) {
+      else if (entry.isFile() && entry.name.toLowerCase().endsWith('.json') && !entry.name.toLowerCase().endsWith('.tests.json')) {
         assets.push({ name: documentStem(entry.name), path });
       }
     }
@@ -31,10 +33,10 @@ export async function listDocumentAssets(rootPath: string, library: DocumentLibr
   return (await collect(directory)).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN') || a.path.localeCompare(b.path, 'zh-CN'));
 }
 
-export async function openDocumentAsset(rootPath: string, path: unknown, library: DocumentLibrary = 'project', mode?: ProjectManifest['mode']) {
+export async function openDocumentAsset(rootPath: string, path: unknown, library: DocumentLibrary = 'project', mode?: ProjectManifest['mode'], missingScripts?: string[]) {
   const asset = (await listDocumentAssets(rootPath, library)).find(item => item.path === path);
   if (!asset) throw new Error(library === 'templates' ? '界面资产不在模板参考库中，请刷新后重试。' : library === 'permanent' ? '界面资产不在永久UI库中，请刷新后重试。' : '界面资产不在当前工程中，请刷新后重试。');
-  return { path: asset.path, document: await readDocument(asset.path, mode) };
+  return { path: asset.path, document: await readDocument(asset.path, mode, missingScripts) };
 }
 
 export function checkPermanentDocument(document: UIDocument) {
@@ -147,6 +149,10 @@ export async function saveDocumentBundle(path: string, source: unknown, commitSk
   if (!sameCase && await lstat(directory).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; })) throw new Error('已有同名 UI 目录，请使用其他名称。');
   const oldFiles = [path, ...Object.values(documentScriptPaths(path))];
   const newFiles = [target, ...Object.values(documentScriptPaths(target))];
+  if (document.format === 'eggy-ui' && await fileInfo(documentStem(path) + '.tests.json')) {
+    oldFiles.push(documentStem(path) + '.tests.json');
+    newFiles.push(documentStem(target) + '.tests.json');
+  }
   for (const file of oldFiles) await fileInfo(file);
   for (const file of newFiles) {
     const oldLocation = join(oldDirectory, basename(file));
@@ -169,6 +175,31 @@ export async function saveDocumentBundle(path: string, source: unknown, commitSk
     throw error;
   }
 }
+export async function caseFile(path:string, doc:UIDocument, update?: {base:string; file:unknown}) {
+  const file = documentStem(path) + '.tests.json';
+  const read = async () => {
+    const info = await fileInfo(file);
+    if (!info) return {base:'missing',file:null};
+    if (info.size > 1024*1024) throw Error('测试文件超过 1 MiB');
+    const raw = await readFile(file,'utf8');
+    try {
+      return {base:createHash('sha256').update(raw).digest('hex'),file:eggyCases(JSON.parse(raw),doc)};
+    } catch (error) { throw Error(basename(file) + ' 无效，已保留原件 ' + String(error)); }
+  };
+  const old = await read();
+  if (!update) return old;
+  if (old.base !== update.base) throw Error('测试文件版本冲突，请重新读取');
+  const raw = JSON.stringify(eggyCases(update.file,doc),null,2) + '\n';
+  if (Buffer.byteLength(raw) > 1024*1024) throw Error('测试文件超过 1 MiB');
+  const tmp = file + '.' + randomUUID() + '.tmp';
+  await writeFile(tmp,raw,{flag:'wx'});
+  try {
+    if ((await read()).base !== old.base) throw Error('测试文件版本冲突，请重新读取');
+    await rename(tmp,file);
+  } catch (error) { await unlink(tmp); throw error; }
+  return read();
+}
+
 export function documentScriptPaths(path: string) {
   const stem = documentStem(path);
   return { source: `${stem}.view.luau`, integration: `${stem}.example.luau` };
@@ -190,7 +221,7 @@ export function documentFiles(path: string, source: unknown, mode?: ProjectManif
   if (Buffer.byteLength(content) > 32 * 1024 * 1024) throw new Error('界面文件超过 32 MiB。');
   return [{ path: paths.source, content: scripts.source }, { path: paths.integration, content: scripts.integration }, { path, content }];
 }
-export async function readDocument(path: string, mode?: ProjectManifest['mode']): Promise<UIDocument> {
+export async function readDocument(path: string, mode?: ProjectManifest['mode'], missingScripts?: string[]): Promise<UIDocument> {
   if ((await fileInfo(path) ?? await stat(path)).size > 32 * 1024 * 1024) throw new Error('界面文件超过 32 MiB。');
   let source: unknown;
   try { source = JSON.parse(await readFile(path, 'utf8')); } catch { throw new Error('界面 JSON 无法解析，请检查文件。'); }
@@ -201,12 +232,37 @@ export async function readDocument(path: string, mode?: ProjectManifest['mode'])
   const scripts = {} as UIDocument['scripts'];
   for (const [kind, scriptPath] of Object.entries(documentScriptPaths(path))) {
     const info = await fileInfo(scriptPath);
+    if (!info && mode === 'mini' && missingScripts) {
+      missingScripts.push(scriptPath);
+      scripts[kind as keyof typeof scripts] = '';
+      continue;
+    }
     if (!info) throw new Error(`缺少界面脚本：${scriptPath}`);
     if (info.size > 1024 * 1024) throw new Error('单份脚本不能超过 1 MiB。');
     scripts[kind as keyof typeof scripts] = await readFile(scriptPath, 'utf8');
   }
   return validateDocument({ ...ui, version: 3, scripts }, mode);
 }
+export async function repairMiniScripts(path:string, expected:string[]) {
+  const missing:string[] = [];
+  const doc = await readDocument(path,'mini',missing);
+  if (missing.some(file => !expected.includes(file))) throw Error('缺失文件已变化，请重新打开界面。');
+  const scripts = miniScripts(doc.name);
+  const view = doc.scripts.source.match(/FX\.Class\s*\(\s*["']([A-Za-z]\w*)["']\s*,\s*["']CUIView["']/)?.[1]
+    ?? doc.scripts.integration.match(/FX\.Class\s*\(\s*["']\w+["']\s*,\s*["']([A-Za-z]\w*)["']/)?.[1];
+  if (view) {
+    const defaultView = scripts.source.match(/FX\.Class\("([^"]+)"/)![1];
+    scripts.source = scripts.source.replace('"'+defaultView+'"','"'+view+'"');
+    scripts.integration = scripts.integration.replace('"'+defaultView+'"','"'+view+'"');
+  }
+  for (const [key,file] of Object.entries(documentScriptPaths(path))) {
+    if (!missing.includes(file)) continue;
+    try { await writeFile(file,scripts[key as keyof typeof scripts],{flag:'wx'}); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  }
+  return readDocument(path,'mini');
+}
+
 export async function writeDocument(path: string, source: unknown, commitSkins?: () => Promise<void>, mode?: ProjectManifest['mode']): Promise<UIDocument> {
   const document = validateDocument(source, mode);
   const files = documentFiles(path, document, mode);

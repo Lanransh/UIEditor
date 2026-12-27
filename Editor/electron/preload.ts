@@ -17,7 +17,8 @@ const api: ProjectAPI = {
     return () => ipcRenderer.removeListener('project:activated', listener);
   },
   create: templateSource => ipcRenderer.invoke('project:create', templateSource),
-  exportMini: (document, fontSizes) => ipcRenderer.invoke('project:export-mini', { document, fontSizes }),
+  checkMini: (document, projectId) => ipcRenderer.invoke('project:check-mini', { document, projectId }),
+  exportMini: (document, fontSizes, projectId) => ipcRenderer.invoke('project:export-mini', { document, fontSizes, projectId }),
   listTypes: () => ipcRenderer.invoke('project:list-types'),
   listStyles: mode => ipcRenderer.invoke('project:list-styles', mode),
   previewStyle: (id, mode) => ipcRenderer.invoke('project:preview-style', { id, mode }),
@@ -28,6 +29,8 @@ const api: ProjectAPI = {
 };
 contextBridge.exposeInMainWorld('projects', api);
 const documents: DocumentAPI = {
+  repairMini: () => ipcRenderer.invoke('document:repair-mini'),
+  migrateMini: document => ipcRenderer.invoke('document:migrate-mini',document),
   newDocument: () => ipcRenderer.invoke('document:new'),
   open: path => ipcRenderer.invoke('document:open', path),
   reload: () => ipcRenderer.invoke('document:reload'),
@@ -88,6 +91,7 @@ contextBridge.exposeInMainWorld('automation', {
 });
 
 contextBridge.exposeInMainWorld('eggyKit', {
+  preflight: (document: unknown) => ipcRenderer.invoke('eggy:preflight', document),
   receipts: (target: unknown) => ipcRenderer.invoke('eggy:receipts', target),
   target: () => ipcRenderer.invoke('eggy:target'),
   send: (request: unknown) => ipcRenderer.invoke('eggy:send', request),

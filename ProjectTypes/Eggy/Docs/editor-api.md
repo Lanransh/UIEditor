@@ -123,11 +123,29 @@ icon.Image = assert(self.Root:GetAttribute(key), "缺少图片 " .. key)
 
 编辑器会话使用本地引用，导出时 Kit 按内容复用或上传 PNG 并写入自有图片地址。不要保存会话引用或把地址写到脚本里。缺少原图时先记录缺口，恢复原图或重新绑定后再交付。Stud 仅在皮肤内部小图平铺。制作与预览不上传、不写地图。
 
+## 自动尺寸
+
+`EUIListLayout` 和 `EUIGridLayout` 的 `AutomaticSize` 是布尔属性，默认 false。用 `ui.nodes.create` 的 properties 或 `ui.nodes.setProperties` 设置，保持 AutoLayout 开启。例如在纵向滚动列表内创建图鉴内容区：
+
+```lua
+local content = ui.nodes.create("EUIListLayout", {
+    parentId=list.id, name="Content",
+    properties={Size=Vector2.new(320,0), FillDirection=0, Wraps=true,
+                Padding=Vector2.new(10,10), AutomaticSize=true}
+})
+```
+
+- FillDirection 为 0 时横排，1 时竖排。列表不换行时，主轴尺寸为可见直接子项尺寸之和加项间距。开启 Wraps 后固定主轴，按每行最大高度或每列最大宽度加行列间距计算另一轴。
+- 网格始终按 CellSize 排列。FillDirectionMaxCells 为 0 时按可用尺寸和 CellPadding 推算容量，至少一格。横排自动算高度，竖排自动算宽度。网格会覆盖单元尺寸，混排满宽标题和卡片用列表布局。
+- 保持换行依据的那一轴有明确尺寸。无可见子项时保留当前 Size。运行中关闭 AutoLayout 后需要调用 `content:ApplyLayout()` 才会重排。
+
 ## 运行时测试列表
 
 - 在运行副本中查询列表位置，调用 `editor.ui:drag({from={x=500,y=600},to={x=500,y=200}})`。坐标为画布左上角起算的设计像素，起点要落在可见目标上。
 - 用 `editor.ui:scroll(list,{dy=120})` 滚动，横向用 dx。用 `editor.diagnostics()` 的 interaction.lists 核对实际位置和范围。
 - `editor.ui:click(editor.ui:get(id))` 按 ID 触发逻辑。可见节点未开启 TouchEnabled 或已禁用时，返回 `dispatched=false` 和 `reason="disabled"`。验证玩家能否点到时，还需检查滚动后目标的位置、裁切和遮挡。
+- 通过 `ui.nodes.setTemplates(listId, {headerId,itemId}, {[headerId]=1,[itemId]=2})` 关联列表外有尺寸的隐藏模板。用 `ui.nodes.getList(listId).templates` 读取 id、path、count。只重排时省略数量表，新关联默认 0，清空传空数组。先解除引用再删除模板。 示例预览一个标题和两个独立条目，数量不传入业务脚本。
+- `editor.diagnostics()` 的 layout 使用逻辑画布左上角原点，bounds 和 intersection 按 x、y、宽、高排列。文字溢出、裁剪、列表相交与按钮中心吞触是预览警告，旋转边界和实际字体需对照截图复核。
 
 ## 历史、文件与运行边界
 

@@ -166,6 +166,14 @@ test('real package discovers skills and all Markdown links resolve inside the sa
   await checkPackageLinks(docs);
 });
 
+test('Mini MCP 入口可读取并检索本平台制作指南', async () => {
+  const docs = await loadDocumentation(resolve('../ProjectTypes/Mini'), undefined, 'mini', resolve('../ai-docs'));
+  await checkPackageLinks(docs);
+  const guide = 'Docs/ui-authoring.md';
+  assert.match(docs.read({ files: ['AGENTS.PROJECT.md'] }).documents[0].content, /Docs\/ui-authoring\.md/);
+  assert.ok((await docs.search({ pattern: 'ui.skins.bind', path: 'Docs' })).files.includes(guide));
+});
+
 test('蛋仔项目按任务分流，保留展示契约结构，无外部技能和地图接入依赖', async () => {
   const docs = await loadDocumentation(resolve('../ProjectTypes/Eggy'), undefined, 'eggy', resolve('../ai-docs'));
   const entry = docs.read({ files: ['AGENTS.PROJECT.md'] }).documents[0];

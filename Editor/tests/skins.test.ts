@@ -122,6 +122,24 @@ test('Mini 装饰组新建独立图层并保留宿主，拒绝交互和文本', 
   }
 });
 
+test('Mini 工程安装的制作指南示例可以给两张卡片共享一张底图', async () => {
+  const folder = await mkdtemp(resolve('test-results/mini-guide-'));
+  const { project } = await createProject(folder, undefined, undefined, 'mini');
+  const guide = 'Docs/ui-authoring.md';
+  assert.ok(getCapabilities(mini, { detail: 'summary' }).skins?.workflow.some(step => step.includes(guide)));
+  const text = await readFile(join(project.path, guide), 'utf8');
+  const snippet = text.match(/```lua\s+([\s\S]*?)```/)?.[1];
+  assert.ok(snippet);
+  const result = await executeCode(getCodeAdapter('mini'), resolve('native-bin'), mini.createDocument(), 'luau', `
+    local cardA = ui.nodes.create("Frame", {}).id
+    local cardB = ui.nodes.create("Frame", {}).id
+    ${snippet}`);
+  const [a, b] = result.document.root.children;
+  assert.equal(a.skinBinding?.images[0].key, 'base');
+  assert.deepEqual(a.skinBinding, b.skinBinding);
+  assert.equal(result.document.skinDrafts?.length, 1);
+});
+
 test('Mini 制作脚本提供单底图与用途，Roblox 保持隔离', async () => {
   assert.ok(!('skins' in getCapabilities(robloxStrategy)));
   assert.ok('skins' in getCapabilities(mini));

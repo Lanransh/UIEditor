@@ -1,3 +1,4 @@
+import type { SkinRender } from '../../src/shared/skinBinding';
 import type { ImageAsset } from '../../src/shared/imageAssets';
 import type { RuntimeCommand, RuntimeFrame, RuntimeLog } from '../../src/shared/runtime';
 
@@ -9,8 +10,9 @@ export interface RuntimeSession {
   abort(): void;
 }
 
+export type EggyPageLoader = (name: string) => Promise<{document: import('../../src/shared/uiDocument').UIDocument; skins: SkinRender[]}>;
 export interface PlatformRuntime {
-  start(directory: string, source: unknown, assets: ImageAsset[], skins?: import('../../src/shared/skinBinding').SkinRender[]): Promise<{ session: RuntimeSession; frame: RuntimeFrame }>;
+  start(directory: string, source: unknown, assets: ImageAsset[], skins?: SkinRender[], workspace?: string, loadPage?: EggyPageLoader): Promise<{ session: RuntimeSession; frame: RuntimeFrame }>;
 }
 
 export class RuntimeError extends Error {

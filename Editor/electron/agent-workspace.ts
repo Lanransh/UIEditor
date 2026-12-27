@@ -52,7 +52,7 @@ async function platformFiles(mode: Mode, root: string) {
   const source = platformDirectory(root, mode);
   const files = new Map<string, Buffer>();
   await collectManaged(source, PROJECT_GUIDE, PROJECT_GUIDE, files);
-  if (mode !== 'mini') await collectManaged(source, 'Docs', 'Docs', files);
+  await collectManaged(source, 'Docs', 'Docs', files);
   return files;
 }
 
@@ -63,8 +63,7 @@ function manifest(mode: Mode, files: Hashes) {
 async function managedFiles(mode: Mode, root: string) {
   const files = new Map<string, Buffer>([['AGENTS.md', await commonInstructions(root)], ...await platformFiles(mode, root)]);
   if (mode === 'roblox') await collectManaged(sharedDocs(root), 'skills', '.agents/skills', files);
-  const required = [PROJECT_GUIDE];
-  if (mode !== 'mini') required.push(mode === 'eggy' ? 'Docs/Eggy.md' : 'Docs/Roblox.md');
+  const required = [PROJECT_GUIDE, mode === 'mini' ? 'Docs/ui-authoring.md' : mode === 'eggy' ? 'Docs/Eggy.md' : 'Docs/Roblox.md'];
   if (mode === 'roblox') for (const skill of ['roblox-ui-authoring', 'roblox-luau-standards', 'roblox-localization']) {
     required.push('.agents/skills/' + skill + '/SKILL.md');
   }

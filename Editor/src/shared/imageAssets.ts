@@ -41,7 +41,7 @@ export function normalizeRobloxId(value: unknown): string {
   return `rbxassetid://${match[1]}`;
 }
 export const studId = 'builtin:eggy:stud';
-export const eggyFields = ['Image', 'NormalImage', 'PressImage', 'DisableImage', 'ClippingImage'];
+export const eggyFields = ['Image', 'NormalImage', 'PressImage', 'DisableImage', 'ClippingImage', 'BackgroundImage'];
 export function eggyUri(value: string) {
   if (typeof value !== 'string' || (value && !/^(official:\/\/image\/[1-9]\d*|custom:\/\/[A-Za-z0-9_-]+)$/.test(value))) throw new Error('请填写 official://image/数字 或 custom://资源标识。');
   return value;

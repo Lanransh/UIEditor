@@ -23,13 +23,13 @@ export class RuntimeManager {
     session?.abort();
   }
 
-  async start(mode: Mode, source: unknown, loadAssets: () => Promise<ImageAsset[]>, render?: (source: unknown) => Promise<import('../../src/shared/skinBinding').SkinRender[]>) {
+  async start(mode: Mode, source: unknown, loadAssets: () => Promise<ImageAsset[]>, render?: (source: unknown) => Promise<import('../../src/shared/skinBinding').SkinRender[]>, loadPage?: import('./platform').EggyPageLoader, workspace?: string) {
     this.abort();
     const revision = this.revision;
     const assets = await loadAssets();
     const skins = await render?.(source);
     if (revision !== this.revision) throw new Error('运行启动已取消。');
-    const { session, frame } = await platforms[mode].start(this.directory, source, assets, skins);
+    const { session, frame } = await platforms[mode].start(this.directory, source, assets, skins, workspace, loadPage);
     if (revision !== this.revision) {
       session.abort();
       throw new Error('运行启动已取消。');
@@ -45,7 +45,7 @@ export class RuntimeManager {
 
   async command(id: string, command: RuntimeCommand): Promise<RuntimeUpdate> {
     const session = this.session;
-    if (!session || session.id !== id || !['event', 'mouse', 'drag', 'show', 'hide', 'set'].includes(command?.type))
+    if (!session || session.id !== id || !['event', 'mouse', 'drag', 'show', 'hide', 'set', 'miniScene', 'miniTick', 'viewport', 'scene', 'animationEnd'].includes(command?.type))
       throw new Error('运行会话已结束。');
     try {
       const frame = await session.command(command);

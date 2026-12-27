@@ -2,7 +2,7 @@ import type { UIDocument, UINode, PropertyValue } from '../shared/uiDocument';
 import type { AutomationCapabilities } from './automationCapabilities';
 
 export interface PropertyDefinition {
-  kind: 'number' | 'string' | 'boolean' | 'color' | 'colors' | 'enum' | 'udim' | 'udim2' | 'vector';
+  kind: 'number' | 'string' | 'boolean' | 'color' | 'colors' | 'enum' | 'udim' | 'udim2' | 'vector' | 'padding';
   value: PropertyValue;
   min?: number;
   max?: number;

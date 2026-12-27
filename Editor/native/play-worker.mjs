@@ -14,7 +14,7 @@ async function run() {
     end
     local function proxy(handle)
       local obj = {}
-      for method in ("state tree find get scripts logs screenshot run stop reset reload click hover scroll down move up drag wait destroy"):gmatch("%S+") do
+      for method in ("state scene diagnostics tree find get scripts logs screenshot run stop reset reload click hover scroll down move up drag wait destroy"):gmatch("%S+") do
         obj[method] = function(self, ...)
           assert(self == obj, "use obj:" .. method .. "(...)")
           return call(method, handle, ...)

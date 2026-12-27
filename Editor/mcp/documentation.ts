@@ -84,8 +84,7 @@ export async function loadDocumentation(directory: string, diagnostic: (message:
   const documents = new Map<string, string>();
   const roots: { root: string; allowed?: Set<string> }[] = [];
   if (platform) {
-    const allowed = new Set([entry]);
-    if (platform !== 'mini') allowed.add('Docs');
+    const allowed = new Set([entry, 'Docs']);
     roots.push({ root: resolve(directory), allowed });
     if (sharedDirectory) roots.push({ root: resolve(sharedDirectory) });
   } else {

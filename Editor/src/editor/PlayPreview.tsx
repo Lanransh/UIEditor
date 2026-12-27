@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { UIDocument, UINode } from '../shared/uiDocument';
 import { allNodes, findNode } from '../shared/uiDocument';
+import { equal, executeRuntimeBatch } from '../shared/runtime-batch';
+import { itemId, type EggyCase } from '../shared/eggyCases';
 import { getNode, nodeTree } from '../shared/automation';
 import type { ImageAsset } from '../shared/imageAssets';
 import type { Point } from '../shared/runtime-mouse';
@@ -8,6 +10,7 @@ import { projectStrategy } from './roblox';
 import { DocumentPreview } from './Canvas';
 import { useRuntime } from './useRuntime';
 import { movedPointer } from './runtimeMouse';
+import { miniDiagnostics } from './miniDiagnostics';
 import { beginListDrag, eggyHits, moveListDrag } from './eggyInput';
 
 type Source = { name: string; mode: 'roblox' | 'eggy' | 'mini'; projectId: string; document: UIDocument; assets: ImageAsset[] };
@@ -72,7 +75,8 @@ export function PlayPreview() {
 function Instance({ name, mode, projectId, document: design, assets }: Source) {
   const { width, height } = design.canvas;
   const strategy = projectStrategy(mode);
-  const runtime = useRuntime(design, strategy);
+  const caseActions = useRef<import('../shared/runtime').RuntimeFrame['actions']>(undefined);
+  const runtime = useRuntime(design, strategy, actions => caseActions.current?.push(...actions));
   const [pressed, setPressed] = useState<string>();
   const pointer = useRef<Press | null>(null);
   const eggy = mode === 'eggy';
@@ -100,18 +104,68 @@ function Instance({ name, mode, projectId, document: design, assets }: Source) {
       const { sessionId, sequence, interaction, logs } = runtime.inspect();
       return { name, projectId, documentId: design.id, interface: design.name, mode, state: sessionId ? 'runtime' : 'design',
         sessionId, sequence, interaction, width, height, pressed: pointer.current?.point,
+        mini: runtime.inspect().frame?.mini,
         lastError: [...logs].reverse().find(log => log.kind === 'error')?.message,
-        capabilities: { click: true, pointer: mode !== 'mini', hover: mode === 'roblox', scroll: mode !== 'mini', key: false, type: false } };
+        capabilities: { click: true, pointer: true, hover: mode === 'roblox', scroll: true, key: false, type: false } };
     }
-    async function perform(action: string, args: any[]) {
+    async function waitForAnimation() {
+      const deadline = performance.now() + 5000;
+      while (runtime.inspect().frame?.animation) {
+        if (performance.now() >= deadline) throw Error('等待界面动画结束超时。');
+        await paint();
+      }
+      if (!runtime.inspect().frame) throw Error('运行会话已结束。');
+    }
+    async function perform(action: string, args: any[]): Promise<any> {
       const { frame, logs } = runtime.inspect(), doc = frame?.document ?? design;
       const [a, b, c] = args;
       switch (action) {
+        case 'runCase': {
+          if (!eggy || !frame) throw Error('需要蛋仔独立运行会话');
+          const entry = a as EggyCase;
+          await waitForAnimation();
+          if (entry.scene) {
+            checked(await runtime.configureEggy({type:'scene',name:entry.scene}));
+            await waitForAnimation();
+          }
+          const actions: NonNullable<typeof frame.actions> = [];
+          const steps = entry.steps.map(({item,...step}) => ({...step,id:item?.listId ?? step.id}));
+          const batch = await executeRuntimeBatch({steps}, async request => {
+            if (request.name === 'uie.debug.get_diagnostics') return runtime.inspect().interaction;
+            const {sessionId, revision, ...input} = request.arguments;
+            const action = request.name.split('.').at(-1);
+            caseActions.current = actions;
+            try {
+              const result = action === 'click' ? await perform('click',[input.id])
+                : checked(await runtime.mouse({...input,action} as import('../shared/runtime-mouse').MouseAction));
+              await waitForAnimation();
+              return {...result,reason:result.reason ?? null,result:{ok:true}};
+            } finally {
+              caseActions.current = undefined;
+            }
+          }, () => runtime.inspect().frame, () => {}, () => runtime.inspect().interaction, index => {
+            const item = entry.steps[index].item;
+            return item && itemId(runtime.inspect().frame!,item);
+          });
+          const counts = (entry.expectedActions ?? []).map(expected => ({...expected,
+            actual:actions.filter(action => action.name === expected.name && equal(action.payload,expected.payload)).length}));
+          return {...batch,name:entry.name, actions, counts, logs:runtime.inspect().logs,
+            success:batch.success && counts.every(c => c.count === c.actual)};
+        }
         case 'cancelInput':
           if (pointer.current) { pointer.current = null; setPressed(undefined); await runtime.cancelMouse(); }
           return true;
         case 'state': return state();
         case 'snapshot': return doc;
+        case 'diagnostics':
+          if (mode !== 'mini') throw Error('此检查仅支持 Mini。');
+          await paint();
+          return { ...state(),layoutIssues:miniDiagnostics(doc,board) };
+        case 'scene':
+          if (!frame?.mini?.scenes.includes(a)) throw Error('当前会话没有该模拟场景。');
+          pointer.current = null;
+          checked(await runtime.scene(a));
+          return state();
         case 'logs': return logs;
         case 'tree': return nodeTree(doc, { depth: a ?? 64, maxNodes: b ?? 500 });
         case 'get': return { ...getNode(doc, { id: a }) as object, rect: rect(a) };
@@ -154,14 +208,13 @@ function Instance({ name, mode, projectId, document: design, assets }: Source) {
         const visible = (n: UINode): boolean => (n.className === 'ScreenGui' ? !!n.properties.Enabled : n.properties.Visible !== false)
           && (n.id === a || n.children.some(visible));
         if (!visible(doc.root)) return { dispatched: false, reason: 'hidden' };
-        if (frame.disabled.includes(a) || (eggy && !node.properties.TouchEnabled)) return { dispatched: false, reason: 'disabled' };
+        if (frame.animation || frame.disabled.includes(a) || (eggy && !node.properties.TouchEnabled)) return { dispatched: false, reason: 'disabled' };
         checked(await runtime.activate(a));
         return { dispatched: true, hit: a };
       }
-      if (mode === 'mini') throw Error('Mini 仅支持按节点激活。');
       switch (action) {
         case 'hover':
-          if (eggy) throw Error('SE 触摸不支持悬停。');
+          if (mode !== 'roblox') throw Error('当前平台不支持悬停。');
           if (a?.x!==undefined) return canvasPointer(board,runtime,eggy,pointer,setPressed,'hover',position(a));
           return checked(await runtime.mouse({ action, id: a ?? null }));
         case 'scroll': return checked(await runtime.mouse({ action, id: a, delta: { x: b, y: c } }));

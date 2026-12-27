@@ -1,12 +1,13 @@
 import { useEffect, useId, useState } from 'react';
 import { channels } from './appearance';
+import { withoutListSession } from './miniList';
 import { allNodes, type UIDocument } from '../shared/uiDocument';
 import type { SkinRender } from '../shared/skinBinding';
 import type { ImageAsset } from '../shared/imageAssets';
 import type { PreviewRect } from './strategy';
 import type { PointerEvent } from 'react';
 import type { UINode, Vector2 } from '../shared/uiDocument';
-import { eggyLayout, managed } from './eggy';
+import { eggyLayout, eggySize, managed } from './eggy';
 
 interface Props {
   renderLayer?: (node: UINode, field: string, rect: PreviewRect) => React.ReactNode;
@@ -22,24 +23,59 @@ interface Props {
 }
 
 export function useSkinImages(design?: UIDocument, assets?: ImageAsset[]) {
-  const [render, setRender] = useState<{design:UIDocument; assets?:ImageAsset[]; images:SkinRender[]; error:string}>();
-  const needed = !!design && allNodes(design.root).some(n => n.skinBinding || n.imageResources?.length);
+  const [ready, setReady] = useState<{ design: UIDocument; assets?: ImageAsset[]; images: SkinRender[]; error: string }>();
+  const bound = design && allNodes(design.root).some(n => n.skinBinding || n.imageResources?.length);
   useEffect(() => {
-    if (!needed) return;
+    if (!design || !bound) { setReady(undefined); return; }
     let current = true;
-    const frame = requestAnimationFrame(() => void window.imageAssets.skinImages(design).then(result => {
-      if (current) setRender({design,assets,images:result.ok?result.value:[],error:result.ok?'':result.error});
+    const frame = requestAnimationFrame(() => void window.imageAssets.skinImages(design.format === 'eggy-ui' ? design : withoutListSession(design)).then(result => {
+      if (current) setReady({ design, assets, images: result.ok ? result.value : [], error: result.ok ? '' : result.error });
     }));
     return () => { current = false; cancelAnimationFrame(frame); };
-  }, [design, assets, needed]);
-  const ready = needed && render?.design === design && render.assets === assets;
-  return { images:ready?render.images:[], error:ready?render.error:'', pending:needed && !ready };
+  }, [design, assets, bound]);
+  // Keep the last frame while refreshing, but screenshots must wait for the new one.
+  const pending = !!bound && (ready?.design !== design || ready?.assets !== assets);
+  const images = bound && ready?.design.id === design.id ? ready.images : [];
+  return { images, pending, error: bound && !pending ? ready?.error : undefined };
 }
 
 export function EggyPreview({ canvas, root, selected, running, onDown, onResize, design, assets, pressed, renderLayer }: Props) {
   const prefix = useId();
   const { images, error, pending } = useSkinImages(design, assets);
-  function children(parent: UINode, width: number, height: number, table?: Map<string, PreviewRect>) {
+  const [offsets, setOffsets] = useState<Record<string, number>>({});
+  const sources = new Map(allNodes(root).map(n => [n.id, n]));
+  function copies(list: UINode, width: number, height: number, owner: string): React.ReactNode {
+    const config = list.eggyList;
+    if (!config || running || renderLayer) return null;
+    const vertical = list.properties.ScrollDirection === 1, gap = Number(list.properties.ItemsMargin);
+    const length = vertical ? height : width, offset = offsets[owner] ?? 0;
+    const output: React.ReactNode[] = [];
+    let cursor = 0;
+    for (const child of list.children) {
+      const size = eggySize(child);
+      cursor += (vertical ? size.y : size.x) + gap;
+    }
+    for (const id of config.templateNodeIds) {
+      const source = sources.get(id), count = config.previewCounts?.[id] ?? 0;
+      if (!source || !count) continue;
+      const item = { ...source, properties: { ...source.properties, Visible: true } };
+      const parent = { ...list, children: [item] };
+      const rect = eggyLayout(parent, width, height).get(id)!;
+      const step = (vertical ? rect.height : rect.width) + gap;
+      const first = step > 0 ? Math.max(0, Math.floor((offset - cursor) / step) - 1) : 0;
+      const end = step > 0 ? Math.min(count, Math.ceil((offset + length - cursor) / step) + 1) : count;
+      if (end - first > 5000) return <span role="alert">模板过密，请调整间距或尺寸</span>;
+      for (let i = first; i < end; i++) {
+        const pos = { ...rect, [vertical ? 'y' : 'x']: cursor + i * step };
+        output.push(children(parent, width, height, new Map([[id, pos]]), owner + '-' + i + '-'));
+      }
+      cursor += step * count;
+    }
+    if (output.length || cursor > 0) output.push(<div key="extent" style={{ position:'absolute', pointerEvents:'none',
+      [vertical ? 'height' : 'width']: Math.max(0, cursor - gap), [vertical ? 'width' : 'height']: 1 }} />);
+    return output;
+  }
+  function children(parent: UINode, width: number, height: number, table?: Map<string, PreviewRect>, copy = ''): React.ReactNode {
     const rects = table ?? eggyLayout(parent, width, height);
     return parent.children.map(node => {
       const p = node.properties, type = node.className;
@@ -48,7 +84,7 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
       const a = p.Anchor as Vector2, scale = p.Scale as Vector2, shadow = p.ShadowOffset as Vector2;
       const button = type === 'EUIButton', ring = type === 'EUIProgressTimer', bar = type === 'EUILoadingBar';
       const has = (key: string) => p[key] || node.assetBindings?.some(b => b.field === key) || images.some(img => img.node === node.id && img.field === key);
-      const field = button ? p.Disabled && has('DisableImage') ? 'DisableImage' : !p.Disabled && pressed === node.id && has('PressImage') ? 'PressImage' : 'NormalImage' : type === 'EUIClippingNode' ? 'ClippingImage' : 'Image';
+      const field = button ? p.Disabled && has('DisableImage') ? 'DisableImage' : !p.Disabled && pressed === node.id && has('PressImage') ? 'PressImage' : 'NormalImage' : type === 'EUIClippingNode' ? 'ClippingImage' : type === 'EUIListView' ? 'BackgroundImage' : 'Image';
       const layer = renderLayer?.(node, field, rect);
       const raw = p[field];
       const original = node.assetBindings?.find(b => b.field === field);
@@ -58,7 +94,7 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
       const color = button ? (p.Disabled ? p.ButtonDisableColor : pressed === node.id ? p.ButtonPressColor : p.ButtonNormalColor)
         : type === 'EUIImage' ? p.Color : undefined;
       const tint = (png || layer) && typeof color === 'string' && color.toLowerCase() !== '#ffffff' ? channels(color) : null;
-      const filterId = `${prefix}-tint-${node.id}`;
+      const filterId = `${prefix}-tint-${copy}${node.id}`;
       const flip = `scale(${p.FlippedX ? -1 : 1}, ${p.FlippedY ? -1 : 1})`;
       const fill = png ? '#000' : p.Color;
       const progress = bar ? `linear-gradient(to ${p.Direction ? 'left' : 'right'}, ${fill} ${p.Percent}%, ${png ? 'transparent' : '#0002'} 0%)`
@@ -66,9 +102,12 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
           : `conic-gradient(${fill} ${p.Percent}%, transparent 0%)` : undefined;
       const hint = type === 'EUIEffect' ? '特效 · ' + (p.Effect || '未配置') : (!png && original) ? '原图缺失' : '';
       const text = String(p.ButtonText || p.Text || p.PlaceHolderText || hint);
-      const scroll = running && type === 'EUIListView' && p.ScrollEnabled;
-      return <div key={node.id} className="preview-node" data-node-id={node.id} data-class-name={type}
-        onPointerDown={event => onDown?.(event, node)} style={{
+      const owner = copy + node.id;
+      const scroll = type === 'EUIListView' && (running ? p.ScrollEnabled :
+        !renderLayer && (!!node.eggyList || (p.ScrollEnabled && node.children.some(child => child.properties.AutomaticSize))));
+      return <div key={owner} className="preview-node" data-node-id={copy ? undefined : node.id} data-template-source={copy ? node.id : undefined} data-class-name={type}
+        onPointerDown={copy ? undefined : event => onDown?.(event, node)} style={{
+          pointerEvents: copy ? 'none' : undefined,
           position: 'absolute', left: rect.x, top: rect.y, width: rect.width, height: rect.height,
           zIndex: Number(p.LocalZOrder), opacity: Number(p.Opacity),
           transformOrigin: `${a.x * 100}% ${(1 - a.y) * 100}%`,
@@ -81,7 +120,8 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
             <feColorMatrix values={`${tint[0]} 0 0 0 0 0 ${tint[1]} 0 0 0 0 0 ${tint[2]} 0 0 0 0 0 1 0`} />
           </filter>
         </defs></svg>}
-        <div data-eui-hit={node.id} data-eui-drag={p.TouchEnabled && p.TouchDragEnabled ? 'true' : undefined} style={{ position: 'absolute', inset: 0, overflow: 'hidden',
+        <div data-eui-hit={copy ? undefined : node.id} data-eui-drag={p.TouchEnabled && p.TouchDragEnabled ? 'true' : undefined} style={{ position: 'absolute', inset: 0, overflow: 'hidden',
+          opacity: type === 'EUIListView' ? Number(p.BackgroundOpacity ?? 1) : undefined,
           transform: flip, filter: tint ? `url("#${filterId}")` : undefined,
           background: layer ? undefined : button && !png ? String(color)
             : png ? `url("${png}") center / contain no-repeat`
@@ -91,7 +131,7 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
           borderRadius: ring ? '50%' : button && !png && !layer ? 10 : 0,
         }}>{layer}</div>
         {/* Keep captions and child nodes outside the image filter. */}
-        {!!text && <div style={{ position: 'absolute', inset: 0, display: 'grid', overflow: 'hidden', pointerEvents: 'none', transform: flip,
+        {!!text && <div data-eui-text style={{ position: 'absolute', inset: 0, display: 'grid', overflow: 'hidden', pointerEvents: 'none', transform: flip,
           color: String(p.ButtonTextColor ?? (!p.Text && p.PlaceHolderTextColor || p.TextColor || '#233755')),
           fontSize: Number(p.ButtonTextFontSize ?? p.FontSize ?? 16), fontStyle: p.ItalicEnabled ? 'italic' : undefined,
           textShadow: p.ShadowEnabled ? `${shadow.x}px ${-shadow.y}px ${p.ShadowColor}` : undefined,
@@ -108,10 +148,14 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
           backgroundImage: `linear-gradient(${180 - Number(p.GradientAngle)}deg, ${(p.GradientColors as string[]).join(',')})`,
           backgroundClip: 'text', color: 'transparent',
         }}>{text}</span></> : text}</div>}
-        {(!!node.children.length || !!scroll) && <div data-eui-scroll={scroll ? p.ScrollDirection === 1 ? 'y' : 'x' : undefined} style={{ position: 'absolute', inset: 0, scrollbarWidth: 'none', overflow: scroll ? 'auto' : p.ClippingEnabled ? 'hidden' : 'visible' }}>
-          {children(node, rect.width, rect.height, !table && parent.className === 'EUITableLayout' && parent.properties.AutoLayout ? rects : undefined)}
+        {(!!node.children.length || !!scroll) && <div key={running ? 'run' : 'design'} onScroll={!running && scroll ? e => {
+          const value = p.ScrollDirection === 1 ? e.currentTarget.scrollTop : e.currentTarget.scrollLeft;
+          setOffsets(old => ({...old, [owner]: value}));
+        } : undefined} data-eui-scroll={scroll ? p.ScrollDirection === 1 ? 'y' : 'x' : undefined} style={{ position: 'absolute', inset: 0, scrollbarWidth: 'none', overflow: scroll ? 'auto' : p.ClippingEnabled ? 'hidden' : 'visible' }}>
+          {children(node, rect.width, rect.height, !table && parent.className === 'EUITableLayout' && parent.properties.AutoLayout ? rects : undefined, copy)}
+          {copies(node, rect.width, rect.height, owner)}
         </div>}
-        {selected?.id === node.id && <div className="node-selection">{!(managed(parent) && parent.className === 'EUIGridLayout') &&
+        {!copy && selected?.id === node.id && <div className="node-selection">{!(managed(parent) && parent.className === 'EUIGridLayout') &&
           <button className="node-resize" aria-label="拖动调整尺寸" onPointerDown={event => onResize?.(event, node)} />}</div>}
       </div>;
     });

@@ -14,7 +14,7 @@ define('TextButton', '文字按钮', '#FFF0D9');
 define('TextLabel EUITextLabel', '文字', '#E3F5D9', 'TextLabel');
 define('EUIRichTextLabel EUISimpleRichTextLabel', '富文本', '#D6EECB', 'TextLabel');
 define('TextBox EUIInputField', '输入框', '#FFF4BF', 'TextBox');
-define('ScrollingFrame EUIListView', '滚动列表', '#D8F3FA', 'ScrollingFrame');
+define('UIList ScrollingFrame EUIListView', '滚动列表', '#D8F3FA', 'ScrollingFrame');
 define('UIListLayout EUIListLayout', '线性布局', '#FBE7F1', 'UIListLayout');
 define('UIGridLayout EUIGridLayout EUITableLayout', '网格表格', '#F6DDEA', 'UIGridLayout');
 define('UICorner UIStroke UIGradient', '外观修饰', '#F2F3F5');

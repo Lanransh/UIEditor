@@ -12,5 +12,5 @@
 - [UI Play 跨工程多实例脚本 API 方案](../implementation/UIPlay跨工程多实例脚本API方案.md)：AI 在后台打开多个已保存界面，跨调用保持交互状态，按需截图对比并释放实例。
 - [图片资产](image-assets.md)：永久与项目图片库、图片及 Roblox ID 跨电脑共享、旧 Runtime 迁移、共用属性面板、Toolkit 上传与同目录工程识别、节点图片引用与本地预览查找。
 
-- [MiniStudio 工程导出](mini-export.md)：Mini 工程的节点与贴图、在线奖励展示绑定和客户端组件接入。
+- [MiniStudio 工程导出](mini-export.md)：Mini 工程的节点与贴图、原生 UIList、交互类和游戏接入边界。
 - [Roblox 一次性导入](roblox-import.md)：通过 Toolkit 投递原生 UI 节点、将生成类写入 Script Sync 目录，以及公共中间基类和业务继承边界。

@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, rename, writeFile, unlink, open, mkdtemp, rm, lstat } from 'node:fs/promises';
 import { join, dirname, relative, sep } from 'node:path';
-import { moduleKey, stageClient, uiDirectory } from './client';
+import { baseKey, folderKey, modulePath, stageClient, viewKey } from './client';
 import type { Presentation } from './presentation';
 import { textureDirectory } from './package';
 
@@ -67,6 +67,7 @@ async function installFiles(root: string, workspace: string, files: Map<string, 
     cleanup = false;
     for (const restore of undo.reverse()) await restore();
     cleanup = true;
+    if ((error as NodeJS.ErrnoException).path) throw Error('Mini 文件提交失败，已回退。' + String(error));
     throw error;
   } finally {
     if (cleanup) await rm(stage, { recursive: true, force: true });
@@ -75,6 +76,16 @@ async function installFiles(root: string, workspace: string, files: Map<string, 
 
 export async function writeMiniExport(workspace: string, name: string, documentId: string, keys: string[], build: (ids: ReadonlyMap<string, number>) => Promise<Map<string, Buffer>>,
   presentation?: Presentation, confirmReplacement?: (paths: string[]) => Promise<boolean>) {
+  return commitMini(workspace,name,documentId,keys,build,presentation,confirmReplacement);
+}
+
+export async function installMiniBase(workspace:string) {
+  await commitMini(workspace,'@framework','',[baseKey]);
+}
+
+async function commitMini(workspace:string, name:string, documentId:string, keys:string[],
+  build?: (ids: ReadonlyMap<string, number>) => Promise<Map<string, Buffer>>,
+  presentation?: Presentation, confirmReplacement?: (paths:string[]) => Promise<boolean>) {
   const file = join(workspace, 'mini-node-batches.json'), lockPath = file + '.lock';
   const lock = await open(lockPath, 'wx').catch(error => {
     if (error.code === 'EEXIST') throw new Error('Mini 节点批次正在分配。若编辑器异常退出，请检查 mini-node-batches.json.lock。');
@@ -96,9 +107,8 @@ export async function writeMiniExport(workspace: string, name: string, documentI
     if (previousReservation?.documentId !== undefined && previousReservation.documentId !== documentId) {
       throw new Error('导出名称 ' + name + ' 已属于其他文档，请更改界面名称后重试。');
     }
-    const mode = presentation && (presentation.online ? 'onlineReward' : 'custom');
-    if (previousReservation?.presentation && previousReservation.presentation !== mode) throw new Error('当前界面已有客户端组件，请保留对应的 Mini 展示绑定。');
-    if (presentation) keys = [...keys, moduleKey(presentation.view), ...(presentation.online ? [] : [moduleKey(presentation.component)])];
+    const owned = new Set<string>();
+    if (presentation) keys = [...keys,baseKey,folderKey,viewKey(presentation.view)];
     const used = await occupiedIds(join(dirname(workspace), 'Code', 'ServiceNodes'));
     const owner = 'startergui/' + key;
     const ids = new Map<string, number>();
@@ -112,19 +122,24 @@ export async function writeMiniExport(workspace: string, name: string, documentI
       for (const [node, id] of Object.entries(range.ids ?? {})) {
         if (!Number.isInteger(id) || id < range.start || id >= range.start + range.size || assigned.has(id) || (ours && ids.has(node))) throw new Error('Mini 节点映射无效。');
         assigned.add(id);
-        if (node.startsWith('module:')) moduleOwners.set(id, (uiDirectory.slice('Code/ServiceNodes/'.length) + node.slice(7)).toLowerCase());
-        if (ours) ids.set(node, id);
+        if (node.startsWith('module:') && (ours || ((node === baseKey || node === folderKey) && keys.includes(node)))) {
+          moduleOwners.set(id, modulePath(node).slice('Code/ServiceNodes/'.length).toLowerCase());
+        }
+        if (ours || node === baseKey || node === folderKey) {
+          ids.set(node,id);
+          owned.add(node);
+        }
       }
       for (let id = range.start; id < range.start + range.size; id++) {
         if (claimed.has(id)) throw new Error('Mini 节点批次重叠。');
         claimed.add(id);
-        if (!ours) continue;
+        if (!ours && !moduleOwners.has(id)) continue;
         const owners = used.get(id);
         if (owners && (owners.size !== 1 || !owners.has(moduleOwners.get(id) ?? owner))) {
           if (assigned.has(id)) throw new Error('Mini 节点编号 ' + id + ' 与游戏工程冲突。');
           continue;
         }
-        if (!assigned.has(id)) available.push({ id, range });
+        if (ours && !assigned.has(id)) available.push({ id, range });
       }
     }
     const fresh = keys.filter(k => !ids.has(k));
@@ -141,6 +156,14 @@ export async function writeMiniExport(workspace: string, name: string, documentI
       (range.ids ??= {})[node] = id;
       ids.set(node, id);
     });
+    const ledger = relative(root, file);
+    if (!build) {
+      const files = new Map<string,Buffer>();
+      const targets = await stageClient(root,undefined,files,ids,owned);
+      files.set(ledger,Buffer.from(JSON.stringify(ranges,null,2)+'\n'));
+      await installFiles(root,workspace,files,[...targets,ledger]);
+      return join(root,modulePath(baseKey)+'.lua');
+    }
     const index = starter + 'childrenIndex';
     const previous = await readFile(join(root, index), 'utf8').catch(error => { if (missing(error)) return ''; throw error; });
     const entry = ids.get(keys[0]) + ';' + name;
@@ -162,8 +185,8 @@ export async function writeMiniExport(workspace: string, name: string, documentI
     }
     const files = await build(ids);
     if (presentation) {
-      targets.push(...await stageClient(root, presentation, files, ids, !!reservation.presentation, confirmReplacement));
-      reservation.presentation = mode;
+      targets.push(...await stageClient(root, presentation, files, ids, owned));
+      reservation.presentation = 'custom';
     }
     if (!existing.length) {
       const newline = previous.includes('\r\n') ? '\r\n' : '\n';
@@ -173,7 +196,6 @@ export async function writeMiniExport(workspace: string, name: string, documentI
     }
     reservation.installed = true;
     reservation.documentId = documentId;
-    const ledger = relative(root, file);
     files.set(ledger, Buffer.from(JSON.stringify(ranges, null, 2) + '\n'));
     if (files.has(index)) targets.push(index);
     targets.push(ledger);

@@ -2,6 +2,7 @@
 
 遵循同目录 AGENTS.md。核对 project.json 的 mode 为 eggy，当前工作区路径与目标一致。平台指南见 Docs/Eggy.md。按任务选读工程自带资料。
 
+- 新建或修改动态列表时，先读[动态列表制作规范](Docs/ui-authoring.md#动态列表制作规范)。每种条目只做一个隐藏单项模板，按数据克隆。优先用原生布局自动换行和 `AutomaticSize` 撑开内容，避免硬编码重复卡片、固定行或脚本计算高度。
 - 制作与预览读 Docs/ui-authoring.md，按需查 Docs/editor-api.md。装饰默认使用可编辑皮肤。按 styles/Game-DESIGN.md（如有）确定画风，模板供参考。
 - 编写 Lua 读 Docs/coding-standards.md 和 Docs/presentation-contract.md。节点和事件查 Docs/runtime-api.md，完整示例见 Docs/script-contract-example.md。
 - 改文案读 Docs/chinese-copy.md，玩家可见文字直接写简体中文，不翻译。

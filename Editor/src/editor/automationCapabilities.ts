@@ -23,9 +23,9 @@ export const miniAutomation: AutomationCapabilities = {
   authoring: robloxAutomation.authoring,
   runtime: {
     language: 'lua', version: '5.4', actions: ['run', 'stop', 'reset'], event: 'Click',
-    mouseEvents: [], dragEvents: [], mouseTools: [], mouseCoordinates: 'Button clicks only',
+    mouseEvents: [], dragEvents: [], mouseTools: ['uie.runtime.scroll','uie.runtime.drag'], mouseCoordinates: 'UIList: normalized local drag, canvasTo in pixels, interaction.lists in content pixels',
     clickableNodeTypes: ['TextButton', 'ImageButton'], scripts: ['source', 'integration'],
-    api: ['local root = ...', 'FX.Loader:PlayerGui(name)', 'node:WaitForChild(name)', 'node:FindFirstChild(name)', 'node.Visible', 'node.Title', 'button.Enabled', 'button.Click:Connect(callback)', 'connection:Disconnect()'],
+    api: ['FX.Class','CUIView','FX.Loader:Here(root,path)','FX.Loader:PlayerGui(name)', 'node:WaitForChild(name)', 'node:FindFirstChild(name)', 'node.Visible', 'node.Title', 'button.Enabled', 'button.Click:Connect(callback)', 'connection:Disconnect()', 'node:Clone()', 'node.Parent', 'node:Destroy()', 'list:SetVirtual(template)', 'list:SetVirtualItemNum(count)', 'list.NotifyItemRegister', 'list.NotifyItemRefresh'],
   },
 };
 export function getCapabilities(strategy: ProjectStrategy, args: Record<string, unknown> = {}) {
@@ -47,9 +47,17 @@ export function getCapabilities(strategy: ProjectStrategy, args: Record<string, 
       format: 'ui-skin', version: 1, size: [1, 4096],
       hosts: strategy.mode === 'mini' ? Object.fromEntries(miniHosts.map(name => [name, ['base']]))
         : { EUIButton: ['NormalImage', 'PressImage', 'DisableImage', 'Attribute'], EUIImage: ['Image', 'Attribute'] },
-      workflow: strategy.mode === 'mini' ? ['每个宿主只绑定一张底图，key 为 base，省略 field。保留按钮、文字、动作及业务子节点。'] : [
+      workflow: strategy.mode === 'mini' ? [
+        '仅以 1280 × 720 为设计基准，默认检查这一种屏幕尺寸。游戏侧负责屏幕适配。',
+        '先读 Docs/ui-authoring.md，查 uie.styles.list、同类界面和 ui.skins.list。同款共享，缺少时新建。',
+        '装饰默认使用可编辑皮肤。整页背景、弹窗底板、标题栏、卡片、按钮、进度槽和填充逐项检查。圆角、描边、高光、阴影和多层静态装饰放进皮肤。',
+        '每个宿主只绑定一张底图，key 为 base，省略 field。保留按钮、文字、动作及业务子节点。纯布局不强绑，独立内容图用 ImageLabel 并按用途标记 icon。',
+        '局部修改先查 ui.skins.getBindings，仅改单个引用可用 ui.skins.duplicate 派生并按新图片 ID 重绑。批量制作先 dryRun 再提交。',
+        '用 ui.skins.getBinding 核对底图，报告共享和未绑定原因。用 uie.skins.preview 和 uie.debug.screenshot 检查，验证 Click 后保存重开。保存当前文件省略 relativePath。',
+      ] : [
         '先查项目样式和同类界面，按 Docs/ui-authoring.md 选择流程。局部改色先查状态染色、脚本和 ui.skins.getBindings。仅改一个引用时可用 ui.skins.duplicate 派生重绑。',
         '新页面按风格自主设计。装饰默认用可编辑皮肤，复用或新建，builtin:eggy:stud 只在皮肤内平铺。内容图用自有图片，禁止新增官方图片。',
+        '动态列表优先用 EUIListLayout 换行或 EUIGridLayout 排列，开启 AutomaticSize。按数据克隆隐藏单项模板，避免固定行和重复卡片。',
         '同批创建、设置与绑定合并到一段 uie.code.execute，预演后正式执行。用 uie.runtime.batch 分场景验证。',
         '清空对应直接图片后 ui.skins.bind 到 EUIImage.Image 或 EUIButton 所需字段。普通按钮只需 NormalImage，有视觉差异才增加状态。',
         '交互脚本用 GetAttribute 读取实际绑定键并赋给对应字段，保留点击与禁用逻辑。',

@@ -9,6 +9,7 @@ import { useHistoryShortcuts } from '../history/useHistoryShortcuts';
 import { adaptedDocument, updateMargins } from './eggyAdapt';
 import { projectStrategy } from './roblox';
 import { snapshotFontSizes } from './text';
+import { withoutListSession } from './miniList';
 import { deleteNode, documentCommand, duplicateNode, insertNode, pasteNode, reparentNode } from './commands';
 import { useRuntime } from './useRuntime';
 import { mergeSavedDocument } from './reloadDocument';
@@ -39,6 +40,7 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
   const fileState = useRef({ path: null as string | null, saved: JSON.stringify(initial) });
   const [error, setError] = useState('');
   const [miniExport, setMiniExport] = useState<{ path: string; warnings: string[] } | null>(null);
+  const [missingScripts,setMissingScripts] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const operating = useRef(false);
   const clipboard = useRef<UINode | null>(null);
@@ -83,8 +85,8 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
   const preview = useMemo(() => adaptedDocument(document, resolution), [document, resolution]);
   const inspectionDocument = runtime.frame?.document ?? preview;
   function changeResolution(next: UIDocument['canvas']) {
+    if (runtime.active) return runtime.configureEggy({type:'viewport', ...next});
     setResolution(next);
-    if (runtime.active) void runtime.start(adaptedDocument(document, next));
   }
   const selected = findNode(inspectionDocument.root, selectedId) ?? inspectionDocument.root;
   useEffect(() => { window.documents.setDirty(dirty || assetConfigurationDirty); }, [dirty, assetConfigurationDirty]);
@@ -102,7 +104,7 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
     if (runtime.active) {
       if (!runtime.ready || operating.current) return;
       try {
-        const inspection = structuredClone(inspectionDocument);
+        const inspection = strategy.mode === 'mini' ? withoutListSession(inspectionDocument) : structuredClone(inspectionDocument);
         if (strategy.mode === 'eggy') for (const node of allNodes(inspection.root))
           for (const key of eggyFields) if (node.properties[key]) node.properties[key] = '';
         strategy.validate({ ...inspection, root: updateNode(inspection.root, id, node => property === 'Name'
@@ -175,6 +177,7 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
     finally { operating.current = false; setBusy(false); }
   }
   function reset(value: UIDocument, file: string | null) {
+    setMissingScripts([]);
     fileState.current = { path: file, saved: JSON.stringify(resolveImageAssets(value, imageAssets)) };
     setResolution(undefined); setHasDocument(true);
     history.reset(strategy.mode === 'eggy' ? resolveImageAssets(value, imageAssets) : value); setSaved(JSON.stringify(resolveImageAssets(value, imageAssets))); setPath(file); setInspectedAssetId(null); setAssetConfigurationDirty(false); setSelectedId(value.root.id); setError('');
@@ -190,7 +193,10 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
     if (!await consent()) return;
     const result = await window.documents.open(path);
     if (!result.ok) { setError(result.error); return; }
-    if (result.value) reset(strategy.validate(result.value.document), result.value.path);
+    if (result.value) {
+      reset(strategy.validate(result.value.document), result.value.path);
+      setMissingScripts(result.value.missingScripts ?? []);
+    }
   });
   const openTemplate = (path: string, library: 'templates' | 'permanent' = 'templates') => run(async () => {
     if (!await consent()) return;
@@ -368,7 +374,23 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
   const editor = { skinTarget, setSkinTarget, skinLibrary, projectId: project.manifest.id, projectName: project.name, projectPath: project.path, strategy, document, preview, changeResolution, inspectionDocument, inspectionBusy: busy || assetsLoading || (runtime.active && !runtime.ready), hasDocument, history, selected, select, editNode, editProperty, execute, add, reparent,
     inspectedAssetId, inspectAsset, clearAssetInspection, setAssetConfigurationDirty, assetConfigurationDirty,
     imageAssetRevision, documentAssetRevision, imageAssets, inspectImages: () => liveImageAssets.current, assetsLoading, refreshImages, configureImage, configureImageRobloxId, importImage, useImage, bakeImage,
-    miniExport, writeMiniExport, exportMini: () => run(async () => { await writeMiniExport(document); }),
+    migrateMini: () => run(async () => {
+      const revision = history.inspect().revision;
+      const result = await window.documents.migrateMini(document);
+      if (!result.ok) throw Error(result.error);
+      const migrated = result.value;
+      if (!migrated) return;
+      if (revision !== history.inspect().revision) throw Error('当前文档已变化，请重新迁移。');
+      history.execute(documentCommand('迁移 Mini 界面', () => migrated, strategy));
+      setSelectedId(migrated.root.id);
+      setError('');
+    }),
+    missingScripts, repairMini: () => run(async () => {
+      const result = await window.documents.repairMini();
+      if (!result.ok) throw Error(result.error);
+      if (result.value) { await refreshSavedDocument(); setMissingScripts([]); }
+    }),
+    miniExport, writeMiniExport, exportMini: () => run(async () => { await writeMiniExport(await refreshSavedDocument()); }),
     moveImage: (id: string, folder: string) => changeProjectImages(() => window.imageAssets.move(id, folder)),
     removeImage: (id: string) => changeProjectImages(() => window.imageAssets.remove(id)),
     location: documentLocation(project.path, path), newDocument, openDocument, openTemplate, saveTemplate, moveAsset, deleteAsset, save: (saveAs = false) => run(async () => { await save(saveAs); }),

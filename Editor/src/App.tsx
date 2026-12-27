@@ -260,7 +260,7 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
           <button disabled={editor.busy || !history.canRedo} title={history.redoLabel ?? undefined} onClick={history.redo}>重做 <span>Ctrl+Y / Ctrl+Shift+Z</span></button>
         </div>
       </details>
-      {project.manifest.mode !== 'mini' && <BatchExportMenu editor={editor} />}
+      <BatchExportMenu key={project.path} editor={editor} />
     </header>
     {creatingInterface && <NewInterfaceDialog mini={project.manifest.mode !== 'roblox'} onCancel={() => setCreatingInterface(false)} onCreate={name => { setCreatingInterface(false); void editor.newDocument(name); }} />}
     {savingTemplate && <SaveDocumentDialog editor={editor} onClose={() => setSavingTemplate(false)} />}
@@ -268,6 +268,8 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
     {importing && !editor.runtime.active && project.manifest.mode === 'roblox' && <RobloxImportDialog document={editor.document} imageAssets={editor.imageAssets}
       saveAssetId={async (id, robloxId) => { await editor.configureImageRobloxId(id, robloxId); }}
       onClose={() => setImporting(false)} />}
+    {editor.hasDocument && !!editor.missingScripts.length && <div role="alert">缺少脚本，修复前无法保存、运行或导出。{editor.missingScripts.join('、')}
+      <button disabled={editor.busy} onClick={() => void editor.repairMini()}>修复脚本</button></div>}
     {editor.miniExport && !editor.error && <div role="status">已导出 {editor.miniExport.path}
       {editor.miniExport.warnings.length > 0 && <details><summary>导出提示（{editor.miniExport.warnings.length}）</summary>
         <ul>{editor.miniExport.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
@@ -288,6 +290,11 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
             {editor.runtime.active && <button title="重新开始，恢复初始状态" disabled={!editor.runtime.ready} onClick={() => void editor.runtime.reset()}><RotateCcw size={12} aria-hidden="true" />重置</button>}
           </div>
           {editor.runtime.active && <div className="runtime-preview-controls">
+            {!!editor.runtime.frame?.mini?.scenes.length && <select aria-label="模拟场景" value=""
+              onChange={event => void editor.runtime.scene(event.target.value)}>
+              <option value="" disabled>{editor.runtime.frame.mini.scene ?? '模拟场景'}</option>
+              {editor.runtime.frame.mini.scenes.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>}
             {project.manifest.mode !== 'eggy' && <div className="runtime-device-modes" role="group" aria-label="运行设备模式">
               <button aria-pressed={editor.runtime.inputMode === 'pc'} disabled={!editor.runtime.ready} onClick={() => void editor.runtime.setInputMode('pc')}><Monitor size={12} aria-hidden="true" />PC</button>
               <button aria-pressed={editor.runtime.inputMode === 'mobile'} disabled={!editor.runtime.ready} onClick={() => void editor.runtime.setInputMode('mobile')}><Smartphone size={12} aria-hidden="true" />移动端</button>
@@ -297,13 +304,6 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
               <button title="隐藏当前界面，保留运行状态" disabled={!editor.runtime.ready} onClick={() => void editor.runtime.hide()}><EyeOff size={12} aria-hidden="true" />隐藏</button>
             </div>
           </div>}
-          {project.manifest.mode === 'mini' && editor.hasDocument && !editor.runtime.active && (editor.document.name.trim() !== 'OnlineRewardUI' || editor.document.miniPresentation === 'custom') && editor.selected.className.endsWith('Button') && <label>Mini 点击动作 <input key={editor.selected.id + ':' + (editor.selected.miniAction ?? '')} disabled={editor.busy} defaultValue={editor.selected.miniAction} placeholder="动作名称" onBlur={event => {
-              const action = event.target.value.trim();
-              if (action !== (editor.selected.miniAction ?? '')) editor.editNode(editor.selected.id, node => {
-                const { miniAction, ...button } = node;
-                return action ? { ...button, miniAction: action } : button;
-              }, '绑定 Mini 点击动作');
-            }} /></label>}
           {!editor.runtime.active && <button className="runtime-import" disabled={!editor.hasDocument || editor.busy} onClick={() => project.manifest.mode === 'mini' ? void editor.exportMini() : setImporting(true)}>{project.manifest.mode === 'eggy' ? '导出到蛋仔' : '导出'}</button>}
         </div>
         {editor.location?.library === 'templates' && <div className="template-editing-banner" role="status" title={editor.path ?? undefined}>编辑模板 · {editor.location.relativePath}{editor.dirty ? ' · 未保存' : ''}</div>}

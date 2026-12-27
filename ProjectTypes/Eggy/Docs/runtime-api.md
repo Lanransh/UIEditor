@@ -27,6 +27,22 @@
 - 拖动：检查按下、移动、抬起、取消和区域外释放。核对拖动后不误触点击，屏幕坐标与 UI 坐标按实际画布转换。
 - 将 `local u=editor.ui u:run() local r=u:click(assert(u:get(id))) u:screenshot("点击后") u:stop() return r` 交给 `uie.execute`，在前面定义实际节点 id。失败先查状态、日志和截图，确认已完成的步骤后停止模拟。
 
+模拟接入可在返回实例上设置 `preview.Scenarios = { ["正常"] = { Config = {}, State = {} } }`。每次选择复制初始数据并刷新。场景仅用于预览。新版禁止在展示或模拟脚本中通过 World:CreateUnit 创建节点，请克隆隐藏模板，单独显示并绑定克隆根。
+
+布局完成后可调用 `list:ScrollToItem(index, seconds)`（从 0 开始）或 `list:ScrollToPercent(percent, seconds, attenuated)`。用 `list:GetScrollPercent()` 读取 0–100 的位置。动画过程中以画布实际位置为准，另用 interaction.lists 核对。
+
+## 模拟联动与独立用例
+
+模拟接入使用 `owner:OpenPage("Confirm", {productId=37}, callback)` 打开同工程已保存的页面。目标从 `owner.Params` 取参，以 `owner:ReturnResult({productId=37,confirmed=true})` 返回结果。调用方只消费一次。联动不扩展导出范围。通过 interaction.pageStack 查看当前层级。
+
+在当前已保存界面调用 `uie.runtime.control`，action 为 readTests 时返回 file 和 base，saveTests 需同时传 file、base，runTest 传 caseName。用例在独立 Play 窗口执行，结束返回动作、日志和截图。用例文件与脚本同目录，不导出。
+
+```json
+{"version":1,"cases":[{"name":"首次领取","scene":"九件武器","steps":[{"action":"click","id":"替换成领取按钮ID","dispatched":true}],"expectedActions":[{"name":"ClaimCollection","payload":{"weaponId":"demo_1"},"count":1}]}]}
+```
+
+动态条目可在模拟接入通过 `owner:SetItemId(row,37)` 登记，复用时更新。用 `"item":{"listId":"列表ID","businessId":37,"path":["Buy"]}` 代替步骤中的 id。未命中或多义时停止。
+
 ## 展示脚本常用值
 
 - 运行时用 Vector2.New(x, y) 表示位置与尺寸，用 Color.New(r, g, b, 255) 表示不透明颜色，通道为 0–255。不要传普通表。Position 表示锚点在父节点局部空间的位置，左下为原点，Y 向上。自动化手势坐标另按[制作 API](editor-api.md)处理。

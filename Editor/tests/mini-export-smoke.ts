@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { _electron as electron } from 'playwright';
 import { projectStrategy } from '../src/editor/roblox';
+import { miniRewardExample } from '../src/editor/miniRewardExample';
 import { dim2 } from '../src/shared/uiDocument';
 import { openProject } from '../electron/projects';
 import { writeDocument, readDocument } from '../electron/documents';
@@ -17,6 +18,11 @@ await mkdir(join(client, 'UI'), { recursive: true });
 await writeFile(join(client, 'UI/childrenIndex'), '');
 await writeFile(client + '.lua', 'FXLoader:Require(UI, "CCommonUICompClass")\n');
 await writeFile(join(client, 'CPlayerObjectClass.lua'), '    self:AddComponent("CCommonUICompClass")\n');
+const framework = join(parent,'Code/ServiceNodes/MainStorage/Scripts/Framework');
+await mkdir(join(framework,'Client/Player'),{recursive:true});
+await writeFile(join(framework,'Client/Player/childrenIndex'),'');
+await writeFile(join(framework,'Client/Player/FCUICompClass.lua'),'-- fixture');
+await writeFile(join(framework,'FClient.lua'),'FXLoader:RequireFromParent(script, "Client.Player.FCUICompClass")\n');
 const env = { ...process.env, UI_EDITOR_USER_DATA: join(parent, 'runtime'), UI_EDITOR_BACKGROUND: '1' };
 delete (env as NodeJS.ProcessEnv).ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({ args: ['.'], env });
@@ -38,6 +44,7 @@ try {
   decoration.children.push(text); title.children.push(decoration);
   const button = strategy.createNode('TextButton');
   button.properties.Position = dim2(350, 180);
+  button.properties.TextSize = 80;
   button.name = 'ClaimBtn'; button.properties.Text = '领取奖励'; button.properties.BackgroundColor3 = '#ff0000';
   const icon = strategy.createNode('ImageLabel'); icon.name = 'Drop'; icon.properties.BackgroundColor3 = '#00ff00';
   icon.imageAssetId = 'builtin:roblox:stud'; icon.properties.Image = 'rbxassetid://82793028306773';
@@ -46,29 +53,59 @@ try {
   const constraint = strategy.createNode('UITextSizeConstraint');
   constraint.properties.MinTextSize = 31; constraint.properties.MaxTextSize = 31;
   hidden.children.push(constraint);
-  const copy = structuredClone(icon); copy.id = crypto.randomUUID(); copy.properties.ZIndex = 3;
+  const copy = structuredClone(icon); copy.id = crypto.randomUUID(); copy.properties.ZIndex = 3; copy.name = 'DropCopy';
   doc.root.children.push(title, icon, copy, button, hidden);
-  doc.scripts.source = `local root = ...
+  doc.scripts.source = `local View = FX.Class("CRewardsView","CUIView")
+function View:BindControls()
+local root = self.Root
 local claim = root:WaitForChild("ClaimBtn")
+claim.Title = "在线奖励测试 · 共九项"
 claim.Click:Connect(function()
     claim.Title = _VERSION
     claim.Enabled = false
-end)`;
+end)
+end
+function View:Render(state) end
+return View`;
   const file = join(workspace, 'interfaces', 'Rewards', 'Rewards.json');
-  await writeDocument(file, doc);
-  assert.deepEqual((await readDocument(file)).root, doc.root);
+  await writeDocument(file, doc, undefined, 'mini');
+  assert.deepEqual((await readDocument(file, 'mini')).root, doc.root);
   await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, file);
   await page.getByRole('button', { name: '文件', exact: true }).click();
   await page.getByRole('button', { name: '打开界面', exact: true }).click();
+  await page.getByRole('button', { name: '选择节点 ClaimBtn', exact: true }).click();
+  const sizing = page.getByLabel('IsAutoSize', { exact: true });
+  assert.equal(await sizing.inputValue(), 'SHRINK');
+  const caption = page.getByTestId('ui-artboard').locator(`[data-node-id="${button.id}"] .preview-text-fill`);
+  const metrics = () => caption.evaluate(el => [el.clientWidth, el.clientHeight, parseFloat(getComputedStyle(el).fontSize)]);
+  assert.ok((await metrics())[2] < 80);
+  await sizing.selectOption('BOTH');
+  assert.ok((await metrics())[0] > 200);
+  await sizing.selectOption('HEIGHT');
+  const [width, height] = await metrics();
+  assert.equal(width, 200);
+  assert.ok(height > 100);
+  await sizing.selectOption('SHRINK');
   await page.getByRole('button', { name: '运行', exact: true }).click();
   const claim = page.getByRole('button', { name: 'ClaimBtn', exact: true });
+  const runtimeSize = () => claim.locator('.preview-text-fill').evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  await claim.getByText('在线奖励测试 · 共九项', { exact: true }).first().waitFor();
+  const longSize = await runtimeSize();
   await claim.click({ timeout: 10000 });
   await claim.getByText('Lua 5.4', { exact: true }).first().waitFor({ timeout: 5000 });
+  assert.ok(await runtimeSize() > longSize);
   assert.equal(await claim.getAttribute('aria-disabled'), 'true');
   await page.getByRole('button', { name: '停止', exact: true }).click();
+  const before = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+  let created = 0;
+  const record = () => { created++; };
+  app.on('window', record);
   await page.getByRole('button', { name: '导出', exact: true }).click();
   await page.getByText(/已导出 .*Rewards\.json/).waitFor({ timeout: 60000 });
   console.log('Mini evidence', parent);
+  app.off('window', record);
+  assert.equal(created, 1);
+  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), before);
   const files = new Map<string, Buffer>();
   async function collect(path: string) {
     for (const item of await readdir(join(parent, path), { withFileTypes: true })) {
@@ -79,8 +116,12 @@ end)`;
   }
   await collect('Code');
   await collect('Assets');
-  assert.ok(files.has('Code/ServiceNodes/StartPlayer/StarterPlayerScripts/ClientMain/UI/RewardsView.lua'));
-  assert.ok(files.has('Code/ServiceNodes/StartPlayer/StarterPlayerScripts/ClientMain/UI/CRewardsCompClass.lua'));
+  assert.ok(files.has('Code/ServiceNodes/StartPlayer/StarterPlayerScripts/ClientMain/UI/View/CRewardsView.lua'));
+  assert.ok(!files.has('Code/ServiceNodes/StartPlayer/StarterPlayerScripts/ClientMain/UI/CRewardsCompClass.lua'));
+  assert.equal(await readFile(client+'.lua','utf8'),'FXLoader:Require(UI, "CCommonUICompClass")\n');
+  assert.equal(await readFile(join(client,'CPlayerObjectClass.lua'),'utf8'),'    self:AddComponent("CCommonUICompClass")\n');
+  assert.ok((await readFile(join(client,'UI/View/CRewardsView.lua'),'utf8')).includes(doc.scripts.source));
+  assert.ok(!(await readFile(join(client,'UI/View/CRewardsView.lua'),'utf8')).includes('CRewardsPreview'));
   assert.ok(!(await readdir(workspace)).includes('exports'));
   const dir = 'Code/ServiceNodes/StarterGui/Rewards';
   const json = (path: string) => JSON.parse(files.get(path)!.toString());
@@ -101,10 +142,13 @@ end)`;
   assert.equal(json(dir + '.json').ClassType, 'UIRoot');
   assert.equal(fields('ClaimBtn').Title, '');
   assert.equal(fields('ClaimBtn/Label').Title, '领取奖励');
+  assert.equal(fields('ClaimBtn/Label').IsAutoSize, 3);
+  assert.equal(fields('ClaimBtn/Label').FontSize, 80);
   assert.equal(fields('ClaimBtn/Label').IsNotifyEventStop, false);
+  assert.equal(fields('ClaimBtn/Label').IsTouchEventBlocked, false);
   assert.equal(fields('TitleBox/Trim/Title').Title, '奖励');
   assert.ok(fields('TitleBox/Trim').Icon);
-  assert.notEqual(fields('Drop').Icon, fields('Drop-2').Icon);
+  assert.notEqual(fields('Drop').Icon, fields('DropCopy').Icon);
   assert.equal([...files.keys()].filter(name => name.endsWith('.png')).length, 5);
   assert.equal(fields('Title').Visible, false);
   assert.equal(fields('Title').FontSize, 31);
@@ -132,9 +176,20 @@ end)`;
   for (const [name, data] of files) assert.deepEqual(await readFile(join(parent, name)), data);
   doc.root.children.shift();
   doc.root.children.unshift(strategy.createNode('Frame'));
+  const hiddenFrame = strategy.createNode('Frame');
+  hiddenFrame.name = 'HiddenFrame';
+  hiddenFrame.properties.Visible = false;
+  hiddenFrame.properties.BackgroundColor3 = '#ffaabb';
+  doc.root.children.push(hiddenFrame);
   const repeated = await page.evaluate(doc => window.projects.exportMini(doc, {}), doc);
   assert.ok(repeated.ok);
-  const ids = JSON.parse(await readFile(ledger, 'utf8'))[0].ids;
+  await collect('Assets');
+  assert.deepEqual(await bitmapColors('HiddenFrame'), [0xffffaabb]);
+  const batches = JSON.parse(await readFile(ledger, 'utf8'));
+  const ids = batches.find((entry:{documentId?:string}) => entry.documentId === doc.id).ids;
+  const frameworkBatch = batches.find((entry:{name:string}) => entry.name === '@framework');
+  assert.deepEqual(Object.keys(frameworkBatch.ids),['module:Framework/CUIView']);
+  assert.equal(ids['module:Framework/CUIView'],undefined);
   assert.equal(String(ids['node:' + button.id]), json(dir + '/ClaimBtn.json').NodeId);
   assert.equal(String(ids['label:' + button.id]), json(dir + '/ClaimBtn/Label.json').NodeId);
   await page.getByRole('button', { name: '选择节点 ClaimBtn', exact: true }).click();
@@ -147,11 +202,22 @@ end)`;
   await page.locator('.skin-card img').first().waitFor();
   await page.locator(`[data-node-id="${button.id}"] .preview-image`).first().waitFor({ timeout: 10000 });
   await page.screenshot({ path: join(parent, 'mini-card.png') });
+  const board = page.getByTestId('ui-artboard');
+  const watch = await board.evaluateHandle((el, id) => {
+    const selector = `[data-node-id="${id}"] .preview-image`;
+    const result = { missing: false, observer: new MutationObserver(() => {
+      if (!el.querySelector(selector)) result.missing = true;
+    }) };
+    result.observer.observe(el, { childList: true, subtree: true });
+    return result;
+  }, button.id);
   await page.getByRole('button', { name: '选择节点 TitleBox', exact: true }).click();
   await page.getByText('选择或新建皮肤…').click();
   await page.getByRole('dialog', { name: '工程皮肤' }).getByRole('button', { name: /ClaimBtn 皮肤/ }).click();
   await page.getByText('应用到 TitleBox', { exact: true }).click();
   await page.getByText(/共享 2 处/).waitFor();
+  await board.locator('[data-skin-pending]').waitFor({ state: 'detached' });
+  assert.equal(await watch.evaluate(result => { result.observer.disconnect(); return result.missing; }), false);
   await page.getByTestId('ui-artboard').locator('.preview-image').first().waitFor();
   await page.screenshot({ path: join(parent, 'shared-card.png') });
   await page.keyboard.press('Control+z');
@@ -198,5 +264,69 @@ end)`;
   assert.equal(fields('ClaimBtn/Label').Title, '领取奖励');
   assert.equal(json(dir + '/ClaimBtn.json').NodeId, String(ids['node:' + button.id]));
   assert.ok(fields('TitleBox/Trim').Icon);
+  const rewards = miniRewardExample();
+  const outcome = await page.evaluate(doc => window.projects.exportMini(doc,{}), rewards);
+  assert.ok(outcome.ok,JSON.stringify(outcome));
+  await collect('Code');
+  const panel = 'Code/ServiceNodes/StarterGui/OnlineRewardUI/PopupPanelImg/';
+  assert.equal(json(panel+'RewardList.json').ClassID,146);
+  const props = (name:string) => Object.assign({}, ...json(panel+name+'.json').reflex);
+  for (const path of ['Heading','CloseBtn/Label','RewardItemTemplate/MilestoneTxt',
+    'RewardItemTemplate/RewardAmountTxt','RewardItemTemplate/ClaimBtn/ClaimTxt'])
+    assert.equal(props(path).IsAutoSize,3,path);
+  assert.equal(props('RewardItemTemplate/RewardIconImg').IsAutoSize,0);
+  assert.equal(props('RewardList').ColumnCount,4);
+  assert.equal(props('RewardList').ScrollType,2);
+  assert.equal(props('RewardList').OverflowType,3);
+  assert.deepEqual(props('RewardItemTemplate').Pivot,[0,0]);
+  assert.equal(props('RewardItemTemplate/ClaimBtn').IsNotifyEventStop,false);
+  for (const path of ['RewardItemTemplate','RewardItemTemplate/MilestoneTxt','RewardItemTemplate/RewardIconImg',
+    'RewardItemTemplate/RewardAmountTxt','RewardItemTemplate/ClaimBtn','RewardItemTemplate/ClaimBtn/ClaimTxt']) {
+    assert.equal(props(path).IsTouchEventBlocked,false,path);
+    assert.equal(props(path).ClickPass,false,path);
+  }
+  assert.equal(props('RewardList').IsTouchEventBlocked,true);
+  assert.equal(props('CloseBtn').IsTouchEventBlocked,true);
+  assert.equal(props('RewardItemTemplate/ClaimBtn').ClickPass,false);
+  assert.equal(props('CloseBtn').IsNotifyEventStop,true);
+  assert.equal((await readFile(join(framework,'FClient.lua'),'utf8')).match(/Player\.CUIView/g)?.length,1);
+  assert.ok(!files.has(panel+'RewardList/childrenIndex'));
+  const rewardFile = join(workspace,'interfaces','OnlineRewardUI','OnlineRewardUI.json');
+  await writeDocument(rewardFile,rewards,undefined,'mini');
+  await app.evaluate(({dialog},path) => { dialog.showOpenDialog = async () => ({canceled:false,filePaths:[path]}); },rewardFile);
+  await page.getByRole('button',{name:'文件',exact:true}).click();
+  await page.getByRole('button',{name:'打开界面',exact:true}).click();
+  await board.locator('[data-list-preview]').first().waitFor();
+  await page.getByRole('button',{name:'运行',exact:true}).click();
+  const scene = page.getByLabel('模拟场景');
+  await scene.waitFor();
+  const buttons = board.getByRole('button',{name:'ClaimBtn',exact:true});
+  assert.equal(await buttons.count(),9);
+  const second = buttons.nth(1);
+  const box = (await second.boundingBox())!;
+  const x = box.x+box.width/2, y = box.y+box.height/2;
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x,y-box.height*3,{steps:6});
+  await page.mouse.up();
+  await page.waitForFunction(({id,y}) => document.querySelector('[data-node-id="'+id+'"]')!.getBoundingClientRect().y < y-3,
+    {id:await second.getAttribute('data-node-id'),y:box.y});
+  assert.equal(await second.getAttribute('aria-disabled'),'false');
+  await scene.selectOption('8 项');
+  await buttons.nth(8).waitFor({state:'detached'});
+  await second.click();
+  await second.getByText('已领取',{exact:true}).first().waitFor();
+  assert.equal(await board.locator('.preview-image-missing').count(),0);
+  await board.screenshot({path:join(parent,'mini-reward.png')});
+  await page.getByRole('button',{name:'停止',exact:true}).click();
+  await board.locator('[data-list-preview]').first().waitFor();
+  await page.getByRole('button',{name:'批量导出'}).click();
+  const batch = page.getByRole('region',{name:'多选导出项目UI'});
+  const selectAll = batch.getByRole('button',{name:'全选'});
+  await selectAll.click();
+  await batch.getByRole('button',{name:'开始导出（2）'}).click();
+  await batch.getByText(/本轮完成/).waitFor({timeout:90000});
+  assert.match(await batch.innerText(),/本轮完成 · 2 成功/);
+  assert.equal((await readFile(join(framework,'FClient.lua'),'utf8')).match(/Player\.CUIView/g)?.length,1);
   console.log('Mini project export, node and asset references, composite pixels, editable text and batch allocation passed.');
 } finally { await app.close(); }

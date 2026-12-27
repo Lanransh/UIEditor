@@ -5,10 +5,45 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writeMiniExport } from '../electron/mini/nodeIds';
-import { uiDirectory } from '../electron/mini/client';
-import { miniTree } from '../electron/mini/nodes';
+import { baseKey, folderKey, modulePath, uiDirectory } from '../electron/mini/client';
+import { miniTree, miniFiles, nodeKeys } from '../electron/mini/nodes';
 import { projectStrategy } from '../src/editor/roblox';
 import { dim, dim2 } from '../src/shared/uiDocument';
+
+test('Mini text sizing preserves legacy buttons and exports all native modes', () => {
+  const strategy = projectStrategy('mini'), doc = strategy.createDocument('CaptionUI');
+  const button = strategy.createNode('TextButton');
+  doc.root.children.push(button);
+  assert.equal(button.properties.IsAutoSize, 'SHRINK');
+  delete button.properties.IsAutoSize;
+  assert.equal(strategy.validate(doc).root.children[0].properties.IsAutoSize, 'NONE');
+  for (const [value, mode] of ['NONE', 'BOTH', 'HEIGHT', 'SHRINK'].entries()) {
+    const label = strategy.createNode('TextLabel');
+    label.properties.IsAutoSize = mode;
+    doc.root.children = [label];
+    assert.equal(miniTree(strategy.validate(doc)).children[0].fields.IsAutoSize, value);
+    assert.throws(() => projectStrategy('roblox').validate(doc));
+  }
+  doc.root.children[0].properties.IsAutoSize = 'WIDTH';
+  assert.throws(() => strategy.validate(doc), /IsAutoSize/);
+});
+
+test('Mini horizontal layout exports horizontal overflow and propagating item buttons', async () => {
+  const s = projectStrategy('mini'), doc = s.createDocument('ShopUI');
+  const list = s.createNode('ScrollingFrame'), layout = s.createNode('UIListLayout');
+  layout.properties.FillDirection = 'Horizontal';
+  list.properties.ScrollingDirection = 'X';
+  list.children.push(layout, s.createNode('ImageButton'));
+  doc.root.children.push(list);
+  const tree = miniTree(doc);
+  const files = await miniFiles(tree, new Map(nodeKeys(tree).map((key,i) => [key,i+1])), async () => null);
+  const fields = (path: string) => Object.assign({}, ...JSON.parse(files.get('Code/ServiceNodes/StarterGui/ShopUI/' + path + '.json')!.toString()).reflex);
+  assert.equal(fields('ScrollingFrame').OverflowType, 2);
+  assert.equal(fields('ScrollingFrame/ImageButton').IsNotifyEventStop, false);
+  assert.equal(fields('ScrollingFrame/ImageButton').IsTouchEventBlocked, false);
+  assert.equal(fields('ScrollingFrame').IsTouchEventBlocked, true);
+  assert.deepEqual(fields('ScrollingFrame/ImageButton').Pivot, [0,0]);
+});
 
 test('OnlineRewardUI preserves reward paths, one ClaimTxt, and independent decorations under skinned buttons', () => {
   const strategy = projectStrategy('mini');
@@ -23,7 +58,7 @@ test('OnlineRewardUI preserves reward paths, one ClaimTxt, and independent decor
   const close = add(panel, 'CloseBtn', 'ImageButton');
   add(close, 'Cross');
   const content = add(panel, 'ContentImg');
-  add(content, 'RewardList', 'ScrollingFrame');
+  const list = add(content, 'RewardList', 'UIList');
   add(add(content, 'OnlineStatusImg'), 'OnlineTimeValueTxt', 'TextLabel');
   const template = add(content, 'RewardItemTemplate');
   template.properties.Visible = false;
@@ -31,18 +66,21 @@ test('OnlineRewardUI preserves reward paths, one ClaimTxt, and independent decor
   add(template, 'RewardAmountTxt', 'TextLabel');
   add(template, 'RewardIconImg', 'ImageLabel').editorRole = 'icon';
   const claim = add(template, 'ClaimBtn', 'TextButton');
-  claim.miniAction = 'claim';
+  list.miniList = {templateNodeIds:[template.id]};
   for (const stage of ['plain', 'bound', 'label']) {
     if (stage === 'bound') claim.skinBinding = close.skinBinding = { skinId: 'green', images: [{ key: 'base', imageId: 'normal' }] };
     if (stage === 'label') add(claim, 'ClaimTxt', 'TextLabel');
     const root = miniTree(strategy.validate(doc));
-    const view = makePresentation(root, 'onlineReward');
-    assert.match(view.source, /WaitForChild\("CloseBtn"\)/);
-    assert.match(view.source, /WaitForChild\("ClaimBtn"\):WaitForChild\("ClaimTxt"\)/);
+    const view = makePresentation(doc, 'COnlineRewardView');
+    assert.ok(view.source.includes(doc.scripts.source));
+    assert.match(view.source, /ScreenGuiName = "OnlineRewardUI"/);
     const tree = JSON.stringify(root);
-    assert.equal(tree.match(/"name":"ClaimTxt"/g)?.length, 1);
+    assert.equal(tree.match(/"name":"ClaimTxt"/g)?.length ?? 0, stage === 'label' ? 1 : 0);
     assert.match(tree, /"name":"Cross"/);
-    assert.match(tree, /"action":"claim"/);
+    const item = root.children[0].children[1].children[2];
+    assert.deepEqual(item.fields.Pivot,[0,0]);
+    assert.equal(item.children[3].fields.IsNotifyEventStop,false);
+    assert.equal(root.children[0].children[0].fields.IsNotifyEventStop,true);
     assert.doesNotMatch(tree, /editorRole|skinBinding|merged/);
   }
 });
@@ -158,7 +196,34 @@ test('a legacy export acquires its document owner only after confirmation', asyn
   await assert.rejects(save('second', true), /其他文档/);
 });
 
-test('canceling a component-only reward migration preserves the game and workspace', async t => {
+test('a second Mini page checks shared module owners before writing', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'mini-shared-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = join(root, 'UIEditorWorkspace');
+  await mkdir(workspace);
+  const ledger = join(workspace, 'mini-node-batches.json');
+  const old = JSON.stringify([{ name: 'First', start: 1100, size: 100, ids: { [baseKey]: 1100, [folderKey]: 1101 } }]);
+  await writeFile(ledger, old);
+  for (const [i, key] of [baseKey, folderKey].entries()) {
+    const path = join(root, modulePath(key));
+    await mkdir(path, { recursive: true });
+    await writeFile(path + '.json', JSON.stringify({ NodeId: 1100 + i }));
+  }
+  const presentation = { name: 'Second', component: 'CSecondUICompClass', view: 'CSecondView', source: '', online: false };
+  const save = () => writeMiniExport(workspace, 'Second', 'doc2', ['root'], async () => {
+    throw Error('reached build');
+  }, presentation);
+  const other = join(root, 'Code/ServiceNodes/Other.json');
+  for (const id of [1100, 1101]) {
+    await writeFile(other, JSON.stringify({ NodeId: id }));
+    await assert.rejects(save(), new RegExp(id + ' 与游戏工程冲突'));
+    assert.equal(await readFile(ledger, 'utf8'), old);
+  }
+  await writeFile(other, JSON.stringify({ NodeId: 1102 }));
+  await assert.rejects(save(), /reached build/);
+});
+
+test('missing framework during a reward export preserves the game and workspace', async t => {
   const root = await mkdtemp(join(tmpdir(), 'mini-migration-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const workspace = join(root, 'UIEditorWorkspace');
@@ -169,10 +234,7 @@ test('canceling a component-only reward migration preserves the game and workspa
   await writeFile(join(root, path), '-- existing component');
   await writeFile(join(root, uiDirectory, 'childrenIndex'), '');
   const presentation = { name: 'OnlineRewardUI', component, view: 'OnlineRewardUIView', source: '', online: true };
-  const prompts: string[][] = [];
-  await assert.rejects(writeMiniExport(workspace, presentation.name, 'doc-rewards', ['root'], async () => new Map(), presentation,
-    async paths => { prompts.push(paths); return false; }), /已取消/);
-  assert.deepEqual(prompts, [[path]]);
+  await assert.rejects(writeMiniExport(workspace, presentation.name, 'doc-rewards', ['root'], async () => new Map(), presentation), /FCUICompClass/);
   assert.equal(await readFile(join(root, path), 'utf8'), '-- existing component');
   assert.equal(await readFile(join(root, uiDirectory, 'childrenIndex'), 'utf8'), '');
   for (const file of [join(workspace, 'mini-node-batches.json'), join(root, uiDirectory, presentation.view + '.lua')]) {

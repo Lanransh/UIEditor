@@ -28,7 +28,7 @@ const richText = {
   GradientColors: { kind: 'colors', value: ['#ffffff', '#5cf3d1'] } as PropertyDefinition,
 };
 const container = { Size: vector(400, 300, 0) };
-const auto = { ...container, AutoLayout: bool(true), FillDirection: int(1, 0, 1), SortOrder: int(0, 0, 1) };
+const auto = { ...container, AutoLayout: bool(true), AutomaticSize: bool(), FillDirection: int(1, 0, 1), SortOrder: int(0, 0, 1) };
 const progress = { Color: color('#16ae96'), Image: string(), Percent: number(60, 0, 100), Direction: int(0, 0, 1) };
 export const eggyNodes: Record<string, NodeDefinition> = {
   EUIRootNode: { category: 'root', properties: { Visible: bool(true) } },
@@ -42,7 +42,8 @@ export const eggyNodes: Record<string, NodeDefinition> = {
   EUITextLabel: node(text), EUIRichTextLabel: node(richText), EUISimpleRichTextLabel: node(richText),
   EUIInputField: node({ ...text, Text: string(), PlaceHolderText: string('输入文字'), PlaceHolderTextColor: color('#808898') }),
   EUIClippingNode: node({ ...container, ClippingEnabled: bool(true), ClippingImage: string(), AlphaThreshold: number(.5, 0, 1), Inverted: bool() }, false),
-  EUIListView: node({ ...container, ClippingEnabled: bool(true), ScrollEnabled: bool(true), ScrollDirection: int(1, 1, 2), ItemsMargin: int(4) }),
+  EUIListView: node({ ...container, ClippingEnabled: bool(true), ScrollEnabled: bool(true), ScrollDirection: int(1, 1, 2), ItemsMargin: int(4),
+    BackgroundImage: string(), BackgroundOpacity: number(1, 0, 1), ListviewGravity: int(0, 0, 5), BounceEnabled: bool() }),
   EUIListLayout: node({ ...auto, Padding: vector(6, 6), Wraps: bool() }),
   EUIGridLayout: node({ ...auto, FillDirection: int(0, 0, 1), FillDirectionMaxCells: int(0, 0), CellSize: vector(80, 80, 1), CellPadding: vector(6, 6, 0) }),
   EUITableLayout: node({ ...container, AutoLayout: bool(true), MajorAxis: int(0, 0, 1), Padding: vector(6, 6, 0) }),
@@ -86,8 +87,18 @@ export function layoutOwner(root: UINode, parent: UINode) {
   return managed(parent) ? parent : undefined;
 }
 
+export function eggySize(node: UINode): Vector2 {
+  const p = node.properties, size = p.Size as Vector2;
+  if (!p.AutomaticSize || !p.AutoLayout) return size;
+  return flow(node, size.x, size.y).size;
+}
+
 export function eggyLayout(parent: UINode, width: number, height: number) {
   if (parent.className === 'EUITableLayout' && parent.properties.AutoLayout) return tableLayout(parent);
+  return flow(parent, width, height).rects;
+}
+
+function flow(parent: UINode, width: number, height: number) {
   const rects = new Map<string, PreviewRect>();
   const p = parent.properties, grid = parent.className === 'EUIGridLayout';
   const vertical = p.FillDirection === 1 || p.ScrollDirection === 1;
@@ -98,7 +109,12 @@ export function eggyLayout(parent: UINode, width: number, height: number) {
   let x = 0, y = 0, cross = 0, count = 0;
   for (const child of children) {
     const c = child.properties, pos = c.Position as Vector2, anchor = c.Anchor as Vector2;
-    const size = (grid && p.AutoLayout ? p.CellSize : c.Size) as Vector2;
+    const size = grid && p.AutoLayout ? p.CellSize as Vector2 : eggySize(child);
+    if (p.AutoLayout && c.Visible === false) {
+      // Hidden templates still need a rectangle for skin export.
+      rects.set(child.id, { x: 0, y: 0, width: size.x, height: size.y, scale: 1 });
+      continue;
+    }
     if (!managed(parent)) {
       x = pos.x - anchor.x * size.x;
       y = height - pos.y - (1 - anchor.y) * size.y;
@@ -109,12 +125,23 @@ export function eggyLayout(parent: UINode, width: number, height: number) {
         count = cross = 0;
       }
     }
+    if (parent.className === 'EUIListView') {
+      if (vertical) x = (width - size.x) * (p.ListviewGravity === 1 ? 1 : p.ListviewGravity === 2 ? .5 : 0);
+      else y = (height - size.y) * (p.ListviewGravity === 4 ? 1 : p.ListviewGravity === 5 ? .5 : 0);
+    }
     rects.set(child.id, { x, y, width: size.x, height: size.y, scale: 1 });
     if (vertical) y += size.y + gy; else x += size.x + gx;
     cross = Math.max(cross, vertical ? size.x : size.y);
     count++;
   }
-  return rects;
+  // SE leaves the current Size unchanged when no visible items remain.
+  if (count && p.AutomaticSize && p.AutoLayout) {
+    if (grid || p.Wraps) {
+      if (vertical) width = x + cross; else height = y + cross;
+    } else if (vertical) height = y - gy;
+    else width = x - gx;
+  }
+  return { rects, size: { x: Math.max(0, width), y: Math.max(0, height) } };
 }
 
 export function localDelta(node: UINode, delta: Vector2) {

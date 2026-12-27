@@ -12,14 +12,16 @@
 | EUIButton | ButtonText、ButtonTextColor、ButtonTextFontSize、三态图片与颜色、Disabled |
 | EUITextLabel、EUIRichTextLabel、EUISimpleRichTextLabel、EUIInputField | 共享 Text、FontSize、TextColor、描边和阴影，输入框另有 PlaceHolderText |
 | EUIClippingNode | ClippingImage、Inverted、AlphaThreshold，编辑器不提供翻转 |
-| EUIListView | 滚动容器，ScrollDirection、ScrollEnabled、ItemsMargin |
-| EUIListLayout、EUIGridLayout、EUITableLayout | 自动排列直接子节点，网格另有 CellSize、CellPadding，表格按两级结构组织 |
+| EUIListView | 滚动容器，ScrollDirection、ScrollEnabled、ItemsMargin、BackgroundImage、BackgroundOpacity、ListviewGravity、BounceEnabled |
+| EUIListLayout、EUIGridLayout、EUITableLayout | 列表和网格支持 AutomaticSize，网格另有 CellSize、CellPadding，表格按两级结构组织 |
 | EUILoadingBar、EUIProgressTimer | Image、Color、Direction、Percent |
 | EUIEffect | Effect、LoopPlay |
 
 不在本次范围内的类型包括场景跟随 UI、摇杆、滑动条和三维视口。引擎 SDK 还包含这些类型，不能用编辑时可创建清单推断运行时的全部能力。
 
 ## 继承与父子关系
+
+- 列表和网格的 AutomaticSize 默认关闭，旧版 v3 缺省字段按 false 读取。设计态按可见子项自下而上测量，保留源文件设定的 Size，导出传递原生属性。Lua 预览将结果回写到运行副本，供父布局和滚动范围使用。空布局保留当前尺寸。增长方向和间距见[自动尺寸](../../ProjectTypes/Eggy/Docs/editor-api.md#自动尺寸)。
 
 - Unit 提供身份和父子关系。设计树用稳定 ID 区分同名节点。Name 存在节点上，Parent 从树中推导。
 - EUINodeBase 提供 Position、Size、Anchor、Scale、Rotation、Visible、Opacity、FlippedX/Y、LocalZOrder、LayoutOrder、适配约束、触摸属性和事件。每个实例独立持有属性值。父容器的变换和隐藏影响整个子树，不能把父级的触摸开关或层级数字复制给孩子。
@@ -28,7 +30,7 @@
 
 ## 设计画布和多分辨率预览
 
-新建 SE 界面采用 1920 × 1080 逻辑画布。旧 1280 × 720 文档保留原尺寸和坐标，缺少的适配属性按关闭补齐。画布顶部可预览 1920 × 1080、2340 × 1080、1920 × 1440、1920 × 2254、1080 × 1920、1280 × 720。前述尺寸为逻辑尺寸，窗口缩放仅改变显示比例。切换预览不修改文件或撤销历史。运行中切换会重启脚本，清空临时状态，GetDeviceResolution() 和触摸坐标换算跟随预览画布。重新打开界面使用文件设计尺寸。
+新建 SE 界面采用 1920 × 1080 逻辑画布。旧 1280 × 720 文档保留原尺寸和坐标，缺少的适配属性按关闭补齐。画布顶部可预览 1920 × 1080、2340 × 1080、1920 × 1440、1920 × 2254、1080 × 1920、1280 × 720。前述尺寸为逻辑尺寸，窗口缩放仅改变显示比例。切换预览不修改文件或撤销历史。运行中切换保留当前会话和模拟数据，取消手势并重算约束，GetDeviceResolution() 和触摸坐标换算跟随预览画布。重新打开界面使用文件设计尺寸。
 
 ### 自适应布局
 
@@ -55,6 +57,10 @@
 
 `uie.runtime.click` 按 ID 触发事件。隐藏节点返回 `hidden`，可见但禁用或未开启触摸的节点返回 `disabled`，两种情况均不派发。批量操作在上一条命令的画面更新后再读取节点和滚动范围。
 
+[列表模板](../../Editor/src/editor/eggyList.ts) 以 eggyList.templateNodeIds 保存同文档、列表外、有尺寸的隐藏源。previewCounts 按源 ID 记录非负安全整数，未设置时为零。多个列表可共享源。子节点和模板引用组成的图必须无环，删除前需解除所有引用。设计画布按组绘制视口附近的副本，节点树、运行数据和交付快照都不包含副本。已有列表内的行仍按原方式保留。
+
+`uie.runtime.drag` 也支持 down、move、up、cancel。每个画布保留一条手势，后续位移沿用按下时的变换。诊断包含手势、视口、可选场景和列表范围。模拟接入可在返回的预览对象上声明 Scenarios，选择时复制对应 Config、State，调用 RefreshUI。
+
 `uie.runtime.scroll` 直接定位已开启滚动的 EUIListView，`uie.runtime.drag` 模拟手指沿路径移动。列表按自身及祖先的逆变换将画布位移转换为局部位移，再沿滚动轴计算距离。列表位置保存在预览容器中，不写回界面定义。触摸已派发不保证列表发生位移，应比较 `interaction.lists` 中相应节点的实际 position 和 range。
 
 检查重叠节点时，分别切换 TouchEnabled、SwallowTouchEnabled、TouchDragEnabled 和父级可见性。下层 UI 收到事件、引擎将输入标记为已处理、地图业务消费输入是三个独立观察结果。二维预览无法证明真实地图中的相机、射线或业务脚本是否响应。
@@ -65,7 +71,7 @@
 
 - [属性定义和布局](../../Editor/src/editor/eggy.ts) 支持上表 16 类节点。根节点只开放 Visible，普通节点以基类属性为起点。设计时新节点放在父级中央。列表和网格按 LayoutOrder 或名称排列，表格按插入顺序排列两级内容，按各列最大宽度和各行最大高度定位，不改变单元格尺寸。
 - [画布](../../Editor/src/editor/EggyPreview.tsx) 用嵌套变换和局部堆叠顺序显示，按绘制面命中，考虑父级旋转、缩放和矩形裁剪。滚动列表支持滚轮和按住拖动。官方纯色色块 11017 用 Color 显示，图片优先使用本地预览，没有预览的其他图片 URI 和特效使用占位，遮罩使用矩形近似，输入框仅展示文本。两种富文本支持 GradientEnabled、GradientAngle 和 GradientColors（预览支持 2 到 8 个不透明颜色），0 度从上到下，90 度从左到右。尚未实现富文本内联标记。尚未模拟资源加载、粒子播放、原生输入法、滚动回弹或全部控件状态。
-- [Lua 宿主](../../Editor/native/eggy.lua) 在独立 Worker 中执行两份脚本。旧版仍传入 root 和交互返回值。新版加传模拟 owner，每次会话独立注册 FX 类，只提供 FShared、FCUICompClass 和 [CUIView](../../Editor/src/shared/eggyView.ts)。预览支持 Clone、World:CreateUnit、EuiManager:GetRootNode / GetDeviceResolution、Vector2.New、非透明 RGB 的 Color.New、节点属性、Parent、GetChildren、FindFirstChild、RemoveFromParent 和四种触摸/点击信号。真实画布路径和就绪时机需要 SE 试玩确认。
+- [Lua 宿主](../../Editor/native/eggy.lua) 在独立 Worker 中执行两份脚本。旧版仍传入 root 和交互返回值。新版加传模拟 owner，每次会话独立注册 FX 类，只提供 FShared、FCUICompClass 和 [CUIView](../../Editor/src/shared/eggyView.ts)。新版只允许通过 Clone 增加节点，旧版仍支持 World:CreateUnit。两者均支持列表的 ScrollToItem、ScrollToPercent、GetScrollPercent，以及 EuiManager:GetRootNode / GetDeviceResolution、Vector2.New、非透明 RGB 的 Color.New、节点属性、Parent、GetChildren、FindFirstChild、RemoveFromParent 和四种触摸/点击信号。真实画布路径和就绪时机需要 SE 试玩确认。
 
 新页面声明 CanvasName 和 ComponentName。CUIView 在玩家广播 OnReady 时按名称查找唯一的正式画布，隐藏后绑定控件和数据并首次渲染。业务入口控制显隐和请求。连接由父类回收，页面资源单独登记。详见[展示契约](../../ProjectTypes/Eggy/Docs/presentation-contract.md)。
 - [运行会话](../../Editor/electron/runtime/eggy.ts) 按下时从前往后遍历命中节点，跳过隐藏分支和未启用触摸的节点，遇到吞触即停止。运行输出列出响应节点和吞触结果。移动超过 4 个逻辑像素时，预览抑制点击，可拖动的自由定位节点在父空间内更新位置。4 像素是本地预览阈值，未确认与客户端完全一致。布局管理的位置由布局决定。
@@ -112,7 +118,9 @@
 
 [单页导出](../../Editor/src/editor/EggyDialogs.tsx) 使用当前设计内容，[批量导出](../../Editor/src/editor/BatchExportMenu.tsx) 顺序读取项目 UI 的已保存版本。主进程通过 [Kit 本机接口](../../Editor/electron/eggy-export.ts) 核对目标，发送界面名、设计尺寸、替换图片地址后的节点树和交互脚本。预览分辨率、运行副本、接入脚本和本地图片绑定不进入导出包。
 
-新页面要求 Kit 支持 viewProtocol 1 和整批预检。主进程编译检查 Lua 5.4，校验模板声明、画布及返回类，按批附一份与预览相同的公共源码。Kit 以冻结快照分文件暂存和读回，主进程复核脚本摘要。新旧协议分批交付。旧文档普通保存不改写脚本。
+[CUIView](../../Editor/src/shared/eggyView.ts) 默认即时显隐，BindControls 可通过 SetAnimationTarget 指定面板。开场向右滑入 0.5 秒，关闭向右滑出 0.2 秒。动画中保留最后一次请求，完成后决定是否反向。游戏关闭回调先于面板复位，因而通过 FX.Task:Defer 再处理反向请求。App 使用画布动画完成事件驱动同一状态切换。
+
+新页面要求 Kit 支持 viewProtocol 1 和整批预检。主进程编译检查 Lua 5.4，校验模板声明、画布及返回类，按批附一份与预览相同的公共源码。Kit 以冻结快照分文件暂存和读回，主进程复核脚本摘要。普通保存和兼容预览保留旧脚本，导出前需显式迁移。面板和 MCP 逐页用独立 Lua Worker 执行初始化与首次刷新，失败页不参与交付。试运行用临时皮肤引用检查访问路径，成图和资源映射另行验证。工程皮肤使用 ui-skin v1。异常文件单独报告，保存和交付仍需校验实际引用。
 
 同名画布没有本地关联时，支持接管的 Kit 先返回候选 ID。单页和批量入口在写入前显示目标地图、节点数和变更摘要，多个候选先选择再确认。接管保留根和子节点 ID，要求名称、类型、层级、顺序及非托管字段匹配。无法安全匹配时保留现场。若本地映射缺失，Kit 优先用同一绑定的历史回执复核。
 
@@ -135,6 +143,12 @@ Stud 仅在皮肤内部的 ImageLabel 上用 `skin.assets.apply` 绑定并按 40
 [自动化测试](../../Editor/tests/eggy-project-smoke.mjs) 在测试工程的「交互脚本」页输入[示例脚本](../../Editor/src/editor/eggyInventory.lua)并运行。脚本面板不提供一键替换当前界面的入口。示例运行时生成 12 格背包、8 个矿石卡片、渐变标题和滚动记录。点按查看数量，拖到空格移动，拖到占用格交换，落点按卡片中心判断，放在格外归位。操作记录保留最近 10 条。停止后运行节点和记录清空。
 
 App 和 SE 客户端共用脚本。对照项包括 01 移到 09、02 与 03 交换、04 拖出后还原，以及记录滚动到底。SE 以设备像素注入触摸起止点，通过 ScrollToPercent 检查列表末端。App 以桌面鼠标连续拖动。两者字体、字距和设备画幅存在差异。
+
+### 模拟联动和测试
+
+同工程弹窗按保存的页面名加载。各层独立运行，顶层接收输入，关闭后释放并将结果交给调用方。模拟导航不自动选择导出页面。Kit 的接入报告只读核对文件摘要、业务继承和玩家注册声明，运行结果另验。
+
+可选的同名 `.tests.json` 文件随界面改名，通过内容摘要检查写入冲突。每个用例使用独立 Play 窗口，复用批测步数和时间限制，动态目标按业务标识和相对路径在当前帧定位。用法见[模拟联动与独立用例](../../ProjectTypes/Eggy/Docs/runtime-api.md)。布局诊断依据预览字体、可见边界和中心命中，旋转控件按轴对齐包围盒估算。警告不阻断导出。
 
 ## SE 试玩对照与验证边界
 
