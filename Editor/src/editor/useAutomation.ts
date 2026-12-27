@@ -64,7 +64,7 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
           try { return { ...await exportEggy(e, a, sessionId.current, verify), ...stamp() }; }
           finally { f.busy(false); }
         }
-        if (!e.hasDocument && !['uie.editor.get_state', 'uie.editor.get_capabilities', 'uie.document.list', 'uie.document.delete', 'uie.document.new', 'uie.document.open', 'uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import', 'uie.debug.get_diagnostics'].includes(request.name)) throw new Error('请先新建或打开界面。');
+        if (!e.hasDocument && !['uie.editor.get_state', 'uie.editor.get_capabilities', 'uie.document.list', 'uie.document.delete', 'uie.document.new', 'uie.document.open', 'uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import', 'uie.assets.copy', 'uie.debug.get_diagnostics'].includes(request.name)) throw new Error('请先新建或打开界面。');
         if (e.strategy.mode === 'eggy' && ['uie.assets.configure', 'uie.assets.import'].includes(request.name)) {
           throw new Error('蛋仔工程不支持 Roblox 图片资产工具。');
         }
@@ -86,12 +86,17 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
             const offset = integer(a.offset, 0, 0, 10000), limit = integer(a.limit, 50, 1, 200);
             return { ...stamp(), assets: matches.slice(offset, offset + limit).map(({ previewImage: _, ...asset }) => ({ ...asset })), total: matches.length, nextOffset: offset + limit < matches.length ? offset + limit : null };
           }
-          case 'uie.assets.import': {
+          case 'uie.assets.copy': case 'uie.assets.import': {
+            if (e.assetConfigurationDirty && request.name === 'uie.assets.copy') throw Error('请先保存或放弃图片资产属性修改。');
             writable(); f.busy(true);
             try {
-              const asset = await window.automation.invoke('assets:import', { library: a.library, filePath: a.filePath });
+              const copying = request.name === 'uie.assets.copy';
+              const asset = copying
+                ? await window.automation.invoke('assets:copy', { sourceProjectId: a.sourceProjectId, sourceAssetId: a.sourceAssetId })
+                : await window.automation.invoke('assets:import', { library: a.library, filePath: a.filePath });
               const assets = await e.refreshImages();
               assetsSignature.current = JSON.stringify(assets); sessionId.current = crypto.randomUUID();
+              if (copying) return { ...stamp(), saved: true, ...asset };
               const { previewImage: _, ...summary } = asset;
               return { ...stamp(), saved: true, asset: summary };
             } finally { f.busy(false); }

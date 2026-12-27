@@ -7,7 +7,6 @@ import { createHash } from 'node:crypto';
 import { LuaFactory } from 'wasmoon';
 import { eggyBase, usesEggyView } from '../src/shared/eggyView';
 import { projectStrategy } from '../src/editor/roblox';
-import { eggyFields, eggyUri } from '../src/shared/imageAssets';
 import type { EggyRequest, EggyTarget, EggyTask } from '../src/shared/eggyExport';
 import type { ImageAssetStore } from './image-assets';
 import type { UINode } from '../src/shared/uiDocument';
@@ -143,7 +142,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
         const { name, canvas, root, scripts } = projectStrategy('eggy').validate(document);
         const nodes = allNodes(root);
         for (const node of nodes) delete node.eggyList;
-        if (nodes.some(n => n.skinBinding || n.eggyImages || eggyFields.some(k => n.properties[k] && !/^custom:\/\/[A-Za-z0-9_-]+$/.test(String(n.properties[k])))))
+        if (nodes.some(n => n.skinBinding || n.assetBindings))
           throw Error('请先解析图片和皮肤。');
         attributeMap(attributes.map(row => ({ nodeId: row.nodeId, attributes: Object.fromEntries(
           Object.entries(row.attributes).map(([k, h]) => [k, Object.hasOwn(images, h) ? 'custom://' + h : ''])) })), nodes);
@@ -195,28 +194,14 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
     }
   }
   if (action === 'export') {
-    const studs = new Set<string>();
-    function check(node: UINode & { stud?: true }, depth = 0) {
-      if (depth > 64) throw new Error('节点层级无效。');
-      if (node.stud && node.className === 'EUIImage' && node.properties.Image) { studs.add(node.id); delete node.stud; }
-      if (node.eggyImages) throw new Error('图片绑定尚未解析。');
-      if (node.skinBinding) throw new Error('Kit 尚未确认节点 Attribute 写入及读回能力。');
-      for (const key of eggyFields) if (Object.hasOwn(node.properties, key)) eggyUri(node.properties[key] as string);
-      node.children.forEach(child => check(child, depth + 1));
-    }
     const input = structuredClone(request.document);
-    check(input.root);
     const { name, canvas, root, scripts } = projectStrategy('eggy').validate(input);
     if (usesEggyView(scripts.source)) throw Error('请升级 Kit 并使用整批预检交付 CUIView。');
-    function mark(node: UINode) {
-      delete node.eggyList;
-      if (studs.has(node.id)) Object.assign(node, { stud: true });
-      node.children.forEach(mark);
-    }
-    mark(root);
+    for (const node of allNodes(root)) delete node.eggyList;
+    if (allNodes(root).some(n => n.skinBinding || n.assetBindings)) throw Error('图片扩展属性尚未解析。');
     if (request.attributes !== undefined) {
       attributeMap(request.attributes, allNodes(root));
-      if (studs.size || allNodes(root).some(n => eggyFields.some(k => String(n.properties[k]).startsWith('official://')))) throw Error('请先迁移旧图片。');
+
       Object.assign(payload, { documentId: input.id, attributes: request.attributes });
       pending.set(key, { attributes: request.attributes });
     }

@@ -12,7 +12,7 @@ const tiles: ImageAsset[] = [{ id: studId, platform: 'eggy', library: 'permanent
 export function StyleArt({ document, skins, assets = tiles }: { document: UIDocument; skins?: Skin[]; assets?: ImageAsset[] }) {
   const strategy = projectStrategy('roblox');
   if (document.format !== 'eggy-ui') return <DocumentPreview document={document} strategy={strategy} />;
-  return <EggyPreview canvas={document.canvas} root={document.root} renderLayer={(node, field, rect) => {
+  return <EggyPreview assets={assets} canvas={document.canvas} root={document.root} renderLayer={(node, field, rect) => {
     const binding = node.skinBinding;
     const item = binding?.images.find(i => i.field === field);
     if (!item) return null;

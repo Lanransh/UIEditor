@@ -58,11 +58,9 @@ try {
   await button('导入本地图片').click();
   const card = button('图片资产 Local');
   await card.click();
-  await field('资源地址').fill('official://image/11017');
-  await button('保存配置').click();
-  await card.getByText('已配置地址').waitFor();
+  assert.equal(await field('资源地址').isEditable(), false);
   assert.deepEqual(await calls(), []);
-  await button('上传到蛋仔（替换地址）').click();
+  await button('上传到蛋仔').click();
   await button('上传图片').click();
   await button('重试保存地址').waitFor();
   const metaPath = join(parent, 'ArtSource', 'UI', 'Local.png.eggy.meta');
@@ -70,7 +68,7 @@ try {
   const projectUpload = (await calls()).find(call => call.action === 'image').body;
   assert.equal(projectUpload.path, 'UI/Local.png');
   assert.equal(projectUpload.id, meta.id);
-  assert.equal(projectUpload.replace, true);
+  assert.equal(projectUpload.replace, false);
   assert.equal(projectUpload.data, undefined);
   meta.uploads.push(await app.evaluate(() => globalThis.receipt));
   await writeFile(metaPath, JSON.stringify(meta));
@@ -83,33 +81,12 @@ try {
   await page.getByText('界面已保存', { exact: true }).waitFor();
   await field('节点名称').fill('Edited');
   await field('节点名称').press('Tab');
-  await button('永久图片').click();
-  await button('图片资产 Stud 棋格').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: '插入图片节点' }).click();
+  await page.getByRole('button', { name: '解除原图绑定' }).waitFor();
   await button('导出到蛋仔').click();
-  await page.getByText(/当前 Kit 使用旧协议/).waitFor();
-  await button('全部上传（1）').click();
-  await button('重试保存地址').click();
-  await button('导出 UI 和脚本').click();
-  await button('继续查询').click();
-  await page.getByText('请在蛋仔世界编辑器保存地图。').waitFor();
+  await page.getByText(/需要 Kit 支持节点 Attribute/).waitFor();
+  assert.equal(await button('导出 UI 和脚本').isEnabled(), false);
   await button('关闭').click();
-  await button('批量导出').click();
-  await button('全选').click();
-  await button('开始导出（1）').click();
-  await button('继续队列').click();
-  await page.getByText(/本轮完成 · 1 成功/).waitFor();
-  const all = await calls();
-  const exports = all.filter(call => call.action === 'export').map(call => call.body);
-  assert.equal(exports.length, 2);
-  assert.equal(exports[0].tree.children[0].name, 'Edited');
-  assert.equal(exports[0].tree.children[0].children[0].stud, true);
-  assert.equal(exports[0].tree.children[0].children[0].properties.Image, 'custom://test');
-  assert.equal(exports[1].tree.children.length, 1);
-  assert.equal(exports[1].tree.children[0].name, 'EUIImage');
-  assert.equal(all.filter(call => call.action === 'image').length, 2);
-  assert.deepEqual(all.filter(call => call.action === 'task').map(call => call.body.taskId), exports.map(body => body.taskId));
-  assert.ok(all.every(call => call.body.root === parent && !('mapName' in call.body)));
+  assert.equal((await calls()).filter(call => call.action === 'export').length, 0);
   await button('项目图片').click();
   await card.click();
   await field('图片资产名称').press('Home');
@@ -132,16 +109,17 @@ try {
   assert.equal(confirmation.defaultId, 1);
   assert.match(confirmation.detail, /\.eggy\.meta/);
   await page.keyboard.press('Delete');
-  assert.equal(await page.locator('.ui-artboard [data-class-name=EUIImage]').count(), 2);
+  assert.equal(await page.locator('.ui-artboard [data-class-name=EUIImage]').count(), 1);
+  await app.evaluate(() => {
+    const previous = globalThis.fetch;
+    globalThis.fetch = async (url, options) => url.endsWith('/target')
+      ? Response.json({ projectId: 'kit', mapId: '2', pid: 3, mapName: '测试', skinAttributes: 1, nativeSkin: 1, overwrite: 1 })
+      : previous(url, options);
+  });
   await button('导出到蛋仔').click();
-  await page.getByText(/原图缺失，使用已保存地址/).waitFor();
-  await button('导出 UI 和脚本').waitFor();
+  await page.getByText(/Edited.*缺少原图/).waitFor();
+  assert.equal(await button('导出 UI 和脚本').isEnabled(), false);
   await button('关闭').click();
-  await button('批量导出').click();
-  await button('开始导出（1）').click();
-  await button('继续队列').click();
-  await page.getByText(/本轮完成 · 1 成功/).waitFor();
-  await page.locator('.batch-export-copy').getByText(/EUIImage.*原图缺失，使用已保存地址/).waitFor();
   console.log('Eggy export smoke passed');
 } catch (error) {
   console.error((await (await app.firstWindow()).locator('body').innerText()).slice(-900));

@@ -122,9 +122,11 @@ for n, name in ipairs({"正常图片","按下图片","禁用图片","已领取�
     images[n] = {imageId=skin.setSource(name,box.id),key=name,field=({"NormalImage","PressImage","DisableImage"})[n]}
 end
 ui.skins.bind(button.id,skin.id,images)
+ui.assets.bind(button.id,"builtin:roblox:close",{key="额外原图"})
 ui.scripts.set("source", [[local CSkinTestView = {}
 function CSkinTestView:Ctor(root)
     local b = assert(root:FindFirstChild("ClaimButton"))
+    assert(b:GetAttribute("额外原图"))
     local normal = assert(b:GetAttribute("正常图片"), "正常图片")
     local press = assert(b:GetAttribute("按下图片"), "按下图片")
     local disabled = assert(b:GetAttribute("禁用图片"), "禁用图片")
@@ -376,14 +378,16 @@ world:CreateUnit("EUIButton", {
     const state = globalThis as typeof globalThis & { uploads: number; exports: any[] };
     return { uploads: state.uploads, exports: state.exports };
   });
-  assert.equal(sent.uploads, 4);
+  assert.equal(sent.uploads, 5);
   assert.equal(sent.exports.length, 2);
   assert.deepEqual(sent.exports[0].attributes, sent.exports[1].attributes);
   assert.equal(sent.exports[0].attributes[0].nodeId, btn.id);
   assert.equal(sent.exports[0].tree.children[0].skinBinding, undefined);
   assert.equal(sent.exports[0].source, (await state()).scripts.source);
   assert.equal(sent.exports[0].integration, undefined);
-  assert.equal(Object.keys(sent.exports[0].attributes[0].attributes).length, 4);
+  assert.equal(sent.exports[0].tree.children[0].assetBindings, undefined);
+  assert.match(sent.exports[0].attributes[0].attributes['额外原图'], /^custom:\/\//);
+  assert.equal(Object.keys(sent.exports[0].attributes[0].attributes).length, 5);
   console.log('PASS mock single and batch skin delivery');
 } finally {
   await app.evaluate(({ app }) => app.exit()).catch(() => {});

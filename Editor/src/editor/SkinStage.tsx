@@ -12,7 +12,7 @@ function Caption({ editor, width, height }: { editor: DocumentEditor; width: num
     const value = strategy.createDocument();
     const host = structuredClone(selected);
     delete host.skinBinding;
-    delete host.eggyImages;
+    delete host.assetBindings;
     delete host.imageAssetId;
     if (strategy.mode === 'mini') {
       host.children = host.children.filter(c => !['UICorner', 'UIStroke', 'UIGradient', 'UIScale', 'UIAspectRatioConstraint', 'UISizeConstraint'].includes(c.className));

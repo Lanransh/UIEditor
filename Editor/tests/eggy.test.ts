@@ -346,6 +346,18 @@ test('SE node schema, independent vectors, layout and file round trip', async t 
   assert.throws(() => se.validate(doc), /属性/);
 });
 
+test('蛋仔运行时拒绝脚本拼出的图片地址及非当前会话引用', async t => {
+  const runtime = new RuntimeManager(resolve('native-bin'), () => {});
+  t.after(() => runtime.abort());
+  const doc = se.createDocument('Direct');
+  const icon = se.createNode('EUIImage');
+  doc.root.children.push(icon);
+  for (const expr of ['"cust" .. "om://123"', '"data:" .. "image/png;base64,AAAA"', '"skin:" .. "//other"']) {
+    doc.scripts.source = `local root = ...; root:FindFirstChild("${icon.name}").Image = ${expr}; return root`;
+    await assert.rejects(runtime.start('eggy', doc, async () => []), /GetAttribute/);
+  }
+});
+
 test('离线皮肤按模板隔离同名键，动态按钮复用并清除已领取图', async t => {
   const runtime = new RuntimeManager(resolve('native-bin'), () => {});
   t.after(() => runtime.abort());

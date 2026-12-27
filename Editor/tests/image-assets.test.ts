@@ -64,6 +64,32 @@ test('asset directories follow the library and reject unknown asset IDs', async 
   assert.equal(await store.assetDirectory(imported.id), join(project, '..', 'ArtSource', 'UI'));
   await assert.rejects(store.assetDirectory('../outside'), /不存在/);
 });
+test('MCP copy requires a registered project UUID and asset ID, never accepts paths', () => {
+  const args = { sessionId: 's', revision: 0, sourceProjectId: crypto.randomUUID(), sourceAssetId: 'builtin:placeholder' };
+  assert.doesNotThrow(() => validateTool('uie.assets.copy', args));
+  for (const key of Object.keys(args)) {
+    const incomplete: Record<string, unknown> = { ...args }; delete incomplete[key];
+    assert.throws(() => validateTool('uie.assets.copy', incomplete), /缺少参数/);
+  }
+  for (const patch of [{ sourceProjectId: 'bad' }, { sourceAssetId: ' ' }, { filePath: 'a.png' }])
+    assert.throws(() => validateTool('uie.assets.copy', { ...args, ...patch }));
+});
+
+test('copy shared images into Eggy by bytes, keeping same-name variants and separate metadata', async () => {
+  const { store, runtime, project } = await fixture();
+  const [one, two] = await store.list();
+  const source = await store.import('permanent', { ...one.previewImage, name: 'Icon.png' });
+  const target = new ImageAssetStore(runtime, project, undefined, { project: crypto.randomUUID(), stud: one.previewImage.dataUrl });
+  const copies = await Promise.all([target.copyToProject(source), target.copyToProject(source)]);
+  assert.equal(copies[0].assetId, copies[1].assetId);
+  assert.deepEqual(copies.map(c => c.reused), [false, true]);
+  const variant = await target.copyToProject({ ...source, previewImage: { ...two.previewImage, name: 'Icon.png' } });
+  assert.notEqual(variant.assetId, copies[0].assetId);
+  const images = (await target.list()).filter(a => a.library === 'project');
+  assert.deepEqual(images.map(a => a.name).sort(), ['Icon', 'Icon-2']);
+  assert.ok(images.every(a => !a.robloxId && a.eggy?.uri === ''));
+});
+
 test('MCP local import requires a library, file path and current session', () => {
   const args = { sessionId: 's', revision: 0, library: 'project', filePath: resolve('local.png') };
   assert.doesNotThrow(() => validateTool('uie.assets.import', args));

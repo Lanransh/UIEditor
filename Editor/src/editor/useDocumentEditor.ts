@@ -3,7 +3,7 @@ import { workingReferences, type SkinLibrary } from '../shared/skinBinding';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Project } from '../shared/project';
 import { documentLocation, type DocumentAPI, type DocumentLibrary } from '../shared/documents';
-import { findNode, updateNode, type PropertyValue, type UIDocument, type UINode } from '../shared/uiDocument';
+import { allNodes, findNode, updateNode, type PropertyValue, type UIDocument, type UINode } from '../shared/uiDocument';
 import { useEditorHistory } from '../history/useEditorHistory';
 import { useHistoryShortcuts } from '../history/useHistoryShortcuts';
 import { adaptedDocument, updateMargins } from './eggyAdapt';
@@ -104,26 +104,22 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
     if (runtime.active) {
       if (!runtime.ready || operating.current) return;
       try {
-        const snapshot = strategy.mode === 'mini' ? withoutListSession(inspectionDocument) : inspectionDocument;
-        strategy.validate({ ...snapshot, root: updateNode(snapshot.root, id, node => property === 'Name'
+        const inspection = strategy.mode === 'mini' ? withoutListSession(inspectionDocument) : structuredClone(inspectionDocument);
+        if (strategy.mode === 'eggy') for (const node of allNodes(inspection.root))
+          for (const key of eggyFields) if (node.properties[key]) node.properties[key] = '';
+        strategy.validate({ ...inspection, root: updateNode(inspection.root, id, node => property === 'Name'
           ? { ...node, name: value as string }
           : { ...node, properties: { ...node.properties, [property]: value } }) });
         setError('');
         void runtime.setProperty(id, property, value);
       } catch (cause) { setError(cause instanceof Error ? cause.message : '编辑失败'); }
-    } else if (value && selected.id === id && selected.skinBinding?.images.some(i => (i.field ?? (strategy.mode === 'mini' ? 'Image' : undefined)) === property)) {
+    } else if (strategy.mode === 'mini' && value && selected.id === id && selected.skinBinding?.images.some(i => (i.field ?? (strategy.mode === 'mini' ? 'Image' : undefined)) === property)) {
       if (!window.confirm('使用直接图片替换 ' + property + ' 的皮肤绑定？')) return;
       editNode(id, ({ skinBinding, ...node }) => {
         const images = skinBinding!.images.filter(i => (i.field ?? (strategy.mode === 'mini' ? 'Image' : undefined)) !== property);
         return { ...node, ...(images.length && { skinBinding: { ...skinBinding!, images } }),
           properties: { ...node.properties, [property]: value } };
       }, '替换皮肤图片');
-    } else if (strategy.mode === 'eggy' && eggyFields.includes(property)) {
-      editNode(id, node => {
-        const eggyImages = { ...node.eggyImages };
-        delete eggyImages[property];
-        return { ...node, eggyImages, properties: { ...node.properties, [property]: value } };
-      });
     } else if (strategy.mode === 'eggy' && (property === 'Position' || property === 'Size')) {
       const current = findNode(preview.root, id)!;
       editNode(id, node => ({ ...node, properties: updateMargins(preview, { ...current, properties: { ...current.properties, [property]: value } }).properties }));

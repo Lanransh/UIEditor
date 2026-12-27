@@ -195,7 +195,6 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
                 const result = await window.documents.previewAsset(item.path, 'project');
                 if (!result.ok) throw Error(result.error);
                 const plan = await deliveryPlan(editor.strategy.validate(result.value.document), images, editor.projectId, target);
-                if (plan.missing.some(g => g.uses.some(u => u.field !== undefined))) throw Error('请先配置原生图片地址。');
                 entries.push({ item: { ...item, document: plan.snapshot, warnings: plan.warnings }, plan });
               } catch (error) {
                 updateItem({ ...item, status: 'failed', message: String(error) });

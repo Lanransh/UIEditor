@@ -13,13 +13,13 @@ export interface UINode {
   eggyList?: { templateNodeIds: string[]; previewCounts?: Record<string, number> };
   editorRole?: 'icon';
   skinBinding?: SkinBinding;
+  assetBindings?: { assetId: string; key: string; field?: string }[];
   id: string;
   className: string;
   name: string;
   properties: Record<string, PropertyValue>;
   children: UINode[];
   imageAssetId?: string;
-  eggyImages?: Record<string, { id?: string; preview?: string; sha256: string; project: string; uri: string }>;
   limitToTextSize?: true;
   miniAction?: string;
   miniList?: { templateNodeIds: string[]; previewCounts?: Record<string, number> };

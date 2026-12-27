@@ -61,6 +61,8 @@ PNG 按同级 `GameKitWorkspace/setting.json` 的所有者及当前原图 SHA-25
 
 `uie.assets.search` 查询名称、标签、库并分页，返回 robloxId；`uie.assets.get` 返回详情与图片预览；`uie.assets.configure` 保存名称、标签和唯一 robloxId，省略字段保留原值，不支持 projectRobloxId 参数。`uie.assets.import` 接收当前 sessionId/revision、library（project/permanent）和本地图片绝对路径 filePath，由主进程读取并校验 PNG/JPEG/WebP/GIF、单张 8 MiB 上限及普通文件类型；不接受跨工程写入、远程链接或嵌入数据，不上传。无需打开界面即可导入，运行时禁止；成功立即保存资产库并返回无图片数据的资产摘要和新会话，不进入文档历史。先查询并复用已有资产，缺少时导入，再重读状态，通过 `ui.assets.apply(nodeId, assetId)` 应用到节点，随 code.execute 整笔支持撤销、dry-run 与失败回滚。不再提供 previewImage 创建选项或 setPreviewImage API。制作 VM 不开放文件与网络。资产导入和属性变化使旧 MCP 编辑会话失效，需重新读取状态。
 
+[跨平台迁移](../../ai-docs/skills/ui-cross-platform-migration/SKILL.md)使用 `uie.assets.copy({sessionId,revision,sourceProjectId,sourceAssetId})`。主进程只读查找已登记 Roblox 工程的项目或永久原图，目标固定为当前蛋仔工程项目库。按原始字节 SHA-256 复用，未命中则写入根目录并生成独立的 `.eggy.meta`，同名异图追加数字。返回 assetId、reused、uploaded=false 和新会话。复制立即保存，不进入文档历史，不携带源平台上传记录。蛋仔普通图片用 `ui.assets.bind(nodeId,assetId,{key=key,field=field})` 绑定扩展属性，皮肤内用 `skin.assets.apply`，上传见[蛋仔导出](eggy-ui.md)。
+
 图片属性提供「上传到 Roblox」；已有 ID 时按钮明确标注「替换 ID」，未保存配置须先保存。点击后由主进程读取资产内容，使用 Toolkit 已配置的资源所有者与 API Key 上传，不在 UIEditor 管理云端凭据。导入 Roblox 前也会列出未配置 ID 的图片，支持单张或逐张批量上传，详见 [Roblox 一次性导入](roblox-import.md)。通过 `/discover.uiEditorImageUpload === 1` 检查能力，旧版提示更新并重启，不影响原有 UI 导入。
 
 主进程取当前 `UIEditorWorkspace` 同级 `GameKitWorkspace` 的真实路径，按 Toolkit 的路径规范化 SHA-256 前 16 位工程 ID 匹配已运行且有 PlaceId 的工程；Windows 忽略路径大小写。明确匹配时直接上传，不要求选择工程；找不到匹配时才显示工程选择，不因只有一个其他工程或名称相同而自动上传。

@@ -14,6 +14,27 @@ import { readDocument, writeDocument } from '../electron/documents';
 import { allNodes } from '../src/shared/uiDocument';
 
 const strategy = projectStrategy('eggy');
+test('原图和皮肤共用属性导出，保留动态键、默认字段和脚本，按内容去重', async () => {
+  const doc = strategy.createDocument('AttributeUI');
+  const button = strategy.createNode('EUIButton');
+  doc.root.children.push(button);
+  button.skinBinding = { skinId: 's', images: [{ imageId: 'a', key: '正常', field: 'NormalImage' }] };
+  button.assetBindings = [{ assetId: 'b', key: '按下', field: 'PressImage' }, { assetId: 'b', key: '动态' }];
+  const png = 'data:image/png;base64,' + (await readFile('src/assets/images/Placeholder.png')).toString('base64');
+  const renders = ['正常', '按下', '动态'].map(key => ({ node: button.id, key, png }));
+  await assert.rejects(prepareEggy(doc, [], 'p'), /Attribute/);
+  await assert.rejects(prepareEggy(doc, [], 'p', new Map(), renders.slice(0, 2)), /动态/);
+  const plan = await prepareEggy(strategy.validate(doc), [], 'p', new Map(), renders);
+  const batch = eggyBatch([plan]);
+  assert.equal(Object.keys(batch.images).length, 1);
+  assert.deepEqual(batch.documents[0].native, { [button.id]: { NormalImage: '正常', PressImage: '按下' } });
+  assert.deepEqual(plan.snapshot.scripts, doc.scripts);
+  assert.equal(plan.snapshot.root.children[0].assetBindings, undefined);
+  assert.equal(button.assetBindings.length, 2);
+  plan.resolveGroup(plan.missing[0], 'custom://123');
+  assert.deepEqual(plan.attributes, [{ nodeId: button.id, attributes: { 正常: 'custom://123', 按下: 'custom://123', 动态: 'custom://123' } }]);
+});
+
 test('补传按内容计入上传总数，跨页绑定逐项统计，兼容旧 Kit', () => {
   const hashes = Array.from({ length: 20 }, (_, i) => i.toString(16).padStart(64, '0'));
   const plan = {
@@ -62,11 +83,11 @@ test('重生源文件的静态字段与手工图片分离', { skip: !process.env
   assert.equal(bindings.length, 11);
   for (const { n, image } of bindings) {
     assert.equal(image.field, n.className === 'EUIButton' ? 'NormalImage' : 'Image');
-    assert.ok(!n.eggyImages?.[image.field!]);
+    assert.ok(!n.assetBindings?.some(item => item.field === image.field));
     assert.ok(!n.properties[image.field!]);
   }
   assert.deepEqual(nodes.find(n => n.name === 'Close')?.properties.Size, { x: 60, y: 60 });
-  assert.equal(nodes.flatMap(n => Object.values(n.eggyImages ?? {})).filter(ref => ref?.uri.startsWith('custom://')).length, 8);
+  assert.equal(nodes.flatMap(n => n.assetBindings ?? []).length, 8);
 });
 async function fixture() {
   await mkdir('test-results', { recursive: true });
@@ -93,7 +114,8 @@ test('项目图片保留 Kit 回执、未知字段和稳定引用，删除只移
   let button = strategy.createNode('EUIButton');
   for (const key of ['NormalImage', 'PressImage', 'DisableImage']) button = applyImageAsset(button, a, true, key);
   document.root.children.push(button);
-  const missing = await prepareEggy(document, await images.list(), 'p');
+  const renders = button.assetBindings!.map(item => ({ node: button.id, key: item.key, png: preview.dataUrl }));
+  const missing = await prepareEggy(document, await images.list(), 'p', new Map(), renders);
   assert.equal(missing.missing.length, 1);
   assert.equal(missing.missing[0].uses.length, 3);
   const meta = JSON.parse(await readFile(file + '.eggy.meta', 'utf8'));
@@ -108,14 +130,13 @@ test('项目图片保留 Kit 回执、未知字段和稳定引用，删除只移
   assert.deepEqual(saved.uploads, [receipt]);
   assert.equal(saved.extra, 'unchanged');
   const resolved = resolveImageAssets(document, moved);
-  assert.equal(resolved.root.children[0].properties.PressImage, receipt.uri);
+  assert.equal(resolved.root.children[0].properties.PressImage, '');
+  assert.deepEqual(resolved.root.children[0].assetBindings, button.assetBindings);
   await writeFile(newFile, await readFile('src/assets/images/Placeholder.png'));
   assert.equal((await images.list()).find(item => item.id === a.id)?.eggy?.uri, '');
   await images.removeProjectImage(a.id);
   assert.deepEqual(await readdir(join(dir, '子目录')), []);
-  assert.equal((await prepareEggy(resolved, [], 'p')).missing.length, 0);
-  assert.equal((await prepareEggy(document, [], 'p')).missing[0].blocked, true);
-  assert.equal((await prepareEggy(resolved, [], 'other')).missing[0].blocked, true);
+  await assert.rejects(prepareEggy(resolved, [], 'p', new Map(), []), /缺少成图/);
 });
 
 test('永久图片与 Stud 按工程版本隔离，Roblox 配置更新保留绑定，不复制 Stud', async () => {
@@ -136,27 +157,23 @@ test('永久图片与 Stud 按工程版本隔离，Roblox 配置更新保留绑�
   assert.equal((await store().list()).find(x => x.id === studId)?.eggy?.uri, 'custom://tile');
 });
 
-test('内嵌 PNG、遮罩和进度条按字节合并，保存重开后复用，源图变化时失效', async () => {
-  const { preview, root } = await fixture();
-  const doc = strategy.createDocument('TestUI');
-  for (const type of ['EUIImage', 'EUIClippingNode', 'EUILoadingBar', 'EUIProgressTimer']) {
-    const node = strategy.createNode(type);
-    node.properties[type === 'EUIClippingNode' ? 'ClippingImage' : 'Image'] = preview.dataUrl;
+test('拒绝旧图快照、直接地址和内嵌 PNG，覆盖加载、保存与导出', async () => {
+  const { root, preview } = await fixture();
+  for (const [kind, field] of [['EUIImage', 'Image'], ['EUIClippingNode', 'ClippingImage'],
+    ['EUIButton', 'PressImage'], ['EUILoadingBar', 'Image'], ['EUIProgressTimer', 'Image']]) {
+    const doc = strategy.createDocument('Shop');
+    const node = strategy.createNode(kind);
     doc.root.children.push(node);
+    for (const uri of ['custom://123', preview.dataUrl, 'official://image/11017', studId, 'local.png']) {
+      node.properties[field] = uri;
+      assert.throws(() => strategy.validate(doc), /GetAttribute/);
+      await assert.rejects(prepareEggy(doc, [], 'p', new Map(), []), /GetAttribute/);
+    }
+    node.properties[field] = '';
+    Object.assign(node, { eggyImages: { [field]: { uri: 'custom://lost' } } });
+    assert.throws(() => strategy.validate(doc), /eggyImages/);
+    await assert.rejects(writeDocument(join(root, 'Shop.json'), doc), /eggyImages/);
   }
-  const { missing } = await prepareEggy(doc, [], 'p');
-  assert.equal(missing.length, 1);
-  assert.equal(missing[0].uses.length, 4);
-  doc.root.children[0].eggyImages = { Image: { project: 'p', sha256: missing[0].sha256, uri: 'custom://bound' } };
-  const file = join(root, 'TestUI.json');
-  await writeDocument(file, doc);
-  const reopened = await readDocument(file);
-  const plan = await prepareEggy(reopened, [], 'p');
-  assert.equal(plan.missing.length, 0);
-  assert.equal(plan.snapshot.root.children[1].properties.ClippingImage, 'custom://bound');
-  assert.equal(reopened.root.children[0].properties.Image, preview.dataUrl);
-  reopened.root.children[0].properties.Image = 'data:image/png;base64,' + (await readFile('src/assets/images/Placeholder.png')).toString('base64');
-  assert.equal((await prepareEggy(reopened, [], 'p')).missing.length, 2);
 });
 
 test('主进程仅向 Kit 发送设计树、交互脚本和指定目标，断连不重发', async t => {
@@ -172,7 +189,6 @@ test('主进程仅向 Kit 发送设计树、交互脚本和指定目标，断连
   const doc = strategy.createDocument('Example');
   doc.scripts.source = 'local CExampleView = {}\nreturn CExampleView';
   for (const type of Object.keys(eggyNodes).slice(1)) doc.root.children.push(strategy.createNode(type));
-  doc.root.children[1].properties.Image = studId;
   const label = doc.root.children.find(n => n.className === 'EUITextLabel')!;
   label.properties.Text = '等级  317 / 325';
   const images = store();
@@ -187,33 +203,23 @@ test('主进程仅向 Kit 发送设计树、交互脚本和指定目标，断连
   assert.deepEqual(calls[0], { root });
   assert.equal(calls[1].tree.children.length, 15);
   assert.equal(calls[1].tree.children[doc.root.children.indexOf(label)].properties.Text, '等级  317 / 325');
-  assert.equal(calls[1].tree.children[1].stud, true);
-  assert.equal(calls[1].tree.children[1].properties.Image, 'custom://tile');
+  assert.equal(calls[1].tree.children[1].properties.Image, '');
   assert.equal(calls[1].source, doc.scripts.source);
   assert.equal(calls[1].mapName, undefined);
   assert.equal(calls[1].integration, undefined);
   await assert.rejects(eggySend('other', images, { action: 'task', target, taskId }));
 });
 
-test('无皮肤界面也按新协议定位旧资源，缺少本地图片时只保留本工程自有地址', async () => {
+test('交互和模拟脚本均拒绝直接图片地址', async () => {
   const doc = strategy.createDocument('Shop');
-  const icon = strategy.createNode('EUIImage');
-  icon.name = 'Icon';
-  doc.root.children.push(icon);
-  const plan = () => prepareEggy(doc, [], 'p', new Map(), []);
-  for (const uri of [studId, 'official://image/11017']) {
-    icon.properties.Image = uri;
-    await assert.rejects(plan(), /Shop.*Icon.*Image.*旧 Stud/);
+  for (const kind of ['source', 'integration'] as const) {
+    for (const literal of ['"custom://abc"', "'data:image/png;base64,AAAA'", '[[official://image/1]]']) {
+      doc.scripts[kind] = 'icon.Image = ' + literal;
+      assert.throws(() => strategy.validate(doc), /GetAttribute/);
+      await assert.rejects(prepareEggy(doc, [], 'p'), /GetAttribute/);
+    }
+    doc.scripts[kind] = 'icon.Image = icon:GetAttribute("普通")';
   }
-  icon.properties.Image = '';
-  icon.eggyImages = { Image: { id: 'lost', project: 'p', sha256: 'a'.repeat(64), uri: 'official://image/11017' } };
-  await assert.rejects(plan(), /Shop.*Icon.*Image.*官方/);
-  icon.eggyImages.Image.uri = 'custom://123';
-  const ready = await plan();
-  assert.equal(ready.snapshot.root.children[0].properties.Image, 'custom://123');
-  assert.match(ready.warnings[0], /原图缺失/);
-  icon.eggyImages.Image.project = 'other';
-  assert.equal((await plan()).missing[0].blocked, true);
 });
 
 test('皮肤按最终字节去重，跨节点回填，校验 Kit 能力和读回，隔离工程回执', async t => {

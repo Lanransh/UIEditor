@@ -11,6 +11,7 @@ import type { DocumentEditor } from './useDocumentEditor';
 import { layoutComponent } from './roblox';
 import { axes, adaptFields } from './eggyAdapt';
 import { eggyPaths } from './eggyList';
+import { eggyFields } from '../shared/imageAssets';
 import { layoutOwner } from './eggy';
 import { moveNode, nodeDropParent, type NodeDropPosition } from './commands';
 import { BakeImageDialog } from './BakeImageDialog';
@@ -448,16 +449,19 @@ export function NodeProperties({ editor }: { editor: DocumentEditor }) {
     {node.className === 'EUIListView' && !editor.runtime.active && <EggyTemplates editor={editor} />}
     {editor.strategy.mode === 'eggy' && parent && !layout && <EggyConstraints editor={editor} />}
     {node.className === 'UIList' && <ListTemplates editor={editor} />}
-    {Object.entries(editor.strategy.nodes[node.className].properties).filter(([name]) => !Object.hasOwn(adaptFields, name)
+    {Object.entries(editor.strategy.nodes[node.className].properties).filter(([name]) => !Object.hasOwn(adaptFields, name) && (editor.strategy.mode !== 'eggy' || !eggyFields.includes(name))
       && (node.className !== 'UIList' || (name !== 'ColumnCount' || ['FLOW_HORIZONTAL','PAGINATION'].includes(String(node.properties.ScrollType)))
         && (name !== 'LineCount' || ['FLOW_VERTICAL','PAGINATION'].includes(String(node.properties.ScrollType))))).map(([name, definition]) => <PropertyField list={node.className === 'UIList'} robux={editor.strategy.mode !== 'eggy'} key={name} name={name} definition={definition} value={node.properties[name] ?? definition.value} disabled={(name === 'Image' && !!node.imageAssetId) || (!!layout && editor.strategy.nodes[node.className].category === 'object' && (name === 'Position' || (name === 'Rotation' && editor.strategy.mode !== 'eggy') || (name === 'Size' && ['UIGridLayout', 'EUIGridLayout'].includes(layout.className))))} change={value => editor.editProperty(node.id, name, value)} />)}
-    {Object.entries(node.eggyImages ?? {}).map(([field, binding]) => {
-      if (!binding.id) return null;
-      const asset = editor.imageAssets.find(a => a.id === binding.id);
-      return <div key={field} className="image-preview-tools">
-        <p className="property-note">{field} · {asset?.name ?? '原图缺失，请重新绑定'}<br />{binding.uri || '仅本地'}</p>
-        <button disabled={editor.runtime.active || !asset} onClick={() => window.dispatchEvent(new CustomEvent('uie:configure-asset', { detail: binding.id }))}>定位图片资产</button>
-        <button disabled={editor.runtime.active} onClick={() => editor.editProperty(node.id, field, binding.uri)}>解除资产引用</button>
+    {node.assetBindings?.map(({ assetId, key, field }) => {
+      const asset = editor.imageAssets.find(a => a.id === assetId);
+      return <div key={key} className="image-preview-tools">
+        <p className="property-note">{key} · {field ?? '动态图片'} · {asset?.name ?? '原图缺失，请重新绑定'}</p>
+        <button disabled={!asset} onClick={() => window.dispatchEvent(new CustomEvent('uie:configure-asset', { detail: assetId }))}>定位图片资产</button>
+        <button onClick={() => editor.editNode(node.id, current => {
+          const { assetBindings, ...rest } = current;
+          const remaining = assetBindings?.filter(b => b.key !== key);
+          return remaining?.length ? { ...rest, assetBindings: remaining } : rest;
+        }, '解除原图绑定')}>解除原图绑定</button>
       </div>;
     })}
     {node.imageAssetId && <div className="image-preview-tools"><p className="property-note">图片资产：{editor.imageAssets.find(a => a.id === node.imageAssetId)?.name ?? '资产库中缺失，使用已保存的 Roblox ID'}<br />实际 Roblox ID：{String(node.properties.Image) || '未配置'}</p>

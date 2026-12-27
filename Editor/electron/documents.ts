@@ -40,6 +40,8 @@ export async function openDocumentAsset(rootPath: string, path: unknown, library
 }
 
 export function checkPermanentDocument(document: UIDocument) {
+  if (document.format === 'eggy-ui' && allNodes(document.root).some(node => node.assetBindings))
+    throw Error('永久UI不能引用工程原图，请先解除原图绑定或使用项目UI。');
   if (allNodes(document.root).some(node => node.skinBinding))
     throw Error('永久UI不能引用工程皮肤，请先解除皮肤绑定并保存，或使用项目UI、模板参考。');
 }

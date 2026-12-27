@@ -1,6 +1,6 @@
 import { allNodes, findNode, findParent, type UIDocument, type UINode } from './uiDocument';
 
-export const toolNames = ['uie.editor.get_state', 'uie.editor.get_capabilities', 'uie.nodes.get', 'uie.nodes.find', 'uie.code.execute', 'uie.scripts.get', 'uie.scripts.set', 'uie.document.list', 'uie.document.new', 'uie.document.open', 'uie.document.save', 'uie.runtime.control', 'uie.runtime.click', 'uie.debug.get_diagnostics', 'uie.debug.screenshot', 'uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.project.list', 'uie.runtime.batch', 'uie.runtime.hover', 'uie.runtime.scroll', 'uie.runtime.drag', 'uie.assets.import', 'uie.document.export', 'uie.project.open', 'uie.document.delete', 'uie.skins.preview', 'uie.styles.list', 'uie.styles.save', 'uie.styles.insert', 'uie.play.execute'] as const;
+export const toolNames = ['uie.editor.get_state', 'uie.editor.get_capabilities', 'uie.nodes.get', 'uie.nodes.find', 'uie.code.execute', 'uie.scripts.get', 'uie.scripts.set', 'uie.document.list', 'uie.document.new', 'uie.document.open', 'uie.document.save', 'uie.runtime.control', 'uie.runtime.click', 'uie.debug.get_diagnostics', 'uie.debug.screenshot', 'uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.project.list', 'uie.runtime.batch', 'uie.runtime.hover', 'uie.runtime.scroll', 'uie.runtime.drag', 'uie.assets.import', 'uie.document.export', 'uie.project.open', 'uie.document.delete', 'uie.skins.preview', 'uie.styles.list', 'uie.styles.save', 'uie.styles.insert', 'uie.play.execute', 'uie.assets.copy'] as const;
 export type AutomationRequest = { name: string; arguments: Record<string, unknown> };
 export interface AutomationAPI {
   onRequest(handler: (request: AutomationRequest) => Promise<unknown>): () => void;
@@ -36,7 +36,7 @@ export function getNode(document: UIDocument, args: Record<string, unknown>): un
     return { ...(nodeSummary(document.root, node, args.compact === true) as object), properties: node.properties,
       ...(node.eggyList ? { eggyList: node.eggyList } : {}),
       ...(node.miniList && {miniList:node.miniList}),
-      ...(node.imageAssetId ? { imageAssetId: node.imageAssetId } : {}), children, ...(children.length < node.children.length ? { truncated: true, omittedChildren: node.children.length - children.length } : {}) };
+      ...(node.imageAssetId ? { imageAssetId: node.imageAssetId } : {}), ...(node.assetBindings && { assetBindings: node.assetBindings }), children, ...(children.length < node.children.length ? { truncated: true, omittedChildren: node.children.length - children.length } : {}) };
   };
   return visit(node, depth);
 }

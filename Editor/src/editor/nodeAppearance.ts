@@ -28,7 +28,7 @@ export function appearance(node: UINode) {
   let type = node.editorRole ? 'Icon' : node.className;
   if (type === 'EUIButton') {
     const image = ['NormalImage', 'PressImage', 'DisableImage'].some(key =>
-      node.properties[key] || node.eggyImages?.[key] || node.skinBinding?.images.some(i => i.field === key));
+      node.properties[key] || node.assetBindings?.some(b => b.field === key) || node.skinBinding?.images.some(i => i.field === key));
     type = image ? 'ImageButton' : 'TextButton';
   }
   const [label, color, icon] = types[type] ?? [type, '#F2F3F5', 'Square'];

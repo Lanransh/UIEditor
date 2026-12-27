@@ -88,10 +88,29 @@ end
 
 ## 导入本地图片
 
-App 可在 `EUIImage.Image` 使用已获授权的小型 PNG 预览图（`data:image/png;base64,...`），
-保持比例居中显示。此值不直接传给原生 API。交付时核对项目自有图片地址。
+从已登记的 Roblox 工程迁移时，用 `uie.assets.copy({sessionId,revision,sourceProjectId,sourceAssetId})` 复制项目或永久图片到当前项目库。使用返回的 assetId 和最新会话。复制立即落盘，节点绑定随界面保存，两者都不上传。
 
-缺少可用地址时保留可替换的图片节点，记录资源缺口。Stud 仅在皮肤内部小图平铺。不要将本机路径或 `builtin:eggy:stud` 传给原生 API。制作与预览不上传、不写地图。
+普通原图与皮肤统一通过扩展属性取图。以下是 `uie.code.execute` 的 Luau 制作代码，先用目标工程图片库里的 ID 替换示例变量。
+
+```lua
+ui.assets.bind(icon.id, goldId, {key="金币图标", field="Image"})
+ui.assets.bind(icon.id, gemId, {key="钻石图标"})
+ui.assets.bind(button.id, normalId, {key="正常图片", field="NormalImage"})
+```
+
+`key` 在同一节点内唯一，皮肤和原图共用键名。可选的 `field` 指定设计预览及导出默认字段，支持 EUIImage 的 Image 和 EUIButton 的 NormalImage、PressImage、DisableImage。无 field 的图也会随界面导出。一个字段只能有一个来源，先解除冲突绑定。用 `uie.nodes.get` 查看 assetBindings，用 `ui.assets.unbind(icon.id,"金币图标")` 按键解除后可重新绑定。皮肤内部仍用 `skin.assets.apply`。
+
+以下是 View 代码。初始化和每次复用列表条目时显式赋值，按业务标识选择已绑定的键。
+
+```lua
+local key = isGem and "钻石图标" or "金币图标"
+icon.Image = assert(icon:GetAttribute(key), "缺少图片 " .. key)
+button.NormalImage = assert(button:GetAttribute("正常图片"))
+```
+
+蛋仔只允许通过扩展属性取图。制作使用 `ui.assets.bind` 或 `ui.skins.bind`，不提供 `ui.assets.apply`。设计节点的图片字段保持空串，不可直接填入 Base64、平台地址、路径或旧 `eggyImages`。脚本用 `GetAttribute` 获取图片，也可赋空串清图。其他控件（例如进度条）可在运行时从已绑定的图片或按钮节点取图。
+
+编辑器会话使用本地引用，导出时 Kit 按内容复用或上传 PNG 并写入自有图片地址。不要保存会话引用或把地址写到脚本里。缺少原图时先记录缺口，恢复原图或重新绑定后再交付。Stud 仅在皮肤内部小图平铺。制作与预览不上传、不写地图。
 
 ## 自动尺寸
 

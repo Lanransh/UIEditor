@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { prepareEggy, eggyBatch } from '../src/shared/eggyExport';
 import { createProject } from '../electron/projects';
 
 await mkdir(resolve('test-results'), { recursive: true });
@@ -99,11 +100,31 @@ try {
   assert.equal(caps.authoring.language, 'luau');
   assert.equal(caps.runtime.language, 'lua');
   assert.ok(caps.nodeTypes.includes('EUIButton'));
-  assert.equal(caps.imageAssets, undefined);
+  assert.ok(caps.imageAssets.tools.includes('uie.assets.copy'));
+  const from = { sourceProjectId: first.manifest.id, sourceAssetId: imported.asset.id };
+  const beforeCopy = await state();
+  const missing = await raw('uie.assets.copy', { ...from, sourceAssetId: 'missing', sessionId: beforeCopy.sessionId, revision: beforeCopy.revision });
+  assert.equal(missing.isError, true);
+  assert.match(missing.content[0].text, /源图片资产不存在/);
+  const copy = await mutate('uie.assets.copy', from);
+  assert.equal(copy.reused, false);
+  assert.equal(copy.uploaded, false);
+  assert.notEqual(copy.assetId, from.sourceAssetId);
+  assert.equal((await raw('uie.assets.copy', { ...from, sessionId: beforeCopy.sessionId, revision: beforeCopy.revision })).isError, true);
+  const again = await mutate('uie.assets.copy', from);
+  assert.equal(again.assetId, copy.assetId);
+  assert.equal(again.reused, true);
+  const images = await call('uie.assets.search', { library: 'project' });
+  assert.equal(images.total, 1);
+  assert.equal(images.assets[0].eggy.uri, '');
+  assert.deepEqual(await readFile(join(eggyParent, 'ArtSource/UI/Placeholder.png')), await readFile(resolve('src/assets/images/Placeholder.png')));
   await mutate('uie.document.new', { name: 'RebirthUI' });
   const draw = { language: 'luau', source: `
     local panel = ui.nodes.create("EUILayout", {name="Panel"})
     local button = ui.nodes.create("EUIButton", {parentId=panel.id, properties={Position=Vector2.new(200,150), TouchEnabled=true}})
+    local icon = ui.nodes.create("EUIImage", {parentId=panel.id})
+    ui.assets.bind(icon.id, "${copy.assetId}", {key="图标",field="Image"})
+    ui.assets.bind(button.id, "${copy.assetId}", {key="按下图片",field="PressImage"})
     ui.nodes.setProperties(button.id, {ButtonText="重生", ButtonNormalColor=Color3.fromRGB(10,120,90)})
   ` };
   assert.equal((await mutate('uie.code.execute', { ...draw, dryRun: true })).success, true);
@@ -111,6 +132,11 @@ try {
   const drawn = await mutate('uie.code.execute', draw);
   assert.equal(drawn.success, true, drawn.error);
   const design = (await state()).document;
+  const iconBinding = design.root.children[0].children[1].assetBindings[0];
+  assert.equal(iconBinding.assetId, copy.assetId);
+  assert.equal(design.root.children[0].children[0].assetBindings[0].field, 'PressImage');
+  const direct = await mutate('uie.code.execute', { language: 'luau', source: `ui.assets.apply("${design.root.children[0].children[1].id}", "${copy.assetId}")` });
+  assert.equal(direct.success, false);
   assert.equal(design.root.children[0].children[0].properties.ButtonText, '重生');
   assert.equal((await mutate('uie.code.execute', { language: 'luau', source: 'ui.nodes.create("Frame")' })).success, false);
   assert.deepEqual((await state()).document, design);
@@ -122,6 +148,51 @@ try {
   await mutate('uie.document.new', { name: 'Blank' });
   await mutate('uie.document.open', { relativePath: saved.relativePath, discardChanges: true });
   assert.deepEqual((await state()).document, design);
+  const alt = await mutate('uie.assets.copy', { ...from, sourceAssetId: 'builtin:roblox:close' });
+  await mutate('uie.document.new', { name: 'AttributeUI' });
+  const bound = await mutate('uie.code.execute', { language: 'luau', source: `
+    local icon = ui.nodes.create("EUIImage", {name="Icon"})
+    ui.assets.bind(icon.id, "${copy.assetId}", {key="默认", field="Image"})
+    ui.assets.bind(icon.id, "${alt.assetId}", {key="临时"})
+    ui.assets.unbind(icon.id, "临时")
+    ui.assets.bind(icon.id, "${alt.assetId}", {key="选中"})
+    ui.scripts.set("source", [[local CAttributeView = {}
+    function CAttributeView:Ctor(root)
+      local icon = assert(root:FindFirstChild("Icon"))
+      local normal = assert(icon:GetAttribute("默认"))
+      local selected = assert(icon:GetAttribute("选中"))
+      assert(normal ~= selected and not icon:GetAttribute("临时"))
+      icon.Image = normal
+      icon.Image = selected
+    end
+    return CAttributeView]])
+    ui.scripts.set("integration", [[local root, view = ...
+    view:Ctor(root)]])
+  ` });
+  assert.ok(bound.success, JSON.stringify(bound.error));
+  const file = await mutate('uie.document.save', { relativePath: 'AttributeUI.json' });
+  await mutate('uie.document.new', { name: 'Blank' });
+  await mutate('uie.document.open', { relativePath: file.relativePath, discardChanges: true });
+  const reopened = (await state()).document;
+  const icon = reopened.root.children[0];
+  assert.deepEqual(icon.assetBindings, [{ assetId: copy.assetId, key: '默认', field: 'Image' }, { assetId: alt.assetId, key: '选中' }]);
+  const rendered = await page.evaluate(async () => window.imageAssets.list());
+  assert.ok(rendered.ok);
+  const selected = rendered.value.find(a => a.id === alt.assetId)!;
+  const normal = rendered.value.find(a => a.id === copy.assetId)!;
+  const hit = page.getByTestId('ui-artboard').locator(`[data-eui-hit="${icon.id}"]`);
+  assert.ok((await hit.evaluate(el => el.style.backgroundImage)).includes(normal.previewImage.dataUrl));
+  const output = await page.evaluate(doc => window.imageAssets.skinImages(doc), reopened);
+  assert.ok(output.ok);
+  const batch = eggyBatch([await prepareEggy(reopened, rendered.value, eggy.manifest.id, new Map(), output.value)]);
+  assert.equal(Object.keys(batch.images).length, 2);
+  assert.deepEqual(batch.documents[0].native, { [icon.id]: { Image: '默认' } });
+  assert.equal(batch.images[batch.documents[0].attributes[0].attributes['选中']], selected.previewImage.dataUrl.split(',')[1]);
+  const run = await mutate('uie.runtime.control', { action: 'run' });
+  assert.ok(run.result.ok, JSON.stringify(run.result));
+  const live = (await call('uie.nodes.get', { id: icon.id, view: 'runtime' })).node;
+  assert.ok(live.properties.Image === selected.previewImage.dataUrl);
+  await mutate('uie.runtime.control', { action: 'stop' });
   await app.close(); app = undefined;
 
   // Real cold start through stdio, using the persisted launch configuration, not Playwright.

@@ -10,7 +10,7 @@ local function panel(name, width, height, visible)
     })
     local function add(id, text, color, rules)
         rules.Parent, rules.Name, rules.Size = parent, id, v(320,100)
-        rules.Anchor, rules.Image, rules.Color = v(.5,.5), "official://image/11017", color
+        rules.Anchor, rules.Color = v(.5,.5), color
         local n = world:CreateUnit("EUIImage", rules)
         world:CreateUnit("EUITextLabel", {
             Parent=n, Name="Caption", Text=text, TextColor=Color.New(255,255,255,255), FontSize=38,

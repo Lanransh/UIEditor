@@ -138,9 +138,10 @@ test('MCP export keeps default arguments and limits Eggy batches and task action
 });
 test('MCP directory is static and bridge authenticates forwarding and screenshots', async () => {
   assert.deepEqual(definitions.find(tool => tool.name === 'uie.play.execute')!.inputSchema.required, ['source']);
-  assert.equal(definitions.length, 34); assert.ok(!definitions.some(tool => tool.name.includes('selection')));
+  assert.equal(definitions.length, 35); assert.ok(!definitions.some(tool => tool.name.includes('selection')));
   assert.deepEqual(definitions.find(tool => tool.name === 'uie.skins.preview')!.inputSchema.required, ['skinId']);
   for (const name of ['uie.docs.read', 'uie.docs.search', 'uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import']) assert.ok(definitions.some(tool => tool.name === name));
+  assert.deepEqual(definitions.find(tool => tool.name === 'uie.assets.copy')!.inputSchema.required, ['sessionId', 'revision', 'sourceProjectId', 'sourceAssetId']);
   assert.deepEqual(definitions.find(tool => tool.name === 'uie.assets.import')!.inputSchema.required, ['sessionId', 'revision', 'library', 'filePath']);
   assert.ok(definitions.some(tool => tool.name === 'uie.scripts.get'));
   assert.ok(definitions.some(tool => tool.name === 'uie.scripts.set'));

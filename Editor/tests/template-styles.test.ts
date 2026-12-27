@@ -78,10 +78,7 @@ test('蛋仔制作检查区分独立装饰、缺失绑定和自有图片回执',
   body.properties.Image = 'official://image/11017';
   assert.ok(eggyAuthoringIssues(doc, [], 'project', []).some(i => i.severity === 'error' && i.path.endsWith('高光')));
   body.properties.Image = 'custom://123';
-  body.eggyImages = { Image: { id: 'icon', project: 'project', uri: 'custom://123', sha256: 'a'.repeat(64) } };
-  const status = (project: string) => eggyAuthoringIssues(doc, [], project, []).filter(i => i.path.endsWith('高光')).map(i => i.severity);
-  assert.deepEqual(status('project'), ['warning']);
-  assert.deepEqual(status('another'), ['error']);
+  assert.ok(eggyAuthoringIssues(doc, [], 'project', []).some(i => i.severity === 'error' && i.field === 'Image'));
 });
 
 test('蛋仔风格拒绝缺失绑定、错误文件名和离线不可用的皮肤图层', async t => {

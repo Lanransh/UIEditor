@@ -38,7 +38,7 @@ export function SkinPanel(props: Props) {
   const skin = lib?.entries.find(e => e.skin.id === binding?.skinId)?.skin;
   const uses = lib?.uses.filter(r => r.binding.skinId === skin?.id) ?? [];
   const size = hostSizes(editor.inspectionDocument).get(node.id);
-  const direct = ['Image', 'NormalImage', 'PressImage', 'DisableImage'].filter(f => node.properties[f] || node.eggyImages?.[f] || (f === 'Image' && node.imageAssetId));
+  const direct = ['Image', 'NormalImage', 'PressImage', 'DisableImage'].filter(f => node.properties[f] || node.assetBindings?.some(b => b.field === f) || (f === 'Image' && node.imageAssetId));
   const [inspect, setInspect] = useState('');
   const [picking, setPicking] = useState(false);
   const [local, setLocal] = useState(false);
@@ -47,7 +47,7 @@ export function SkinPanel(props: Props) {
     <strong>外观 · {skin?.name ?? (binding ? '缺失 ' + binding.skinId : direct.length ? '直接图片' : '原生外观')}</strong>
     <span>{size?.x} × {size?.y} {mini && ' · 底图 · 导出 1 张'}{skin && ` · 源图 ${skin.size.width} × ${skin.size.height}`}</span>
     {direct.map(f => {
-      const asset = editor.imageAssets.find(a => a.id === (node.eggyImages?.[f]?.id ?? node.imageAssetId));
+      const asset = editor.imageAssets.find(a => a.id === (node.assetBindings?.find(b => b.field === f)?.assetId ?? node.imageAssetId));
       return <span key={f}>{asset && <img src={asset.previewImage.dataUrl} alt={asset.name} />} {f} · {asset?.name ?? String(node.properties[f])}</span>;
     })}
     {skin && <><div className="skin-states">{binding?.images.map(i => <button key={i.key} aria-pressed={inspect === i.imageId}
@@ -89,7 +89,7 @@ function SkinDialog({ editor, field: Field, close, local, picking }: Props & { p
   const [renderError, setRenderError] = useState('');
   const [query, setQuery] = useState('');
   const [replace, setReplace] = useState(false);
-  const conflicts = mini && (node.imageAssetId || node.properties.Image) ? ['Image'] : links.flatMap(l => l.field && (node.eggyImages?.[l.field] || node.properties[l.field]) ? [l.field] : []);
+  const conflicts = mini && (node.imageAssetId || node.properties.Image) ? ['Image'] : links.flatMap(l => l.field && (node.assetBindings?.some(b => b.field === l.field) || node.properties[l.field]) ? [l.field] : []);
   const skin = draft?.skin, image = skin?.images[index];
   const layer = image && (findNode(image.root, selected) ?? image.root);
   const uses = workingReferences(editor.document, library).filter(r => r.binding.skinId === skin?.id);
@@ -157,7 +157,8 @@ function SkinDialog({ editor, field: Field, close, local, picking }: Props & { p
       const updated = structuredClone(findNode(editor.document.root, node.id)!);
       if (replace) for (const field of conflicts) {
         if (mini) delete updated.imageAssetId;
-        delete updated.eggyImages?.[field];
+        updated.assetBindings = updated.assetBindings?.filter(item => item.field !== field);
+        if (!updated.assetBindings?.length) delete updated.assetBindings;
         updated.properties[field] = '';
       }
       checkBinding(updated, next);
@@ -194,7 +195,7 @@ function SkinDialog({ editor, field: Field, close, local, picking }: Props & { p
         {mini && <span>底图将替代背景、染色及外观修饰。子节点独立保留：{node.children.map(n => n.name).join('、') || '无'}</span>}
         {node.properties.Image === studId && <button disabled={!library} onClick={() => create(true)}>预览 Stud 转为皮肤</button>}
         {!!conflicts.length && <label><input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} /> 替换原图片
-          {conflicts.map(f => <p key={f}>{f} · {String(node.eggyImages?.[f]?.id ?? node.imageAssetId ?? node.properties[f]).slice(0, 80)}</p>)}</label>}
+          {conflicts.map(f => <p key={f}>{f} · {String(node.assetBindings?.find(b => b.field === f)?.key ?? node.imageAssetId ?? node.properties[f]).slice(0, 80)}</p>)}</label>}
         <input aria-label="查找皮肤" placeholder="查找皮肤" value={query} onChange={e => setQuery(e.target.value)} />
         {library?.entries.filter(e => e.skin.name.includes(query)).map(e =>
           <button key={e.skin.id} onDoubleClick={() => setCaption(true)} aria-pressed={skin?.id === e.skin.id} title={e.skin.id} onClick={() => { if (discard()) choose(e); }}><Thumb skin={e.skin} />{e.skin.name}
