@@ -1,5 +1,7 @@
 # 图片与样式
 
+程序贴图示例见[绘制指南](skin-art.md)。回调内 ImageLabel 使用 imageAssetId，Offset 取整数，满幅根描边向内绘制。
+
 工程图片统一从 `editor.images` 查询。列表中的 key 是工程图片 Key，kind 为 file（文件图片）或 procedural（程序图片）。`u:getImages()` 只列当前 UI 登记，sourceKey 对应工程图片，key 对应界面上的取图名。查引用、预览和删除请用 sourceKey。
 
 蛋仔中通过脚本新建 EUIImage 时 Color 默认为白色，新建 EUIButton 时三态染色默认为白色，ButtonText 为空。显式属性优先，已有节点绑定图片时保留原属性。

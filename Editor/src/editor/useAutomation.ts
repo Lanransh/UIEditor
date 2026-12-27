@@ -127,7 +127,7 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
           } catch(error) {
             pointer.current=null;
             await e.runtime.cancelMouse();
-            throw error;
+            throw Error(a.action + ' · ' + (error instanceof Error ? error.message : String(error)));
           }
         }
         if (request.name === 'script.snapshot') {
@@ -363,7 +363,7 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
               return {...diagnostics,mini:runtime.frame?.mini,layoutIssues:miniDiagnostics(runtime.frame?.document ?? resolved(),e.runtime.artboard.current)};
             if (e.strategy.mode !== 'eggy' || !e.hasDocument) return diagnostics;
             const doc = resolved();
-            const library = allNodes(doc.root).some(n => n.skinBinding) ? await window.imageAssets.skins(doc.skinDrafts) : undefined;
+            const library = allNodes(doc.root).some(n => n.skinBinding || n.imageResources?.some(r => r.kind === 'skin')) ? await window.imageAssets.skins(doc.skinDrafts) : undefined;
             const current = e.runtime.inspect();
             if (current.sessionId !== runtime.sessionId || current.sequence !== runtime.sequence) throw Error('诊断期间运行帧已变化，请重新读取。');
             return { ...diagnostics, runtimeSessionId:runtime.sessionId, frameSequence:runtime.sequence,

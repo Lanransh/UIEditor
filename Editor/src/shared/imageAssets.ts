@@ -13,7 +13,7 @@ export interface ImageAsset {
   folder?: string;
 }
 export interface ImageAssetUpdate { id: string; name: string; tags: string; robloxId: string; eggyUri?: string; sha256?: string; project?: string }
-export interface BakePreviewConfig { mini?: 'layer'; nodeId: string; width: number; height: number }
+export interface BakePreviewConfig { skinRootId?: string; mini?: 'layer'; nodeId: string; width: number; height: number }
 export interface ImageAssetAPI {
   skins(drafts?: UIDocument['skinDrafts']): Promise<Result<import('./skinBinding').SkinLibrary>>;
   skinImages(document: UIDocument): Promise<Result<import('./skinBinding').SkinRender[]>>;

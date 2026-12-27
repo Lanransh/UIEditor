@@ -35,13 +35,13 @@ export function getCapabilities(strategy: ProjectStrategy, args: Record<string, 
   const imageAssets = strategy.mode === 'eggy' ? {
     platform: 'eggy', tools: ['uie.assets.search', 'uie.assets.get', 'uie.assets.copy'],
     bind: 'ui.assets.bind(nodeId,assetId,{key=key,field=optionalField})', unbind: 'ui.assets.unbind(nodeId,key)',
-    resolution: 'Read via node:GetAttribute(key) in View. Copy from Roblox before binding. No upload.',
+    resolution: 'Use self.Root:GetAttribute(key) for registered dynamic images in preview. Copy from Roblox before binding. No upload.',
   } : strategy.mode === 'mini' ? {
     platform: 'mini', tools: ['uie.assets.search', 'uie.assets.get', 'uie.assets.import'],
     resolution: 'Use project images or bind one base skin per supported host. No cross-project assets.copy.',
   } : { platform: 'roblox', tools: ['uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import'], apply: 'ui.assets.apply(nodeId,assetId)', resolution: 'asset Roblox ID; missing catalog entry uses document snapshot' };
   const base = { projectType: strategy.mode, ...strategy.automation, imageAssets,
-    projectStyles: '制作前先用 uie.styles.list 查项目样式，匹配时用 uie.styles.insert 插入。除非用户明确要求重做，已有关闭按钮必须复用。用 uie.styles.save 保存指定控件。',
+    projectStyles: '制作前先用 uie.styles.list 查项目样式，匹配时用 uie.styles.insert 插入。除非用户明确要求重做，已有关闭按钮必须复用。占位图优先复用目标工程同用途资源。用 uie.styles.save 保存指定控件。',
     ...(strategy.mode !== 'roblox' && {
     skins: { list: 'uie.skins.list', nodeTypes: skinClasses, preview: 'uie.skins.preview', assets: ['uie.assets.search', 'uie.assets.get'],
       format: 'ui-skin', version: 1, size: [1, 4096],

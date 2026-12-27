@@ -105,7 +105,7 @@ test('蛋仔空白和棋格工程安装通用入口与 SE 平台规范，重开�
     await assert.rejects(stat(join(project.path, '.agents')), /ENOENT/);
     await assert.rejects(stat(join(project.path, 'AGENTS.LOCAL.md')), /ENOENT/);
     const files = ['Eggy.md', 'chinese-copy.md', 'coding-standards.md', 'editor-api.md', 'presentation-contract.md',
-      'runtime-api.md', 'script-contract-example.md', 'ui-authoring.md'];
+      'runtime-api.md', 'script-contract-example.md', 'ui-authoring.md', 'ui-framework.md'];
     assert.deepEqual((await readdir(join(project.path, 'Docs'))).sort(), files);
     for (const file of files) {
       assert.ok(instructions.includes('Docs/' + file));

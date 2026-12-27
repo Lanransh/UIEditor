@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { projectStrategy, robloxStrategy } from '../src/editor/roblox';
+import { eggyAuthoringIssues } from '../src/editor/eggyAuthoring';
 import { validateSkin } from '../src/editor/skinBake';
 import { checkReferences, copySkin } from '../src/shared/skinBinding';
 import { prepareSkinSave, saveSkins, skinLibrary } from '../electron/skins';
@@ -160,6 +161,30 @@ test('Mini 制作脚本提供单底图与用途，Roblox 保持隔离', async ()
 });
 
 const strategy = projectStrategy('eggy');
+test('根登记图片检查白边和越界描边，满幅根内描边与留足边距的图层不误报', () => {
+  const { doc, skin, button } = fixture();
+  delete button.skinBinding;
+  doc.root.imageResources = [{ kind: 'skin', key: 'Panel', skinId: skin.id, imageId: 'normal', size: skin.size }];
+  const root = skin.images[0].root;
+  Object.assign(root.properties, { Size: dim2(300,80), BackgroundColor3: '#ffffff', BackgroundTransparency: 0 });
+  const stroke = robloxStrategy.createNode('UIStroke');
+  stroke.properties.Thickness = 4;
+  const inner = robloxStrategy.createNode('Frame');
+  inner.children.push(robloxStrategy.createNode('UIGradient'));
+  root.children.push(stroke, inner);
+  const check = (gap: number) => {
+    Object.assign(inner.properties, { Position: dim2(gap,gap), Size: dim2(300-2*gap,80-2*gap) });
+    return eggyAuthoringIssues(doc, [], 'project', [skin]);
+  };
+  assert.match(check(5)[0].message, /白底/);
+  assert.deepEqual(check(3), []);
+  inner.children.push(robloxStrategy.createNode('UIStroke'));
+  assert.match(check(0)[0].message, /子层外描边/);
+  assert.deepEqual(check(4), []);
+  root.properties.Size = dim2(299,80);
+  assert.match(check(4)[0].message, /外描边/);
+});
+
 function fixture() {
   const root = robloxStrategy.createNode('Frame');
   root.children.push(robloxStrategy.createNode('UICorner'));

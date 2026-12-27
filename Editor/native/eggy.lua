@@ -212,7 +212,7 @@ local function create(kind, id, name, parent, props)
                 assert(schema[key] ~= nil and type(value) == type(schema[key]), "Invalid EUI property: " .. tostring(key))
             end
             if imageFields[key] and value ~= "" then
-                assert(imageRefs[value], state.Name .. "." .. key .. " 请用 GetAttribute 获取绑定图片")
+                assert(imageRefs[value], state.Name .. "." .. key .. " 请用 GetAttribute 获取绑定图片。预览中请传入 self.Root:GetAttribute(key) 的返回值或原占位图，不能直接传文件 Key、路径或游戏 ID。")
             end
             if not initializing then
                 local old = state.Parent

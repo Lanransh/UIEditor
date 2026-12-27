@@ -420,9 +420,16 @@ export class ScriptSession {
           for (const type of types) for (const [key,value] of Object.entries(scriptDefaults[type] ?? {}))
             rest.nodes[type].properties[key].value = value;
         }
-        return {...rest,authoring:{language:'lua',version:'5.4',entry:'uie.execute',guide:'skills/ui-script-api/SKILL.md'},
-          runtime:{...runtime,mouseTools:runtime.mouseTools?.map((v:string)=>v.replace('uie.runtime.','ui:'))},
-          luauAuthor:authoring,projectStyles:'editor.styles.list(), parent:insertStyle(name), editor.styles.save(name,node)',
+        return {...rest,authoring:{language:'lua',version:'5.4',entry:'uie.execute',guide:'skills/ui-script-api/SKILL.md',
+            nodeMethods:{id:true,name:true,rect:true,get:true,properties:true,set:true,rename:true,moveTo:true,delete:true,tree:true,
+              parent:true,find:true,create:true,clone:true,insertStyle:true,children:true,descendants:true,setImage:'imageFields'},
+            unavailable:['pcall','os','io','require']},
+          runtime:{...runtime,...(caps.projectType==='eggy' && {
+            guide:'Docs/ui-framework.md',unavailable:['pcall','os','io','FX.Task:Delay','ConvertToLocalPosition'],
+            nodeMethods:{GetAttribute:true,GetChildren:true,FindFirstChild:true,RemoveFromParent:true,Clone:true,
+              ApplyLayout:true,GetScrollPercent:true,ScrollToItem:true,ScrollToPercent:true}
+          }),mouseTools:runtime.mouseTools?.map((v:string)=>v.replace('uie.runtime.','ui:'))},
+          luauAuthor:authoring,projectStyles:'关闭按钮和占位图优先复用目标工程已有资源。先查 editor.styles.list()、editor.templates.list() 和同类界面。样式用 parent:insertStyle(name)，保存用 editor.styles.save(name,node)',
           imageAssets:{tools:imageAssets.tools.map((v:string)=>v.replace('uie.','editor.')),bind:'ui:setImage(key,source); node:setImage(key,field)'},
           ...(skins && {images:{kinds:['file','procedural'],nodeTypes:skins.nodeTypes,nodes:skins.nodes,size:skins.size,preview:'editor.images.preview'}}),
           imageFields:Object.fromEntries(types.map((t:string)=>[t,imageFields(t,caps.projectType)]))};

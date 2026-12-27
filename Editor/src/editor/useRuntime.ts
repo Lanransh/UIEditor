@@ -106,7 +106,8 @@ export function useRuntime(document: UIDocument, strategy: ProjectStrategy, onAc
         }));
       }
       const result = await window.runtime.command(id, input);
-      if (token !== generation.current) return;
+      // The worker can notify onEnded before the failing IPC command resolves.
+      if (token !== generation.current) return result.ok ? undefined : result;
       if (!result.ok) { append(result.logs ?? []); throw new Error(result.error); }
       const update = result.value;
       const frame = 'document' in update ? update : { ...update, document: applyRuntimePatch(current.current.frame!.document, update.patch) };

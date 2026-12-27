@@ -95,6 +95,6 @@ export function AutomationPreview() {
     {document?.format === 'eggy-ui' ? <div style={{ ...document.canvas, transformOrigin: 'top left',
       transform: `scale(${Math.min(1280 / document.canvas.width, 720 / document.canvas.height)})` }}>
       <StyleArt document={document} assets={assets} skins={document.skinDrafts?.map(entry => entry.skin)} />
-    </div> : document && <DocumentPreview isolated previewLists={!bake} document={document} imageAssets={assets} strategy={robloxStrategy} respectRootEnabled={!!bake} />}
+    </div> : document && <DocumentPreview skinRootId={bake?.skinRootId} isolated previewLists={!bake} document={document} imageAssets={assets} strategy={robloxStrategy} respectRootEnabled={!!bake} />}
   </div>;
 }

@@ -9,7 +9,7 @@ import { loadDocumentation } from './documentation';
 import { documentationInstructions } from '../src/shared/documentation';
 
 export const scriptTools = [
-  { name: 'uie.execute', description: 'Run Lua 5.4. Use the foreground editor.ui for target edits and previews by default. Use named background UIs for references or explicit background tasks. Read AGENTS.PROJECT.md and skills/ui-script-api/SKILL.md via uie.docs.read first. Start with return editor.state().',
+  { name: 'uie.execute', description: 'Run isolated Lua 5.4 (no pcall, os or require). Use node:find/get/set, not View methods. Check editor.project.capabilities() for node methods. Use the foreground editor.ui for target edits and previews by default. Use named background UIs for references or explicit background tasks. Read AGENTS.PROJECT.md and skills/ui-script-api/SKILL.md via uie.docs.read first. Start with return editor.state().',
     inputSchema: { type: 'object', properties: { source: { type: 'string', minLength: 1, maxLength: 65536 } }, required: ['source'], additionalProperties: false } },
   ...definitions.filter(tool => tool.name.startsWith('uie.docs.')),
 ];

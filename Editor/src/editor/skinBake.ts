@@ -52,12 +52,14 @@ export function skinFrame(root: UINode, width: number, height: number, library?:
     if (!skinClasses.includes(node.className)) throw new Error(`皮肤不支持 ${node.name} (${node.className})。`);
     if (node.className !== 'ImageLabel') continue;
     const id = node.imageAssetId;
-    if (node.properties.Image || !id || (/[\\/:]/.test(id) && id !== studId && !/^builtin:roblox:(stud|placeholder|close)$/.test(id))) throw new Error(`${node.name} 请使用本地图片资产 ID。`);
+    if (node.properties.Image || !id || (/[\\/:]/.test(id) && id !== studId && !/^builtin:roblox:(stud|placeholder|close)$/.test(id))) throw new Error(`${node.name} 请使用本地图片资产 ID。程序贴图中给 ImageLabel 传 imageAssetId，Image 留空。`);
     if (library) {
       const asset = available.get(id);
       if (!asset?.previewImage.dataUrl) throw new Error(`${node.name} 缺少本地图片 ${id}。`);
       assets.set(id, { ...asset, robloxId: '' });
     }
   }
-  return { document, source, assets: [...assets.values()], config: { nodeId: wrapper.id, ...size } };
+  const rect = strategy.layout(document.root.children[0], width, height).get(source.id);
+  const fillsCanvas = rect && !source.properties.Rotation && rect.x === 0 && rect.y === 0 && rect.width * rect.scale === width && rect.height * rect.scale === height;
+  return { document, source, rect, assets: [...assets.values()], config: { nodeId: wrapper.id, skinRootId: fillsCanvas ? source.id : undefined, ...size } };
 }

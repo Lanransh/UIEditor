@@ -346,13 +346,46 @@ test('SE node schema, independent vectors, layout and file round trip', async t 
   assert.throws(() => se.validate(doc), /属性/);
 });
 
+test('框架速查的图片示例支持模拟换图和空值恢复', async t => {
+  const runtime = new RuntimeManager(resolve('native-bin'), () => {});
+  t.after(() => runtime.abort());
+  const guide = await readFile('../ProjectTypes/Eggy/Docs/ui-framework.md', 'utf8');
+  const [view, data] = [...guide.matchAll(/```lua\r?\n([\s\S]*?)```/g)].map(match => match[1]);
+  const doc = se.createDocument('ShopUI');
+  const icon = se.createNode('EUIImage');
+  icon.name = 'Icon';
+  doc.root.imageResources = [
+    { key: 'Gem', kind: 'image', assetId: 'Gem.png' },
+    { key: 'Default', kind: 'image', assetId: 'Default.png' },
+  ];
+  icon.imageFields = { Image: 'Default' };
+  doc.root.children.push(icon);
+  doc.scripts.source = doc.scripts.source.replace('return CShopView', view + '\nreturn CShopView');
+  doc.scripts.integration = `local root, View, owner = ...
+    local FX = require("common.Framework.FShared")
+    local Preview = FX.Class("CShopPreview", View)
+    ${data}
+    local page = Preview.New(owner)
+    page:OnReady()
+    page:Show()
+    assert(page.Icon.Image == root:GetAttribute("Gem"))
+    page.State.icon = ""
+    page:RefreshUI()
+    return page`;
+  const { frame } = await runtime.start('eggy', doc, async () => [], async () => [
+    { node: doc.root.id, key: 'Gem', png: 'gem' },
+    { node: doc.root.id, key: 'Default', png: 'placeholder' },
+  ]);
+  assert.equal(frame.document.root.children[0].properties.Image, 'placeholder');
+});
+
 test('蛋仔运行时拒绝脚本拼出的图片地址及非当前会话引用', async t => {
   const runtime = new RuntimeManager(resolve('native-bin'), () => {});
   t.after(() => runtime.abort());
   const doc = se.createDocument('Direct');
   const icon = se.createNode('EUIImage');
   doc.root.children.push(icon);
-  for (const expr of ['"cust" .. "om://123"', '"data:" .. "image/png;base64,AAAA"', '"skin:" .. "//other"']) {
+  for (const expr of ['"Gem"', '"cust" .. "om://123"', '"data:" .. "image/png;base64,AAAA"', '"skin:" .. "//other"']) {
     doc.scripts.source = `local root = ...; root:FindFirstChild("${icon.name}").Image = ${expr}; return root`;
     await assert.rejects(runtime.start('eggy', doc, async () => []), /GetAttribute/);
   }

@@ -19,7 +19,7 @@ function CRewardView:BindControls()
     self.Title = assert(panel:FindFirstChild("TitleTxt"), "RewardUI/Panel/TitleTxt")
     self.Status = assert(panel:FindFirstChild("StatusTxt"), "RewardUI/Panel/StatusTxt")
     self.Claim = assert(panel:FindFirstChild("ClaimBtn"), "RewardUI/Panel/ClaimBtn")
-    local image = self.Claim:GetAttribute("正常图片")
+    local image = self.Root:GetAttribute("正常图片")
     if image and image ~= "" then
         self.Claim.NormalImage = image
     end

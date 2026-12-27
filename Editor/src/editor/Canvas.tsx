@@ -306,15 +306,16 @@ export const SkinArt = memo(function SkinArt({ root, width, height, assets, scal
     const frame = skinFrame(root, width, height, assets);
     return <div data-skin-art style={{ position: 'absolute', left: '50%', top: '50%', width, height,
       transform: `translate(-50%, -50%) scale(${scale})`, pointerEvents: 'none', overflow: 'hidden' }}>
-      <DocumentPreview document={frame.document} strategy={robloxStrategy} imageAssets={frame.assets} decorative />
+      <DocumentPreview skinRootId={frame.config.skinRootId} document={frame.document} strategy={robloxStrategy} imageAssets={frame.assets} decorative />
     </div>;
   } catch (error) {
     return <span data-skin-error title={String(error)}>预览失败</span>;
   }
 });
 
-export function DocumentPreview({ document: shown, skins, decorative, strategy, imageAssets, isolated, previewLists = !isolated, selected: selection, runtime, pressed, respectRootEnabled = runtime?.active, onNodePointerDown, onResize }: {
+export function DocumentPreview({ document: shown, skins, skinRootId, decorative, strategy, imageAssets, isolated, previewLists = !isolated, selected: selection, runtime, pressed, respectRootEnabled = runtime?.active, onNodePointerDown, onResize }: {
   skins?: SkinDraft[] | null;
+  skinRootId?: string;
   decorative?: boolean;
   pressed?: string;
   document: UIDocument;
@@ -367,12 +368,14 @@ export function DocumentPreview({ document: shown, skins, decorative, strategy, 
     const selected = selection && (selection.id === node.id || (strategy.nodes[selection.className].category === 'component' && findParent(shown.root, selection.id)?.id === node.id));
     const resizeLocked = decorative || copy || layoutComponent(findParent(shown.root, node.id)!)?.className === 'UIGridLayout';
     const radius = corner ? Math.max(0, pixels(corner, Math.min(rect.width, rect.height))) : 0;
+    // An external outline on a full-size skin root falls outside the PNG.
+    const insetStroke = node.id === skinRootId && !!stroke?.Enabled && !textNode && Number(stroke.Thickness) > 0 && Number(stroke.Transparency) < 1;
     const style: CSSProperties = {
       position: 'absolute', left: rect.x, top: rect.y, width: rect.width, height: rect.height,
       transform: `translate(${rect.width * rect.scale / 2}px, ${rect.height * rect.scale / 2}px) rotate(${p.Rotation}deg) translate(${-rect.width * rect.scale / 2}px, ${-rect.height * rect.scale / 2}px) scale(${rect.scale})`, transformOrigin: '0 0',
       zIndex: p.ZIndex as number, borderRadius: radius,
       backgroundColor: binding || gradient?.Enabled ? 'transparent' : rgba(p.BackgroundColor3 as string, p.BackgroundTransparency as number),
-      outline: stroke?.Enabled && !textNode ? `${stroke.Thickness}px solid ${rgba(stroke.Color as string, stroke.Transparency as number)}` : undefined,
+      outline: stroke?.Enabled && !textNode && !insetStroke ? `${stroke.Thickness}px solid ${rgba(stroke.Color as string, stroke.Transparency as number)}` : undefined,
       opacity: node.className === 'CanvasGroup' ? 1 - (p.GroupTransparency as number) : 1,
     };
     const scroll = node.className === 'ScrollingFrame';
@@ -401,6 +404,7 @@ export function DocumentPreview({ document: shown, skins, decorative, strategy, 
     const fontSize = textNode ? textFontSize(node, text, rect.width, rect.height) : undefined;
     const clip = list ? p.OverflowType !== 'VISIBLE' : scroll || p.ClipsDescendants || node.className === 'CanvasGroup';
     const contentStyle: CSSProperties = { position: 'absolute', inset: 0, overflow: clip ? 'hidden' : 'visible' };
+    if (insetStroke && radius) Object.assign(contentStyle, { overflow: 'hidden', borderRadius: radius });
     const textStyle: CSSProperties = { ...textFont(p.Font), fontSize, whiteSpace: p.TextWrapped || p.TextScaled ? 'pre-wrap' : 'pre', overflowWrap: 'anywhere', textAlign: String(p.TextXAlignment).toLowerCase() as CSSProperties['textAlign'], justifyContent: p.TextYAlignment === 'Top' ? 'flex-start' : p.TextYAlignment === 'Bottom' ? 'flex-end' : 'center' };
     if (p.IsAutoSize === 'SHRINK') textStyle.whiteSpace = 'pre';
     if (p.IsAutoSize === 'BOTH' || p.IsAutoSize === 'HEIGHT') {
@@ -423,7 +427,7 @@ export function DocumentPreview({ document: shown, skins, decorative, strategy, 
       {binding && pending && !png ? <div className="preview-image-missing"><small>加载皮肤中…</small></div> : <div style={contentStyle}>
         {png && <div className="preview-image" style={{ backgroundImage: `url("${png}")`, backgroundSize: '100% 100%', pointerEvents: 'none' }} />}
         {frame && <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
-          <DocumentPreview document={frame.document} strategy={strategy} imageAssets={frame.assets} isolated />
+          <DocumentPreview skinRootId={frame.config.skinRootId} document={frame.document} strategy={strategy} imageAssets={frame.assets} isolated />
         </div>}
         {gradient?.Enabled && <div className="preview-background" style={{ position: 'absolute', inset: 0, borderRadius: radius, pointerEvents: 'none', ...gradientStyle(gradient, p.BackgroundColor3 as string, p.BackgroundTransparency as number, rect.width, rect.height) }} />}
         {textNode && stroke?.Enabled && <div className="preview-text preview-text-stroke" style={{ ...textStyle, color: 'transparent', WebkitTextStroke: `${2 * (stroke.Thickness as number)}px ${rgba(stroke.Color as string, stroke.Transparency as number)}` }}>{text}</div>}
@@ -442,6 +446,8 @@ export function DocumentPreview({ document: shown, skins, decorative, strategy, 
         </div>
         {node.className === 'CanvasGroup' && p.GroupColor3 !== '#ffffff' && <div style={{ position: 'absolute', inset: 0, backgroundColor: p.GroupColor3 as string, mixBlendMode: 'multiply', pointerEvents: 'none' }} />}
       </div>}
+      {insetStroke && <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', borderRadius: radius,
+        boxShadow: `inset 0 0 0 ${stroke.Thickness}px ${rgba(stroke.Color as string, stroke.Transparency as number)}` }} />}
       {!copy && selected && <div className="node-selection">{!resizeLocked && <button className="node-resize" aria-label="拖动调整尺寸" onPointerDown={event => onResize?.(event, node)} />}</div>}
     </div>;
   }

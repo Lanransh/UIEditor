@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { _electron as electron } from 'playwright';
 import { createProject } from '../electron/projects';
@@ -30,9 +30,12 @@ try {
   const page=await app.firstWindow();
   await page.getByRole('button',{name:'运行',exact:true}).waitFor();
   assert.deepEqual(scriptTools.map(t=>t.name),['uie.execute','uie.docs.read','uie.docs.search']);
-  const first=await run(`assert(not io and not os and not require)
+  const first=await run(`assert(not io and not os and not require and not pcall)
     assert(editor.help("UI.open").reference:find("ui:open"))
-    assert(editor.project.capabilities().imageFields.EUIImage[1]=="Image")
+    local caps=editor.project.capabilities()
+    assert(caps.imageFields.EUIImage[1]=="Image")
+    assert(caps.authoring.nodeMethods.find and not caps.authoring.nodeMethods.FindFirstChild)
+    assert(caps.runtime.nodeMethods.FindFirstChild and not caps.runtime.nodeMethods.find)
     local defaults=editor.project.capabilities({className="EUIButton"}).nodes.EUIButton.properties
     assert(defaults.ButtonText.value=="" and defaults.ButtonNormalColor.value=="#ffffff")
     local u=editor.ui
@@ -68,7 +71,8 @@ try {
   const result=await run(`local u=editor.ui
     u:setImage("ButtonBG", function(canvas)
       local panel=canvas:create("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3="#52D638"})
-      panel:create("UIStroke",{name="Outline",Thickness=2})
+      panel:create("UICorner",{CornerRadius=UDim.new(0,8)})
+      panel:create("UIStroke",{name="Outline",Thickness=2,Color="#000000"})
       return panel
     end,{width=300,height=80})
     u:find("Icon"):setImage("ButtonBG")
@@ -93,6 +97,14 @@ try {
     editor.images.preview(key.key,opts)
     return editor.state().activeTab`);
   assert.equal(preview.screenshots.length,1);
+  const edge = await app.evaluate(({nativeImage},png)=>{
+    const image = nativeImage.createFromBuffer(Buffer.from(png,'base64'));
+    const {width,height} = image.getSize();
+    if (image.toBitmap()[3] !== 0) throw Error('圆角外部应透明');
+    return [[width/2,0],[width/2,height-1],[0,height/2],[width-1,height/2]].map(([x,y])=>
+      [...image.crop({x,y,width:1,height:1}).toBitmap()]);
+  },preview.images[0]);
+  for (const pixel of edge) assert.deepEqual(pixel,[0,0,0,255],'程序贴图四边应保留黑色描边');
   assert.equal(preview.result,'界面');
   await run('local u=editor.ui local uses=editor.images.references("ButtonBG") assert(uses.complete and uses.count==1 and #uses.uses==1)');
   await run('local u=editor.ui editor.images.delete("ButtonBG")',/仍有引用/);
@@ -111,7 +123,8 @@ try {
     local old=u:getImage("ButtonBG")
     u:setImage("ButtonBG", function(canvas)
       local panel=canvas:create("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3="#52D638"})
-      panel:create("UIStroke",{name="Outline",Thickness=2})
+      panel:create("UICorner",{CornerRadius=UDim.new(0,8)})
+      panel:create("UIStroke",{name="Outline",Thickness=2,Color="#000000"})
       return panel
     end,{width=300,height=80})
     assert(old.sourceKey==u:getImage("ButtonBG").sourceKey)
@@ -138,6 +151,20 @@ try {
     assert(u:undo() and u:getImage("ButtonBG").kind=="procedural")`);
   const live=await run('local u=editor.ui u:run() u:screenshot("live","png") u:drag({from=u:find("Icon"),to={x=350,y=350},steps=2}) u:stop()');
   assert.ok(await green(live.images[0]),'missing static image at runtime');
+  await run(`local u=editor.ui
+    u:find("Icon"):set("TouchEnabled",true)
+    u:setScript("integration", [=[
+      local root, View, owner = ...
+      local preview = View.New(owner)
+      preview.Config, preview.State = {}, {}
+      preview:OnReady()
+      preview:Show()
+      root:FindFirstChild("Icon").OnTouchBegan:Connect(function() error("touch failure") end)
+      return preview
+    ]=])
+    u:run()
+    u:drag({from=u:find("Icon"),to={x=350,y=350},steps=2})`,/integration:\d+: touch failure/);
+  await run('editor.ui:close({discardChanges=true}) editor.ui:open("RewardUI")');
   await run('local u=editor.ui local ref=u:document() editor.documents.rename(ref,"SecondUI") assert(u:state().interface=="SecondUI")');
   await run(`local u=editor.createUI("work",{writable=true})
     u:new("Parallel")
@@ -158,6 +185,13 @@ try {
     assert(editor.images.references(s.key).count==2)`);
   await run('editor.ui:undo()');
   await run('editor.ui:setImage("ButtonBG",function(c) return c:create("Frame") end,{width=32,height=32})',/Key 冲突/);
+  const guide = await readFile('../ai-docs/skills/ui-script-api/references/skin-art.md','utf8');
+  const sample = guide.split('```lua')[1].split('```')[0];
+  assert.equal((await run(sample)).result.kind,'procedural');
+  await run('editor.ui:find("Portrait"):setImage("UI_ShopBuy") editor.ui:save()');
+  const diagnostic = await run('return editor.diagnostics().authoringIssues');
+  assert.deepEqual(Object.values(diagnostic.result),[]);
+  assert.equal((await run('editor.images.preview("UI_ShopBuy")')).screenshots.length,1);
   const art=join(target.path,'..','ArtSource','UI');
   await mkdir(art,{recursive:true});
   await copyFile('src/assets/images/Placeholder.png',join(art,'ButtonBG.png'));

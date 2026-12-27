@@ -2,7 +2,7 @@
 
 蛋仔工程使用世界编辑器状态同步（SE）。通过 UIEditor MCP 编辑 eggy-ui 设计，由 App 和 Kit 交付画布、皮肤和展示脚本。
 
-通过 `uie.execute` 执行 Lua 5.4，先读 `skills/ui-script-api/SKILL.md`。新界面统一用 `editor.ui:setImage(key,source)` 登记，再用 `node:setImage(key,field)` 绑定。优先通过 MCP 创建程序贴图，尽量避免手写 JSON。先查 `editor.images.conflicts()`。项目图片和程序贴图的 Key 取不含扩展名的文件名，在整个工程中唯一。同一文件可跨界面复用。按钮状态等内置外观可用 `root:GetAttribute(key)` 切换。业务图片用占位图，接入层传入图片 ID。解除默认字段后用 `editor.ui:removeImage(key)` 删除登记。下文 ui.nodes、ui.assets、ui.skins 属于兼容 Luau 片段，旧控件绑定仅用于维护存量界面。
+通过 `uie.execute` 执行 Lua 5.4，先读 `skills/ui-script-api/SKILL.md`。新界面统一用 `editor.ui:setImage(key,source)` 登记，再用 `node:setImage(key,field)` 绑定。优先通过 MCP 创建程序贴图，尽量避免手写 JSON。先查 `editor.images.conflicts()`。项目图片和程序贴图的 Key 取不含扩展名的文件名，在整个工程中唯一。同一文件可跨界面复用。按钮状态等内置外观可用 `root:GetAttribute(key)` 切换。业务图片先用占位图，预览传当前会话引用，游戏接入传图片 ID。解除默认字段后用 `editor.ui:removeImage(key)` 删除登记。下文 ui.nodes、ui.assets、ui.skins 属于兼容 Luau 片段，旧控件绑定仅用于维护存量界面。
 
 ## 用 editor.ui:export(options) 导出到蛋仔
 
@@ -39,9 +39,15 @@ ui.nodes.setProperties(button.id, {ButtonText="重生", ButtonNormalColor=Color3
 
 ## 工程皮肤
 
+新页面在 `uie.execute` 外层用 `u:setImage` 与 `node:setImage`。绘制范例查 `skills/ui-script-api/references/skin-art.md`，皮肤图层属性查 `editor.project.capabilities({detail="full"}).images.nodes`。图层的 Offset 必须为整数。满幅根描边向内绘制，渐变直接挂根。Stud 图层用 `imageAssetId="builtin:eggy:stud"` 和 `ScaleType="Tile"`。
+
+### 旧工程兼容 Luau 片段
+
+下列 ui.skins 操作只在 `u:author` 内使用，旧版按钮的 GetAttribute 读取原宿主。
+
 先按同类页面与风格规范设计，再用 `ui.skins.list` 和 `ui.skins.get` 选图。相符时直接复用，局部变化用下文的 duplicate，造型不合适才按示例新建。缺少 skins 能力时核对平台和版本。绑定前清空对应字段的直接图片和资产引用。装饰图绑定 EUIImage.Image 或实际需要的 EUIButton 图片字段。普通按钮只绑定 NormalImage，脚本只读已绑定键。
 
-EUI 节点用 `ui.nodes`。皮肤图层只用 `skin.nodes`，支持类型见 `editor.project.capabilities({detail="full"})` 的 `skins.nodes`。在当前界面中用 Luau 试运行，再正式执行，重新读取生成的 ID。以下示例只制作一张图。
+EUI 节点用 `ui.nodes`。皮肤图层只用 `skin.nodes`，支持类型见 `editor.project.capabilities({detail="full"})` 的 `images.nodes`。在当前界面中用 Luau 试运行，再正式执行，重新读取生成的 ID。以下示例只制作一张图。
 
 ```lua
 local button = ui.nodes.create("EUIButton", {
@@ -94,7 +100,9 @@ end
 
 ## 导入本地图片
 
-从已登记的 Roblox 工程迁移时，用 `editor.assets.copy(sourceAssetId,{project=path})` 复制原图，path 取自 editor.project.list()。使用返回的 assetId。复制立即落盘，节点绑定随界面保存，两者都不上传。
+关闭按钮和占位图先查目标工程。检查 `editor.styles.list()`、`editor.templates.list()` 和同类界面，按实际用途核对 `editor.images.preview(key)`。已有匹配项时直接复用，不重复导入。下例的 Placeholder 是工程已有文件示例，实际使用查到的 Key 和路径。
+
+从已登记的 Roblox 工程迁移缺少的素材时，用 `editor.assets.copy(sourceAssetId,{project=path})` 复制原图，path 取自 editor.project.list()。使用返回的 assetId。复制立即落盘，节点绑定随界面保存，两者都不上传。
 
 以下为 `uie.execute` 的 Lua 代码，假设 Icon、Buy 已存在，项目根图片目录有 Placeholder.png，BuySurface.json 只有一张输出图。
 
@@ -110,7 +118,7 @@ button:setImage("BuySurface", "NormalImage")
 
 文件 Key 在整个工程内唯一，可跨界面复用同一文件。用 `u:getImages()` 查登记，`u:resources()` 查引用，`icon:setImage(nil,"Image")` 解除字段绑定。确认无动态依赖后才用 `u:removeImage(key)` 移除登记。
 
-商品图标在编辑器中先绑定占位图。在 BindControls 中保存 `self.Placeholder = self.Icon.Image`。接入层通过 State 提供图片 ID，Render 每次刷新都重新赋值。
+商品图标在编辑器中先绑定占位图。模拟数据用 `self.Root:GetAttribute("Gem")` 返回的当前会话引用，禁止直接传文件 Key 或游戏 ID。参见[双脚本图片示例](ui-framework.md#商品图从有图切回缺图)。在 BindControls 中保存 `self.Placeholder = self.Icon.Image`。真实游戏接入层通过 State 提供图片 ID，Render 每次刷新都重新赋值。
 
 ```lua
 self.Icon.Image = state.icon and state.icon ~= "" and state.icon or self.Placeholder

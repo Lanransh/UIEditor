@@ -20,7 +20,7 @@ export function StyleArt({ document, skins, assets = tiles }: { document: UIDocu
     if (!image) return null;
     const frame = skinFrame(image.root, Math.round(rect.width), Math.round(rect.height), assets);
     return <div data-style-skin={binding?.skinId} style={{ position: 'absolute', inset: 0, zIndex: -1 }}>
-      <DocumentPreview document={frame.document} strategy={strategy} imageAssets={frame.assets} />
+      <DocumentPreview skinRootId={frame.config.skinRootId} document={frame.document} strategy={strategy} imageAssets={frame.assets} />
     </div>;
   }} />;
 }

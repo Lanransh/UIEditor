@@ -183,6 +183,9 @@ test('蛋仔项目按任务分流，保留展示契约结构，无外部技能�
   await checkPackageLinks(docs);
   assert.equal((await docs.search({ pattern: 'eggy-se-|eggy-editor-eui-ops-se' })).files.length, 0);
   const [flow, api, runtime] = docs.read({ files: ['Docs/ui-authoring.md', 'Docs/editor-api.md', 'Docs/runtime-api.md'] }).documents;
+  assert.match(entry.content, /关闭按钮和占位图优先复用目标工程/);
+  assert.match(flow.content, /完整关闭控件.*触摸区域/);
+  assert.match(flow.content, /复用工程中用途匹配的占位图/);
   assert.match(flow.content, /修改一个按钮颜色.*editor\.images\.references.*原引用/);
   assert.match(flow.content, /完整页面[\s\S]*设计[\s\S]*制作[\s\S]*交互[\s\S]*验证[\s\S]*保存/);
   assert.match(api.content, /u:setImage\("Placeholder", "Placeholder\.png"[\s\S]*icon:setImage\("Placeholder"[\s\S]*state\.icon or self\.Placeholder/);
