@@ -34,7 +34,7 @@ function SkinDialog({ editor, field: Field, close }: Props & { close(): void }) 
   const [preview, setPreview] = useState('');
   const [query, setQuery] = useState('');
   const [replace, setReplace] = useState(false);
-  const conflicts = links.flatMap(l => l.field && (node.eggyImages?.[l.field] || node.properties[l.field]) ? [l.field] : []);
+  const conflicts = links.flatMap(l => l.field && (node.assetBindings?.some(b => b.field === l.field) || node.properties[l.field]) ? [l.field] : []);
   const skin = draft?.skin, image = skin?.images[index];
   const layer = image && (findNode(image.root, selected) ?? image.root);
   function choose(next: SkinDraft) {
@@ -83,7 +83,8 @@ function SkinDialog({ editor, field: Field, close }: Props & { close(): void }) 
       const next = { skinId: skin.id, images: links };
       const updated = structuredClone(node);
       if (replace) for (const field of conflicts) {
-        delete updated.eggyImages?.[field];
+        updated.assetBindings = updated.assetBindings?.filter(item => item.field !== field);
+        if (!updated.assetBindings?.length) delete updated.assetBindings;
         updated.properties[field] = '';
       }
       checkBinding(updated, next);
@@ -91,7 +92,7 @@ function SkinDialog({ editor, field: Field, close }: Props & { close(): void }) 
       editor.execute('应用皮肤', doc => ({ ...doc,
         ...(edited && { skinDrafts: [...(doc.skinDrafts ?? []).filter(d => d.skin.id !== skin.id), { ...draft, skin }] }),
         root: updateNode(doc.root, node.id, n => ({ ...n, properties: { ...n.properties, ...Object.fromEntries(conflicts.map(key => [key, ''])) },
-          ...(updated.eggyImages && { eggyImages: updated.eggyImages }), skinBinding: next })) }));
+          assetBindings: updated.assetBindings, skinBinding: next })) }));
       close();
     } catch (cause) { setError(String(cause)); }
   }
@@ -109,7 +110,7 @@ function SkinDialog({ editor, field: Field, close }: Props & { close(): void }) 
         <button disabled={!library} onClick={() => create()}>＋ 新建皮肤</button>
         {node.properties.Image === studId && <button disabled={!library} onClick={() => create(true)}>预览 Stud 转为皮肤</button>}
         {!!conflicts.length && <label><input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} /> 替换原图片
-          {conflicts.map(f => <p key={f}>{f} · {String(node.eggyImages?.[f]?.id ?? node.properties[f]).slice(0, 80)}</p>)}</label>}
+          {conflicts.map(f => <p key={f}>{f} · {String(node.assetBindings?.find(b => b.field === f)?.key ?? node.properties[f]).slice(0, 80)}</p>)}</label>}
         <input aria-label="查找皮肤" placeholder="查找皮肤" value={query} onChange={e => setQuery(e.target.value)} />
         {library?.entries.filter(e => e.skin.name.includes(query)).map(e =>
           <button key={e.skin.id} aria-pressed={skin?.id === e.skin.id} title={e.skin.id} onClick={() => choose(e)}>{e.skin.name}</button>)}

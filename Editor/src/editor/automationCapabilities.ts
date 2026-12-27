@@ -31,7 +31,11 @@ export function getCapabilities(strategy: ProjectStrategy, args: Record<string, 
   const types = Object.keys(strategy.nodes);
   if (args.className !== undefined && !types.includes(String(args.className))) throw new Error('不支持的节点类型。');
   const selected = args.className === undefined ? types : [String(args.className)];
-  const imageAssets = strategy.mode === 'eggy' ? undefined : { platform: 'roblox', tools: ['uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import'], apply: 'ui.assets.apply(nodeId,assetId)', resolution: 'asset Roblox ID; missing catalog entry uses document snapshot' };
+  const imageAssets = strategy.mode === 'eggy' ? {
+    platform: 'eggy', tools: ['uie.assets.search', 'uie.assets.get', 'uie.assets.copy'],
+    bind: 'ui.assets.bind(nodeId,assetId,{key=key,field=optionalField})', unbind: 'ui.assets.unbind(nodeId,key)',
+    resolution: 'Read via node:GetAttribute(key) in View. Copy from Roblox before binding. No upload.',
+  } : { platform: 'roblox', tools: ['uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import'], apply: 'ui.assets.apply(nodeId,assetId)', resolution: 'asset Roblox ID; missing catalog entry uses document snapshot' };
   const base = { projectType: strategy.mode, ...strategy.automation, imageAssets,
     projectStyles: '制作前先用 uie.styles.list 查项目样式，匹配时用 uie.styles.insert 插入。除非用户明确要求重做，已有关闭按钮必须复用。用 uie.styles.save 保存指定控件。',
     ...(strategy.mode === 'eggy' && {

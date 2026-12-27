@@ -76,6 +76,8 @@ local function adapt(n)
     state.Position, state.Size = vector(x,y), vector(w,h)
 end
 
+local imageFields = {Image=true, NormalImage=true, PressImage=true, DisableImage=true, ClippingImage=true}
+local imageRefs = {}
 local function create(kind, id, name, parent, props)
     local schema = assert(defaults[kind], "Unsupported EggyUI type: " .. tostring(kind))
     assert(#items < 5000 and (not root or kind ~= "EUIRootNode"), "Invalid EUI creation")
@@ -103,6 +105,9 @@ local function create(kind, id, name, parent, props)
                 assert(type(value) == "string", "Invalid EUI name")
             else
                 assert(schema[key] ~= nil and type(value) == type(schema[key]), "Invalid EUI property: " .. tostring(key))
+            end
+            if imageFields[key] and value ~= "" then
+                assert(imageRefs[value], state.Name .. "." .. key .. " 请用 GetAttribute 获取绑定图片")
             end
             state[key] = value
             if not initializing and (key == "Parent" or key == "Size" or key == "Anchor" or key:find("Adapt")) then
@@ -137,6 +142,7 @@ local function start(data)
     for i, item in ipairs(data.nodes) do
         local node = create(item.className, item.id, item.name, items[item.parent], item.properties)
         meta[node].attributes = item.attributes
+        for _, ref in pairs(item.attributes or {}) do imageRefs[ref] = true end
         if i == 1 then root = node end
     end
     local manager, world, game = {}, {}, {}

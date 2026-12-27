@@ -32,6 +32,10 @@ export function AutomationPreview() {
     const previewFor = imagePreviewResolver(assets);
     function collect(node: UINode) {
       if (bake?.mini && (node.properties.Visible === false || (node.className === 'CanvasGroup' && node.properties.GroupTransparency === 1))) return;
+      for (const item of node.assetBindings ?? []) {
+        const asset = assets.find(a => a.id === item.assetId);
+        if (asset && item.field) images.add(asset.previewImage.dataUrl);
+      }
       const preview = previewFor(node);
       if (preview) images.add(preview.dataUrl);
       else if (bake && node.className.startsWith('Image') && (node.properties.Image || node.imageAssetId)) {

@@ -6,7 +6,7 @@ import type { StyleMode, TemplateStyle, TemplateStylePreview } from '../src/shar
 import { skinSize, validateSkin } from '../src/editor/skinBake';
 import { eggyLayout } from '../src/editor/eggy';
 import { checkReferences } from '../src/shared/skinBinding';
-import { eggyFields, studId } from '../src/shared/imageAssets';
+import { studId } from '../src/shared/imageAssets';
 import { allNodes, type Skin, type UIDocument } from '../src/shared/uiDocument';
 
 export interface StyleFile { path: string; content: Buffer }
@@ -165,16 +165,12 @@ export async function readTemplateStyle(directory: string, mode: StyleMode = 'ro
       if ((document.format === 'eggy-ui') !== (mode === 'eggy')) throw new Error('模板与工程类型不匹配。');
       const visit = (node: typeof document.root, width: number, height: number) => {
         // Templates keep platform image IDs, independent of the source catalog.
+        if (node.assetBindings) throw Error(node.name + ' 仍引用来源工程图片，请先解除原图绑定。');
         if (node.imageAssetId) throw new Error(`图片节点 ${node.name} 仍关联来源图片库 imageAssetId；请仅保存独立的 Image 资源 ID。`);
         if (mode === 'eggy') {
           if (node.skinBinding) {
             try { skinSize(Math.round(width), Math.round(height)); }
             catch (error) { throw Error(`${node.name}：${error}`); }
-          }
-          for (const field of eggyFields) {
-            const uri = String(node.properties[field] ?? ''), ref = node.eggyImages?.[field];
-            if (uri === studId || ref?.id === studId || uri.startsWith('official://') || ref?.uri.startsWith('official://'))
-              throw Error(`${node.name}.${field} 请替换为皮肤或自有图片。`);
           }
         }
         const rects = mode === 'eggy' ? eggyLayout(node, width, height) : undefined;

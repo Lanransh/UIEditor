@@ -27,6 +27,22 @@ function fixture() {
   return { doc, button, skin };
 }
 
+test('原图属性与皮肤共享键和字段约束，拒绝非法引用及跨平台绑定', () => {
+  const { doc, button } = fixture();
+  for (const item of [{ key: '正常图片' }, { key: ' ' }, { key: '新', assetId: '' },
+    { key: '新', field: 'Image' }, { key: '新', field: 'NormalImage' }]) {
+    button.assetBindings = [{ assetId: 'id', ...item }];
+    assert.throws(() => strategy.validate(doc));
+  }
+  button.assetBindings = [{ assetId: 'id', key: '新', field: 'PressImage' }];
+  assert.doesNotThrow(() => strategy.validate(doc));
+  button.properties.PressImage = 'custom://123';
+  assert.throws(() => strategy.validate(doc), /GetAttribute/);
+  const rbx = robloxStrategy.createDocument();
+  rbx.root.assetBindings = button.assetBindings;
+  assert.throws(() => robloxStrategy.validate(rbx));
+});
+
 test('皮肤拒绝非法层级、重复 ID、缺图、脚本、跨平台绑定和直接图片冲突', () => {
   const { skin, doc, button } = fixture();
   assert.throws(() => validateSkin({ ...skin, version: 2 } as unknown as Skin));
@@ -41,7 +57,7 @@ test('皮肤拒绝非法层级、重复 ID、缺图、脚本、跨平台绑定�
   assert.throws(() => robloxStrategy.validate(rbx));
   assert.throws(() => checkReferences(doc.root, []), /正常图片/);
   button.properties.NormalImage = 'custom://123';
-  assert.throws(() => strategy.validate(doc), /多个来源/);
+  assert.throws(() => strategy.validate(doc), /GetAttribute/);
   button.properties.NormalImage = '';
   button.skinBinding!.images.push({ imageId: 'normal', key: '正常图片' });
   assert.throws(() => strategy.validate(doc), /重复/);

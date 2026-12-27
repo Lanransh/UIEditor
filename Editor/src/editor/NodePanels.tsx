@@ -5,6 +5,7 @@ import type { PropertyDefinition } from './strategy';
 import type { DocumentEditor } from './useDocumentEditor';
 import { layoutComponent } from './roblox';
 import { axes, adaptFields } from './eggyAdapt';
+import { eggyFields } from '../shared/imageAssets';
 import { layoutOwner } from './eggy';
 import { moveNode, nodeDropParent, type NodeDropPosition } from './commands';
 import { BakeImageDialog } from './BakeImageDialog';
@@ -292,14 +293,17 @@ export function NodeProperties({ editor }: { editor: DocumentEditor }) {
     {layout && editor.strategy.nodes[node.className].category === 'object' && <p className="property-note">位置由 {layout.className} 控制；网格同时控制尺寸。请调整 LayoutOrder 或父容器布局。</p>}
     {editor.strategy.mode === 'eggy' && parent && <p className="property-note">左下原点，Y 向上。TouchEnabled 接收触摸，TouchDragEnabled 允许拖动，SwallowTouchEnabled 阻止下层响应。透明节点仍可挡住操作。</p>}
     {editor.strategy.mode === 'eggy' && parent && !layout && <EggyConstraints editor={editor} />}
-    {Object.entries(editor.strategy.nodes[node.className].properties).filter(([name]) => !Object.hasOwn(adaptFields, name)).map(([name, definition]) => <PropertyField robux={editor.strategy.mode !== 'eggy'} key={name} name={name} definition={definition} value={node.properties[name]} disabled={(name === 'Image' && !!node.imageAssetId) || (!!layout && editor.strategy.nodes[node.className].category === 'object' && (name === 'Position' || (name === 'Rotation' && editor.strategy.mode !== 'eggy') || (name === 'Size' && ['UIGridLayout', 'EUIGridLayout'].includes(layout.className))))} change={value => editor.editProperty(node.id, name, value)} />)}
-    {Object.entries(node.eggyImages ?? {}).map(([field, binding]) => {
-      if (!binding.id) return null;
-      const asset = editor.imageAssets.find(a => a.id === binding.id);
-      return <div key={field} className="image-preview-tools">
-        <p className="property-note">{field} · {asset?.name ?? '原图缺失，请重新绑定'}<br />{binding.uri || '仅本地'}</p>
-        <button disabled={editor.runtime.active || !asset} onClick={() => window.dispatchEvent(new CustomEvent('uie:configure-asset', { detail: binding.id }))}>定位图片资产</button>
-        <button disabled={editor.runtime.active} onClick={() => editor.editProperty(node.id, field, binding.uri)}>解除资产引用</button>
+    {Object.entries(editor.strategy.nodes[node.className].properties).filter(([name]) => !Object.hasOwn(adaptFields, name) && (editor.strategy.mode !== 'eggy' || !eggyFields.includes(name))).map(([name, definition]) => <PropertyField robux={editor.strategy.mode !== 'eggy'} key={name} name={name} definition={definition} value={node.properties[name]} disabled={(name === 'Image' && !!node.imageAssetId) || (!!layout && editor.strategy.nodes[node.className].category === 'object' && (name === 'Position' || (name === 'Rotation' && editor.strategy.mode !== 'eggy') || (name === 'Size' && ['UIGridLayout', 'EUIGridLayout'].includes(layout.className))))} change={value => editor.editProperty(node.id, name, value)} />)}
+    {node.assetBindings?.map(({ assetId, key, field }) => {
+      const asset = editor.imageAssets.find(a => a.id === assetId);
+      return <div key={key} className="image-preview-tools">
+        <p className="property-note">{key} · {field ?? '动态图片'} · {asset?.name ?? '原图缺失，请重新绑定'}</p>
+        <button disabled={!asset} onClick={() => window.dispatchEvent(new CustomEvent('uie:configure-asset', { detail: assetId }))}>定位图片资产</button>
+        <button onClick={() => editor.editNode(node.id, current => {
+          const { assetBindings, ...rest } = current;
+          const remaining = assetBindings?.filter(b => b.key !== key);
+          return remaining?.length ? { ...rest, assetBindings: remaining } : rest;
+        }, '解除原图绑定')}>解除原图绑定</button>
       </div>;
     })}
     {node.imageAssetId && <div className="image-preview-tools"><p className="property-note">图片资产：{editor.imageAssets.find(a => a.id === node.imageAssetId)?.name ?? '资产库中缺失，使用已保存的 Roblox ID'}<br />实际 Roblox ID：{String(node.properties.Image) || '未配置'}</p>

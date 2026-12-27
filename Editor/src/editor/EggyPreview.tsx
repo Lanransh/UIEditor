@@ -7,7 +7,6 @@ import type { PreviewRect } from './strategy';
 import type { PointerEvent } from 'react';
 import type { UINode, Vector2 } from '../shared/uiDocument';
 import { eggyLayout, managed } from './eggy';
-import studTile from '../assets/images/StudTile.png';
 
 interface Props {
   renderLayer?: (node: UINode, field: string, rect: PreviewRect) => React.ReactNode;
@@ -43,13 +42,14 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
       const rect = rects.get(node.id)!;
       const a = p.Anchor as Vector2, scale = p.Scale as Vector2, shadow = p.ShadowOffset as Vector2;
       const button = type === 'EUIButton', ring = type === 'EUIProgressTimer', bar = type === 'EUILoadingBar';
-      const studs = type === 'EUIImage' && p.Image === 'builtin:eggy:stud';
-      const has = (key: string) => p[key] || node.eggyImages?.[key] || images.some(img => img.node === node.id && img.field === key);
+      const has = (key: string) => p[key] || node.assetBindings?.some(b => b.field === key) || images.some(img => img.node === node.id && img.field === key);
       const field = button ? p.Disabled && has('DisableImage') ? 'DisableImage' : !p.Disabled && pressed === node.id && has('PressImage') ? 'PressImage' : 'NormalImage' : type === 'EUIClippingNode' ? 'ClippingImage' : 'Image';
       const layer = renderLayer?.(node, field, rect);
       const raw = p[field];
-      const png = (!running ? images.find(img => img.node === node.id && img.field === field)?.png : undefined)
-        ?? node.eggyImages?.[field]?.preview ?? (typeof raw === 'string' && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(raw) ? raw : undefined);
+      const original = node.assetBindings?.find(b => b.field === field);
+      const png = (original && assets?.find(a => a.id === original.assetId)?.previewImage.dataUrl)
+        ?? (!running ? images.find(img => img.node === node.id && img.field === field)?.png : undefined)
+        ?? (running && typeof raw === 'string' && /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(raw) ? raw : undefined);
       const color = button ? (p.Disabled ? p.ButtonDisableColor : pressed === node.id ? p.ButtonPressColor : p.ButtonNormalColor)
         : type === 'EUIImage' ? p.Color : undefined;
       const tint = (png || layer) && typeof color === 'string' && color.toLowerCase() !== '#ffffff' ? channels(color) : null;
@@ -59,7 +59,7 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
       const progress = bar ? `linear-gradient(to ${p.Direction ? 'left' : 'right'}, ${fill} ${p.Percent}%, ${png ? 'transparent' : '#0002'} 0%)`
         : ring ? p.Direction ? `conic-gradient(transparent ${100 - Number(p.Percent)}%, ${fill} 0%)`
           : `conic-gradient(${fill} ${p.Percent}%, transparent 0%)` : undefined;
-      const hint = type === 'EUIEffect' ? '特效 · ' + (p.Effect || '未配置') : (!png && !studs && raw && raw !== 'official://image/11017') ? '资源占位' : '';
+      const hint = type === 'EUIEffect' ? '特效 · ' + (p.Effect || '未配置') : (!png && original) ? '原图缺失' : '';
       const text = String(p.ButtonText || p.Text || p.PlaceHolderText || hint);
       const scroll = running && type === 'EUIListView' && p.ScrollEnabled;
       return <div key={node.id} className="preview-node" data-node-id={node.id} data-class-name={type}
@@ -79,7 +79,6 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
         <div data-eui-hit={node.id} data-eui-drag={p.TouchEnabled && p.TouchDragEnabled ? 'true' : undefined} style={{ position: 'absolute', inset: 0, overflow: 'hidden',
           transform: flip, filter: tint ? `url("#${filterId}")` : undefined,
           background: layer ? undefined : button && !png ? String(color)
-            : studs ? `url("${studTile}") repeat 0 0 / 40px 40px`
             : png ? `url("${png}") center / contain no-repeat`
             : type === 'EUIImage' ? String(p.Color) : type === 'EUIInputField' ? '#fff'
             : progress,

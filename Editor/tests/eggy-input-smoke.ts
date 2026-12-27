@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
-import { prepareEggy } from '../src/shared/eggyExport';
+import { ImageAssetStore } from '../electron/image-assets';
 import { join, resolve } from 'node:path';
 import { _electron as electron } from 'playwright';
 import { createProject } from '../electron/projects';
@@ -31,23 +30,30 @@ panel.children.push(list);
 doc.root.children.push(open, inert, panel);
 const bytes = await readFile('src/assets/images/Placeholder.png');
 const preview = 'data:image/png;base64,' + bytes.toString('base64');
-const binding = { id: 'local', project: project.manifest.id,
-  sha256: createHash('sha256').update(bytes).digest('hex'), uri: 'custom://original', preview };
-open.eggyImages = { NormalImage: binding, PressImage: binding };
-open.properties.NormalImage = open.properties.PressImage = binding.uri;
-inert.eggyImages = { NormalImage: binding };
-inert.properties.NormalImage = binding.uri;
+const asset = await new ImageAssetStore(runtime, workspace, undefined, { project: project.manifest.id, stud: preview })
+  .import('project', { name: 'Input.png', dataUrl: preview });
+open.assetBindings = [{ assetId: asset.id, key: '正常', field: 'NormalImage' }, { assetId: asset.id, key: '按下', field: 'PressImage' }];
+inert.assetBindings = [{ assetId: asset.id, key: '正常', field: 'NormalImage' }];
 for (const type of ['EUILoadingBar', 'EUIProgressTimer']) {
   for (const direction of [0, 1]) {
     const node = strategy.createNode(type);
-    Object.assign(node.properties, { Image: preview, Percent: 30, Direction: direction, Position: { x: 1600, y: 300 } });
+    node.name = "Progress"
+    Object.assign(node.properties, { Percent: 30, Direction: direction, Position: { x: 1600, y: 300 } });
     doc.root.children.push(node);
   }
 }
 doc.scripts.integration = `local root = ...
-root:FindFirstChild("Open").OnClicked:Connect(function()
+local open = root:FindFirstChild("Open")
+open.NormalImage = open:GetAttribute("正常")
+open.PressImage = open:GetAttribute("按下")
+local inert = root:FindFirstChild("Inert")
+inert.NormalImage = inert:GetAttribute("正常")
+for _, n in ipairs(root:GetChildren()) do
+    if n.Name == "Progress" then n.Image = open:GetAttribute("正常") end
+end
+open.OnClicked:Connect(function()
     root:FindFirstChild("List", true).Visible = true
-    root:FindFirstChild("Inert").NormalImage = "custom://changed"
+    inert.NormalImage = ""
 end)`;
 const directory = join(workspace, 'interfaces', doc.name);
 await mkdir(directory);
@@ -70,11 +76,9 @@ try {
   await act('document.open', { relativePath: 'Input/Input.json' });
   const edited = await act('code.execute', { language: 'luau',
     source: `ui.nodes.setProperties("${open.id}", {PressImage="custom://new"})` });
-  assert.ok(edited.success, edited.error);
+  assert.equal(edited.success, false);
   const design = (await call('editor.get_state', { detail: 'full' })).document;
-  const exported = (await prepareEggy(design, [], binding.project)).snapshot.root.children[0];
-  assert.equal(exported.properties.PressImage, 'custom://new');
-  assert.equal(design.root.children[0].eggyImages.NormalImage.preview, preview);
+  assert.deepEqual(design.root.children[0].assetBindings, open.assetBindings);
   assert.ok((await act('runtime.control', { action: 'run' })).result.ok);
   const background = (id: string) => page.getByTestId('ui-artboard').locator(`[data-eui-hit="${id}"]`)
     .evaluate(el => getComputedStyle(el).backgroundImage);

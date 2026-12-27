@@ -1,9 +1,8 @@
 import { eggyBatch, prepareEggy, type EggyPlan, type EggyTarget, type EggyRequest, type EggyTask, type ImageGroup } from '../shared/eggyExport';
-import { eggyUri, resolveImageAssets, type ImageAsset } from '../shared/imageAssets';
-import { allNodes, findNode, type UIDocument } from '../shared/uiDocument';
+import { eggyUri, type ImageAsset } from '../shared/imageAssets';
+import { allNodes, type UIDocument } from '../shared/uiDocument';
 import type { SkinRender } from '../shared/skinBinding';
 import type { DocumentEditor } from './useDocumentEditor';
-import { documentCommand } from './commands';
 import { usesEggyView } from '../shared/eggyView';
 
 export async function connectEggy(workspace: string, original?: EggyTarget, recoverBatch = false) {
@@ -30,7 +29,7 @@ export async function sendEggy(request: EggyRequest): Promise<EggyTask> {
 export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], project: string, target?: EggyTarget, known = new Map<string, string>()) {
   if (target && usesEggyView(document.scripts.source) && (!target.overwrite || target.viewProtocol !== 1))
     throw Error('请升级 Kit 以支持 CUIView v1，再导出界面。');
-  const bound = allNodes(document.root).some(n => n.skinBinding);
+  const bound = allNodes(document.root).some(n => n.skinBinding || n.assetBindings);
   if (!target?.skinAttributes) return prepareEggy(document, assets, project, known);
   let renders: SkinRender[] = [];
   if (bound) {
@@ -98,8 +97,7 @@ export async function planBatch(target: EggyTarget, plans: Awaited<ReturnType<ty
 }
 
 export function imageRequest(target: EggyTarget, group: ImageGroup): EggyRequest {
-  if (group.blocked) throw new Error('原图缺失，请重新绑定。');
-  const generated = group.uses.some(use => use.key !== undefined);
+  const generated = group.uses.length > 0;
   if (target.overwrite && generated) throw Error('请通过整批预检导出皮肤。');
   const source = !generated && group.assets.find(asset => asset.eggy?.path);
   return { target, taskId: crypto.randomUUID(), action: 'image', sha256: group.sha256,
@@ -109,7 +107,7 @@ export function imageRequest(target: EggyTarget, group: ImageGroup): EggyRequest
 
 export async function bindGroup(editor: DocumentEditor, group: ImageGroup, uri: string, published?: string) {
   if (!eggyUri(uri)) throw new Error('未取得有效图片地址。');
-  if (group.uses.length && group.uses.every(use => use.key !== undefined)) return;
+  if (group.uses.length) return;
   const current = await editor.refreshImages();
   for (const source of group.assets) {
     const asset = current.find(a => a.id === source.id);
@@ -120,18 +118,6 @@ export async function bindGroup(editor: DocumentEditor, group: ImageGroup, uri: 
     await editor.configureImage({ id: asset.id, name: asset.name, tags: asset.tags, robloxId: asset.robloxId,
       project: editor.projectId, sha256: group.sha256, eggyUri: uri });
   }
-  if (!group.uses.some(use => use.embedded)) return;
-  editor.history.execute(documentCommand('保存蛋仔图片地址', value => {
-    if (value.id !== editor.document.id) throw new Error('界面已切换，请返回原界面。');
-    const next = structuredClone(resolveImageAssets(value, editor.inspectImages()));
-    for (const use of group.uses) {
-      if (!use.embedded) continue;
-      const node = findNode(next.root, use.node);
-      if (!node || node.properties[use.field] !== group.preview) throw new Error(use.path + ' 已变化，请重新核对。');
-      node.eggyImages = { ...node.eggyImages, [use.field]: { uri, project: editor.projectId, sha256: group.sha256 } };
-    }
-    return next;
-  }, editor.strategy));
 }
 
 export class EggyBatchDelivery {

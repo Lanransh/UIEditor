@@ -189,7 +189,15 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       if (hasSkins(document)) checkReferences(document.root, (await skinLibrary(eggyWorkspace())).entries.map(e => e.skin));
     }
     async function prepareSources(document: UIDocument) {
-      return hasSkins(document) ? prepareSkinSave(eggyWorkspace(), document, await imageStore().list()) : { document, commitSkins: undefined };
+      const bound = allNodes(document.root).filter(node => node.assetBindings);
+      const skins = hasSkins(document);
+      if (!skins && !bound.length) return { document, commitSkins: undefined };
+      const assets = await imageStore().list();
+      for (const node of bound) for (const item of node.assetBindings!) {
+        if (!assets.some(asset => asset.id === item.assetId && asset.eggy))
+          throw Error(node.name + ' / ' + item.key + ' 缺少原图 ' + item.assetId + '，请先重新绑定。');
+      }
+      return skins ? prepareSkinSave(eggyWorkspace(), document, assets) : { document, commitSkins: undefined };
     }
     async function saveBoundFile(path: string, source: UIDocument) {
       const project = requireProject(), location = documentLocation(project.path, path);
@@ -433,6 +441,17 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           const assets = await imageStore().list();
           const library = adapter.strategy.mode === 'eggy' ? await skinLibrary(eggyWorkspace(), argument.document.skinDrafts, true) : undefined;
           return executeCode(adapter, nativeDirectory, argument.document, argument.language, argument.source, assets, library).catch(error => ({ error: error.message, stage: error.stage ?? 'execution', logs: error.logs ?? [] }));
+        }
+        case 'assets:copy': {
+          if (!automationReady || activeProject?.manifest.mode !== 'eggy') throw Error('请先打开目标蛋仔工程。');
+          const target = activeProject;
+          const source = await reader.project(argument.sourceProjectId);
+          if (source.manifest.mode !== 'roblox') throw Error('源工程必须是 Roblox 工程。');
+          const assets = await new ImageAssetStore(runtime, source.path, permanentImages).list(true);
+          const asset = assets.find(item => item.id === argument.sourceAssetId);
+          if (!asset) throw Error('源图片资产不存在，请核对工程和原图。');
+          if (!automationReady || activeProject !== target) throw Error('目标工程已切换。');
+          return imageStore().copyToProject(asset);
         }
         case 'assets:import': {
           if (!activeProject || !automationReady) throw new Error('请先打开工程。');
@@ -782,9 +801,10 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     async function renderBindings(input: unknown, reference?: { workspace: string; assets: ImageAsset[] }) {
       const document = projectStrategy('eggy').validate(input);
       const result: SkinRender[] = [];
-      if (!hasSkins(document)) return result;
+      const skins = hasSkins(document);
+      if (!skins && !allNodes(document.root).some(n => n.assetBindings)) return result;
       const workspace = reference?.workspace ?? eggyWorkspace();
-      const { entries } = await skinLibrary(workspace, document.skinDrafts);
+      const { entries } = skins ? await skinLibrary(workspace, document.skinDrafts) : { entries: [] };
       checkReferences(document.root, entries.map(e => e.skin));
       const assets = reference?.assets ?? await imageStore().list();
       const batch: SkinBatch = {};
@@ -795,6 +815,23 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         for (const node of parent.children) {
           const { width, height } = rects.get(node.id)!;
           const label = path + ' / ' + node.name;
+          for (const item of node.assetBindings ?? []) {
+            let png = cache.get(item.assetId);
+            if (!png) {
+              const asset = assets.find(a => a.id === item.assetId);
+              if (!asset?.eggy) throw Error(label + ' / ' + item.key + ' 缺少原图 ' + item.assetId);
+              png = asset.previewImage.dataUrl;
+              if (!png.startsWith('data:image/png;base64,')) {
+                const image = nativeImage.createFromDataURL(png);
+                if (image.isEmpty()) throw Error(label + ' / ' + item.key + ' 无法解码，请使用 PNG 原图。');
+                const bytes = image.toPNG();
+                if (bytes.length > 8 * 1024 * 1024) throw Error(label + ' / ' + item.key + ' 转换后超过 8 MiB。');
+                png = 'data:image/png;base64,' + bytes.toString('base64');
+              }
+              cache.set(item.assetId, png);
+            }
+            result.push({ node: node.id, key: item.key, field: item.field, png });
+          }
           const binding = node.skinBinding;
           if (binding) for (const item of binding.images) {
             const px = Math.round(width), py = Math.round(height);

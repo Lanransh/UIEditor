@@ -24,7 +24,7 @@ const properties = {
   dryRun: { type: 'boolean' }, compact: { type: 'boolean' }, label: { type: 'string' }, relativePath: { type: 'string' }, discardChanges: { type: 'boolean' },
   action: { enum: ['run', 'stop', 'reset'] }, cursor: { type: 'integer', minimum: 0 }, consoleCursor: { type: 'integer', minimum: 0 },
   query: { type: 'string' }, library: { enum: ['permanent', 'project'] },
-  tags: { type: 'string' }, robloxId: { type: 'string' }, filePath: { type: 'string' },
+  tags: { type: 'string' }, robloxId: { type: 'string' }, filePath: { type: 'string' }, sourceProjectId: uuid, sourceAssetId: { type: 'string' },
 };
 const fields: Record<string, string[]> = {
   'uie.styles.list': [],
@@ -49,6 +49,7 @@ const fields: Record<string, string[]> = {
   'uie.assets.import': ['sessionId', 'revision', 'library', 'filePath'],
   'uie.document.export': ['operation', 'documentIds', 'canvasIds', 'taskId', 'mapId'],
   'uie.play.execute': ['source'],
+  'uie.assets.copy': ['sessionId', 'revision', 'sourceProjectId', 'sourceAssetId'],
   'uie.document.delete': ['sessionId', 'revision', 'target', 'discardChanges'],
 };
 const descriptions = [
@@ -65,7 +66,7 @@ const descriptions = [
   'Run, stop or reset preview. Run makes authoring read-only; stop returns to editing.',
   'Simulate button activation using stable ID; hidden/disabled buttons do not dispatch.',
   'Read bounded console/preview diagnostics since cursor; reports truncation.', 'Capture current canvas, or saved target as a static PNG using isolated rendering without changing current UI or executing scripts.',
-  'Search image assets; optional projectId selects source project, permanent library is global. Includes Roblox image ID. Apply using ui.assets.apply(nodeId,assetId) in code.execute.',
+  'Search image assets; optional projectId selects source project, permanent library is global. Includes Roblox image ID. Eggy requires ui.assets.bind(nodeId,assetId,{key=key,field=optionalField}) and GetAttribute. Roblox uses ui.assets.apply(nodeId,assetId).',
   'Get an image asset with preview and Roblox ID; optional projectId selects source project, permanent library is global.',
   'Save image asset metadata and its single Roblox ID. Omitted fields stay unchanged. Asset catalog changes are saved immediately and are not document undo operations.',
   'List current and recent projects by UUID without opening or switching projects; reports unavailable paths and duplicate UUIDs.',
@@ -73,7 +74,7 @@ const descriptions = [
   'Hover a runtime node by ID, or leave with id=null. No screen coordinates.',
   'Scroll a ScrollingFrame or enabled EUIListView by ID. Supply exactly one of to or delta in canvas pixels; to preserves unspecified axes. Returns clamped position and range.',
   'Roblox: drag id to targetId (local from/to 0–1, default centers), to alone on id, or canvasTo {x,y} in 1280×720 pixels. Full drag uses steps 1–32 (default 8). For screenshots between calls use phase down (optional from), move (endpoint, optional holdMs), up (optional endpoint) or cancel with same source id. No click. EUI requires local from/to, uses preview touch hit testing and reports actual list position and range. EUI does not support targetId, canvasTo or phase.',
-  'Import a local PNG/JPEG/WebP/GIF (up to 8 MiB) by absolute filePath into the current project or permanent image library. Saves immediately, without uploading or assigning a Roblox ID; not a document undo operation. Read fresh state after importing, then use ui.assets.apply(nodeId,assetId) in code.execute.',
+  'For Roblox and Mini only. Import a local PNG/JPEG/WebP/GIF (up to 8 MiB) by absolute filePath into the current project or permanent image library. Saves immediately, without uploading or assigning a Roblox ID; not a document undo operation. Read fresh state after importing, then use ui.assets.apply(nodeId,assetId) in code.execute.',
   'Export in edit mode. Roblox and Mini take no arguments and export the current snapshot including unsaved changes. Roblox requires configured image IDs and one Toolkit target. awaiting_studio still requires Studio confirmation and save. Eggy defaults to operation=plan (no writes): omit documentIds for the current design or supply saved project UI UUIDs for a batch. For task.candidates, ask which canvas to adopt and repeat plan with canvasIds mapping document UUIDs to selected canvas IDs. Review task.plan.adoptions and task.plan.repairs before apply. Repairs are included in planned uploads. Check target.mapId, task.taskId, warnings and blocked pages. Only with user authorization use operation=apply with taskId and mapId to upload baked skins and write UI and scripts. Use progress with the same IDs after submission or timeout. Use resume only for the original interrupted task, never resubmit blindly. For waitingSave, after the user confirms SE save and reopen, use verify-save with the same IDs to check the binding and all pending pages. This may retire previously authorized images. Does not publish.',
   'Launch UIEditor if needed and open an existing UIEditorWorkspace by absolute path. minimized defaults to true; false shows the window normally. Reuses the same workspace without reloading. Unsafe switches require human intervention to save and close the existing editor. Never discards changes or force-kills. Returns ready state including workspacePath.',
   'Permanently delete a saved UI and its two companion Luau scripts by UUID target in the current project or permanent library. Template deletion requires user request or agreement. Requires session/revision and stopped preview. Deleting the open UI clears the canvas; unsaved changes require discardChanges=true. No dialog or document undo.',
@@ -82,8 +83,9 @@ const descriptions = [
   'Save a node subtree by id as a named project style. Save referenced skin drafts first. Does not overwrite.',
   'Insert an editable copy of a named project style into parentId. Returns the new node id. Undoable.',
   'Run restricted Lua 5.4 against persistent read-only background UI instances across projects. Read skills/ui-cross-platform-migration/SKILL.md first. Supports multiple screenshots per call.',
+  'Copy a registered Roblox project or shared image by sourceProjectId and sourceAssetId into the current Eggy project. Reuses identical bytes. Saves immediately without uploading. Refresh session, then use ui.assets.bind(nodeId,assetId,{key=key,field=optionalField}) and read via GetAttribute in View.',
 ];
-export const definitions = [...toolNames.map((name, index) => ({ name, description: descriptions[index] + ' First use of this MCP or work in UIEditorWorkspace: call uie.docs.read({files:["AGENTS.PROJECT.md"]}), then task skills; reuse the same revision.', inputSchema: { type: 'object', properties: Object.fromEntries(fields[name].map(key => [key, name === 'uie.runtime.hover' && key === 'id' ? { type: ['string', 'null'] } : name === 'uie.runtime.drag' && key === 'steps' ? { type: 'integer', minimum: 1, maximum: 32 } : name === 'uie.document.list' && key === 'library' ? { enum: ['project', 'templates', 'permanent'] } : properties[key as keyof typeof properties]])), additionalProperties: false, required: name === 'uie.play.execute' ? ['source'] : fields[name].filter(key => name.startsWith('uie.styles.') || ['sessionId', 'revision', 'skinId'].includes(key) || (name === 'uie.assets.import' && ['library', 'filePath'].includes(key)) || (name === 'uie.runtime.batch' && key === 'steps') || (name === 'uie.code.execute' && ['language', 'source'].includes(key)) || (['uie.runtime.click', 'uie.runtime.hover', 'uie.runtime.scroll', 'uie.runtime.drag', 'uie.assets.get', 'uie.assets.configure'].includes(name) && key === 'id') || (name === 'uie.runtime.control' && key === 'action') || (name === 'uie.document.new' && key === 'name') || (name === 'uie.project.open' && key === 'path') || (name === 'uie.document.delete' && key === 'target')) } })), ...documentationDefinitions];
+export const definitions = [...toolNames.map((name, index) => ({ name, description: descriptions[index] + ' First use of this MCP or work in UIEditorWorkspace: call uie.docs.read({files:["AGENTS.PROJECT.md"]}), then task skills; reuse the same revision.', inputSchema: { type: 'object', properties: Object.fromEntries(fields[name].map(key => [key, name === 'uie.runtime.hover' && key === 'id' ? { type: ['string', 'null'] } : name === 'uie.runtime.drag' && key === 'steps' ? { type: 'integer', minimum: 1, maximum: 32 } : name === 'uie.document.list' && key === 'library' ? { enum: ['project', 'templates', 'permanent'] } : properties[key as keyof typeof properties]])), additionalProperties: false, required: name === 'uie.play.execute' ? ['source'] : fields[name].filter(key => name === 'uie.assets.copy' || name.startsWith('uie.styles.') || ['sessionId', 'revision', 'skinId'].includes(key) || (name === 'uie.assets.import' && ['library', 'filePath'].includes(key)) || (name === 'uie.runtime.batch' && key === 'steps') || (name === 'uie.code.execute' && ['language', 'source'].includes(key)) || (['uie.runtime.click', 'uie.runtime.hover', 'uie.runtime.scroll', 'uie.runtime.drag', 'uie.assets.get', 'uie.assets.configure'].includes(name) && key === 'id') || (name === 'uie.runtime.control' && key === 'action') || (name === 'uie.document.new' && key === 'name') || (name === 'uie.project.open' && key === 'path') || (name === 'uie.document.delete' && key === 'target')) } })), ...documentationDefinitions];
 
 export function validateTool(name: string, args: unknown) {
   if (name === 'uie.docs.read' || name === 'uie.docs.search') { validateDocumentationArgs(name, args); return; }
@@ -132,7 +134,8 @@ export function validateTool(name: string, args: unknown) {
     if (key === 'target') { validateTarget(value); continue; }
     if (key === 'documentIds') continue;
     if (key === 'steps' || ['to', 'from', 'delta'].includes(key) || (name === 'uie.runtime.hover' && key === 'id')) continue;
-    if (key === 'projectId') validateUUID(value);
+    if (key === 'projectId' || key === 'sourceProjectId') validateUUID(value);
+    if (key === 'sourceAssetId' && (typeof value !== 'string' || !value.trim() || value.length > 160)) throw Error('源图片资产 ID 无效。');
     if (definition.enum && !definition.enum.includes(value)) throw new Error(`参数 ${key} 无效。`);
     if (definition.type === 'integer') {
       if (typeof value !== 'number' || !Number.isSafeInteger(value) || (definition.minimum !== undefined && value < definition.minimum) || (definition.maximum !== undefined && value > definition.maximum)) throw new Error(`整数参数 ${key} 无效。`);

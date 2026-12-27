@@ -11,13 +11,13 @@ export interface SkinBinding { skinId: string; images: { imageId: string; key: s
 export interface SkinDraft { skin: Skin; base: string | null; removed?: true }
 export interface UINode {
   skinBinding?: SkinBinding;
+  assetBindings?: { assetId: string; key: string; field?: string }[];
   id: string;
   className: string;
   name: string;
   properties: Record<string, PropertyValue>;
   children: UINode[];
   imageAssetId?: string;
-  eggyImages?: Record<string, { id?: string; preview?: string; sha256: string; project: string; uri: string }>;
   limitToTextSize?: true;
   miniAction?: string;
 }

@@ -22,7 +22,6 @@ export const EggyRuntime: PlatformRuntime = {
 
 class EggySession extends LuaWorkerSession {
   private touch?: Touch;
-  private imageSources = new Map<string, UINode>();
 
   private local = new Map<string, string>();
   start(skins: SkinRender[] = []) {
@@ -37,8 +36,7 @@ class EggySession extends LuaWorkerSession {
     const { root, scripts } = this.frame.document;
     const nodes: Preview['nodes'] = [];
     const add = (source: UINode, parent: number) => {
-      const { children, eggyImages, skinBinding: _, ...node } = source;
-      if (eggyImages) this.imageSources.set(node.id, source);
+      const { children, skinBinding: _, assetBindings: _bindings, ...node } = source;
       const index = nodes.push({ ...node, parent, ...(attributes.has(node.id) && { attributes: Object.fromEntries(attributes.get(node.id)!) }) });
       children.forEach(child => add(child, index));
     };
@@ -101,23 +99,24 @@ class EggySession extends LuaWorkerSession {
   private async request(input: unknown): Promise<RuntimeFrame> {
     const result = await this.dispatch<Preview>(input);
     const tree: UINode[] = [];
+    const refs = new Map(result.nodes.map(n => [n.id, n.properties]));
     for (const { parent, ...node } of result.nodes) {
       if (tree.length ? !tree[parent - 1] : parent !== 0 || node.id !== this.frame.document.root.id) throw new Error('EUI 父级无效。');
-      const item: UINode = { ...node, children: [] };
-      for (const field of eggyFields) {
-        const png = this.local.get(node.properties[field] as string);
-        if (png) item.properties[field] = png;
-      }
-      const source = this.imageSources.get(node.id);
-      if (source?.eggyImages) {
-        for (const [field, binding] of Object.entries(source.eggyImages)) {
-          if (node.properties[field] === source.properties[field]) (item.eggyImages ??= {})[field] = binding;
-        }
-      }
+      const item: UINode = { ...node, properties: { ...node.properties }, children: [] };
+      for (const field of eggyFields) if (item.properties[field]) item.properties[field] = '';
       if (parent) tree[parent - 1].children.push(item);
       tree.push(item);
     }
     const document = strategy.validate({ ...this.frame.document, root: tree[0] });
+    for (const node of allNodes(document.root)) {
+      for (const field of eggyFields) {
+        const ref = refs.get(node.id)![field];
+        if (!ref) continue;
+        const png = this.local.get(ref as string);
+        if (!png) throw Error(node.name + '.' + field + ' 请用 GetAttribute 获取绑定图片。');
+        node.properties[field] = png;
+      }
+    }
     return this.frame = { document, disabled: tree.filter(n => n.properties.Disabled).map(n => n.id), logs: Object.values(result.logs).map(message => ({ kind: 'output', message })) };
   }
 }

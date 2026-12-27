@@ -86,10 +86,6 @@ function nodes.setProperties(id, properties)
         end
         node.properties[key] = clone(encoded)
         if key == "Image" then node.imageAssetId = nil end
-        if node.eggyImages and node.eggyImages[key] then
-            node.eggyImages[key] = nil
-            if not next(node.eggyImages) then node.eggyImages = nil end
-        end
     end
     changed()
 end
@@ -151,16 +147,40 @@ function scripts.set(kind, source)
     document.scripts[kind] = source; changed()
 end
 local assets, required = {}, nil
-function assets.apply(id, assetId)
+function assets.apply(id, assetId, field)
     local node = required(id)
-    assert(node.className == "ImageLabel" or node.className == "ImageButton", "Assets require an image node")
     local asset = assert(imageAssets[assetId], "Unknown image asset ID")
+    assert(node.className == "ImageLabel" or node.className == "ImageButton", "Assets require an image node")
     node.imageAssetId = asset.id
     node.properties.Image = asset.robloxId
     node.properties.BackgroundTransparency = 1
     node.properties.ScaleType = asset.usage == "tile" and "Tile" or "Fit"
     if asset.usage == "tile" then node.properties.TileSize = {x={scale=0,offset=27},y={scale=0,offset=27}} end
     changed()
+end
+function assets.bind(id, assetId, options)
+    local node = required(id)
+    local asset = imageAssets[assetId]
+    assert(asset and asset.eggy and assetId ~= "builtin:eggy:stud", "Expected a local Eggy image asset")
+    assert(type(options) == "table" and type(options.key) == "string", "Expected an image attribute key")
+    local bindings = node.assetBindings or {}
+    for _, item in ipairs(bindings) do
+        assert(item.key ~= options.key, "Image key already bound; unbind it first")
+    end
+    table.insert(bindings, {assetId=assetId, key=options.key, field=options.field})
+    node.assetBindings = bindings
+    changed()
+end
+function assets.unbind(id, key)
+    local node = required(id)
+    for i, item in ipairs(node.assetBindings or {}) do
+        if item.key == key then
+            table.remove(node.assetBindings, i)
+            if #node.assetBindings == 0 then node.assetBindings = nil end
+            changed()
+            return
+        end
+    end
 end
 local skinList
 local function skinApi(input)
@@ -321,7 +341,8 @@ function host.initialize(input)
             end
         end
     end
-    ui = table.freeze({ projectType = input.projectType, capabilities = input.capabilities, root = table.freeze({ id = document.root.id }), nodes = nodes, scripts = table.freeze(scripts), assets = table.freeze(assets), skins = input.skins and skinApi(input) })
+    local assetApi = input.projectType == "eggy" and {bind=assets.bind, unbind=assets.unbind} or {apply=assets.apply}
+    ui = table.freeze({ projectType = input.projectType, capabilities = input.capabilities, root = table.freeze({ id = document.root.id }), nodes = nodes, scripts = table.freeze(scripts), assets = table.freeze(assetApi), skins = input.skins and skinApi(input) })
     host.globals = { ui = ui, UDim = table.freeze(UDim), UDim2 = table.freeze(UDim2), Vector2 = table.freeze(Vector2), Color3 = table.freeze(Color3), Enum = table.freeze(Enum), typeof = function(item) return valueTypes[item] or type(item) end }
     return true
 end

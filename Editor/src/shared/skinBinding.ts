@@ -1,3 +1,4 @@
+import { studId } from './imageAssets';
 import { allNodes, type Skin, type SkinBinding, type SkinDraft, type UIDocument, type UINode, type Vector2 } from './uiDocument';
 
 export function references(document: UIDocument, file: string | null) {
@@ -19,20 +20,31 @@ export function exactKeys(value: unknown, keys: string[]) {
 export function skinId(id: string) {
   if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id) || /^(con|aux|nul|prn|com\d|lpt\d)$/i.test(id)) throw Error('皮肤或图片 ID 无效。');
 }
-export function checkBinding(node: UINode, binding: SkinBinding) {
-  exactKeys(binding, ['skinId', 'images']);
-  skinId(binding.skinId);
+export function checkBinding(node: UINode, binding = node.skinBinding) {
+  if (binding !== undefined) {
+    exactKeys(binding, ['skinId', 'images']);
+    skinId(binding.skinId);
+    if (!Array.isArray(binding.images) || !binding.images.length) throw Error('皮肤需要绑定至少一个键。');
+  }
+  if (node.assetBindings !== undefined && (!Array.isArray(node.assetBindings) || !node.assetBindings.length))
+    throw Error('原图需要绑定至少一个键。');
   const allowed = node.className === 'EUIButton' ? ['NormalImage', 'PressImage', 'DisableImage'] : node.className === 'EUIImage' ? ['Image'] : [];
-  if (!allowed.length || !Array.isArray(binding.images) || !binding.images.length) throw Error('皮肤需要绑定按钮或图片及至少一个键。');
+  if (!allowed.length) throw Error('图片属性需要绑定按钮或图片。');
   const keys = new Set<string>(), fields = new Set<string>();
-  for (const item of binding.images) {
-    exactKeys(item, item?.field === undefined ? ['imageId', 'key'] : ['imageId', 'key', 'field']);
-    const { imageId, key, field } = item;
-    skinId(imageId);
-    if (typeof key !== 'string' || !key.trim() || key.includes('\0') || key !== key.trim() || keys.has(key)) throw Error(`${node.name} 皮肤键为空或重复：${key}`);
+  for (const [id, items] of [['imageId', binding?.images], ['assetId', node.assetBindings]] as const) {
+    for (const item of items ?? []) {
+      exactKeys(item, item?.field === undefined ? [id, 'key'] : [id, 'key', 'field']);
+      if ('imageId' in item) skinId(item.imageId);
+      else if (typeof item.assetId !== 'string' || !item.assetId.trim() || item.assetId === studId || item.assetId.length > 160)
+        throw Error(node.name + ' 图片资产 ID 无效。');
+      checkKey(item.key, item.field);
+    }
+  }
+  function checkKey(key: string, field?: string) {
+    if (typeof key !== 'string' || !key.trim() || key.includes('\0') || key !== key.trim() || keys.has(key)) throw Error(`${node.name} 图片键为空或重复：${key}`);
     keys.add(key);
-    if (field === undefined) continue;
-    if (!allowed.includes(field) || fields.has(field) || node.properties[field] || node.eggyImages?.[field])
+    if (field === undefined) return;
+    if (!allowed.includes(field) || fields.has(field) || node.properties[field])
       throw Error(`${node.name}.${field} 不可用或有多个来源，请先解除原图片绑定。`);
     fields.add(field);
   }

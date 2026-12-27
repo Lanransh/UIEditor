@@ -106,7 +106,7 @@ function UploadStep({ editor, group, initial, index, total, next, onClose }: Pro
     <p>{group.name} · 第 {index + 1} / {total} 张</p>
     {d.info}
     {task?.receipt && <input aria-label="上传地址" readOnly value={task.receipt.uri} onFocus={event => event.target.select()} />}
-    <p>关闭不会撤销已发起的上传。内嵌图片地址需保存界面后才能保留。</p>
+    <p>关闭不会撤销已发起的上传。界面通过扩展属性引用图片。</p>
     <div className="new-interface-actions">{d.reconnect}
       <button type="button" disabled={busy || !target || waiting} onClick={submit}>{saved || task?.state === 'saveFailed' ? '重试保存地址'
         : task?.state === 'unknown' ? '继续查询' : waiting ? '正在上传…' : task ? '重试上传' : '上传图片'}</button>
@@ -180,11 +180,7 @@ export function EggyExportDialog({ editor, onClose }: Props) {
     const timer = setTimeout(submit, 1200);
     return () => clearTimeout(timer);
   }, [task, target, busy, d.error]);
-  const missing = !task && plan?.missing.length ? plan.missing.flatMap(g => {
-    if (!target?.overwrite) return [g];
-    const uses = g.uses.filter(u => u.field !== undefined);
-    return uses.length ? [{ ...g, uses }] : [];
-  }) : [];
+  const missing = !task && !target?.overwrite && plan ? plan.missing : [];
   const details = task?.plan ?? preview?.plan;
   const dialogBody = useRef<HTMLDivElement>(null);
   useEffect(() => { dialogBody.current?.scrollTo(0, 0); }, [task?.state, d.error, verification]);
@@ -202,7 +198,7 @@ export function EggyExportDialog({ editor, onClose }: Props) {
       {target && !task && <section>
         <strong>导出准备</strong>
         {target.overwrite && <p>请在 SE 打开普通 UI 画布。将自动预检并上传皮肤成图。</p>}
-        <p>将提交画布与交互脚本。重复导出时由 Kit 核对画布和属性归属。内嵌图片上传后请另行保存界面。</p>
+        <p>将提交画布与交互脚本。重复导出时由 Kit 核对画布和属性归属。原图和皮肤通过扩展属性交付。</p>
       </section>}
       {target && !waiting && <section>
         <strong>{target.saveVerification === 'reopen' ? '保存核验' : '图片回收'}</strong>
@@ -235,7 +231,7 @@ export function EggyExportDialog({ editor, onClose }: Props) {
       <ExportDetails task={task} plan={details} mapId={target?.mapId} document={editor.document} />
       {missing.length ? <MissingImages busy={busy} offline={!target} onClose={onClose}
         images={missing.map((group, i) => ({ key: String(i), dataUrl: group.preview, name: group.name,
-          nodePaths: group.uses.map(use => use.path), blocked: group.blocked }))}
+          nodePaths: group.uses.map(use => use.path) }))}
         onUpload={i => setUploads([missing[i]])} onAll={() => setUploads(missing)}>{d.reconnect}</MissingImages> : null}
     </div>
     {!missing.length &&

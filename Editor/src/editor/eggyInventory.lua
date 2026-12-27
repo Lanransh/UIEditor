@@ -14,7 +14,7 @@ local function make(kind, parent, name, x, y, w, h, props)
     return world:CreateUnit(kind, props)
 end
 local function box(parent, name, x, y, w, h, color)
-    return make("EUIImage", parent, name, x,y,w,h, {Image="official://image/11017", Color=color})
+    return make("EUIImage", parent, name, x,y,w,h, {Color=color})
 end
 local function label(parent, name, x,y,w,h, text, size, color, gradient)
     local props = {Text=text, FontSize=size, TextColor=color, TextHorizontalAlignment=1, TextVerticalAlignment=1}

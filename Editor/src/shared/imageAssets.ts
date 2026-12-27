@@ -46,23 +46,30 @@ export function eggyUri(value: string) {
   if (typeof value !== 'string' || (value && !/^(official:\/\/image\/[1-9]\d*|custom:\/\/[A-Za-z0-9_-]+)$/.test(value))) throw new Error('请填写 official://image/数字 或 custom://资源标识。');
   return value;
 }
-export function validateEggyImages(value: unknown, properties: object) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('蛋仔图片绑定无效。');
-  for (const [key, item] of Object.entries(value)) {
-    if (!eggyFields.includes(key) || !Object.hasOwn(properties, key) || !item || typeof item.project !== 'string'
-      || typeof item.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256)
-      || (item.id !== undefined && (typeof item.id !== 'string' || !item.id || item.id.length > 160))
-      || (item.preview !== undefined && (typeof item.preview !== 'string' || !/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/.test(item.preview)))
-      || Object.keys(item).some(k => !['id','project','sha256','uri','preview'].includes(k))) throw new Error('蛋仔图片绑定无效。');
-    eggyUri(item.uri);
+export function checkEggyImageFields(node: UINode, path = node.name) {
+  if (Object.hasOwn(node, 'eggyImages')) throw Error(path + ' 含旧 eggyImages，请用 ui.assets.bind 或 ui.skins.bind 重新绑定。');
+  for (const field of eggyFields) {
+    if (Object.hasOwn(node.properties, field) && node.properties[field] !== '')
+      throw Error(path + '.' + field + ' 不允许直接写入图片，请绑定扩展属性并用 GetAttribute 取图。');
   }
 }
+
+export function checkEggyImageScripts(scripts: UIDocument['scripts']) {
+  for (const [kind, source] of Object.entries(scripts)) {
+    const match = /(?:["']|\[=*\[)\s*(?:custom:\/\/|official:\/\/|rbxassetid:\/\/|skin:\/\/|data:image\/|builtin:eggy:stud)/i.exec(source);
+    if (match) throw Error(kind + ' 第 ' + source.slice(0, match.index).split('\n').length + ' 行含直接图片地址，请用 GetAttribute 取图。');
+  }
+}
+
 export function applyImageAsset(node: UINode, asset: ImageAsset, defaults = true, field = eggyFields.find(k => Object.hasOwn(node.properties, k))): UINode {
   if (node.className.startsWith('EUI')) {
-    if (!asset.eggy || !field || !eggyFields.includes(field) || !Object.hasOwn(node.properties, field)) throw new Error('选中的控件没有此图片属性。');
-    const { project, sha256, uri } = asset.eggy;
-    return { ...node, properties: { ...node.properties, [field]: asset.id === studId && node.className === 'EUIImage' ? studId : uri },
-      eggyImages: { ...node.eggyImages, [field]: { id: asset.id, project, sha256, uri, preview: asset.previewImage.dataUrl } } };
+    if (!asset.eggy || asset.id === studId || !['EUIImage', 'EUIButton'].includes(node.className) || !field || !Object.hasOwn(node.properties, field))
+      throw Error('请在图片或按钮上绑定自有原图，Stud 仅用于皮肤。');
+    const bindings = node.assetBindings ?? [];
+    const existing = bindings.find(item => item.field === field);
+    if (existing) return { ...node, assetBindings: bindings.map(item => item === existing ? { ...item, assetId: asset.id } : item) };
+    const key = ({ Image: '图片', NormalImage: '正常图片', PressImage: '按下图片', DisableImage: '禁用图片' } as Record<string, string>)[field];
+    return { ...node, assetBindings: [...bindings, { assetId: asset.id, key, field }] };
   }
   if (!['ImageLabel', 'ImageButton'].includes(node.className)) throw new Error('图片资产只能应用到 ImageLabel 或 ImageButton。');
   return { ...node, imageAssetId: asset.id, properties: {
@@ -74,17 +81,11 @@ export function applyImageAsset(node: UINode, asset: ImageAsset, defaults = true
 export function resolveImageAssets(document: UIDocument, assets: ImageAsset[]): UIDocument {
   const index = new Map(assets.map(asset => [asset.id, asset]));
   const visit = (node: UINode): UINode => {
-    let resolved = node;
-    for (const [field, ref] of Object.entries(node.eggyImages ?? {})) {
-      const current = ref.id && index.get(ref.id);
-      if (current && current.eggy && (ref.sha256 !== current.eggy.sha256 || ref.uri !== current.eggy.uri || ref.project !== current.eggy.project))
-        resolved = applyImageAsset(resolved, current, false, field);
-    }
     const asset = node.imageAssetId ? index.get(node.imageAssetId) : undefined;
     const children = node.children.map(visit);
     const imageChanged = asset && node.properties.Image !== asset.robloxId;
-    if (!imageChanged && children.every((child, index) => child === node.children[index])) return resolved;
-    return { ...(imageChanged ? applyImageAsset(node, asset, false) : resolved), children };
+    if (!imageChanged && children.every((child, index) => child === node.children[index])) return node;
+    return { ...(imageChanged ? applyImageAsset(node, asset, false) : node), children };
   };
   const root = visit(document.root);
   return root === document.root ? document : { ...document, root };

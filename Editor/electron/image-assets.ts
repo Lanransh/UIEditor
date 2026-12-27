@@ -127,6 +127,20 @@ export class ImageAssetStore {
     }
     return [...assets.values()];
   }
+  async copyToProject(source: ImageAsset) {
+    const { previewImage } = source;
+    const hash = createHash('sha256').update(Buffer.from(previewImage.dataUrl.split(',')[1], 'base64')).digest('hex');
+    const store = this.projectStore();
+    const id = randomUUID().replaceAll('-', '');
+    const assetId = await withCatalog(store.root, async () => {
+      const match = (await store.list()).find(asset => asset.eggy?.sha256 === hash);
+      if (match) return match.id;
+      await store.import({ id, platform: 'roblox', library: 'project', name: source.name, tags: source.tags,
+        previewImage, robloxId: '', usage: 'image' });
+      return id;
+    });
+    return { assetId, reused: assetId !== id, uploaded: false };
+  }
   async importFile(library: ImageLibrary, path: string): Promise<ImageAsset> {
     if (typeof path !== 'string' || !isAbsolute(path)) throw new Error('请提供本地图片的绝对路径。');
     await regular(path);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Project } from '../shared/project';
 import { documentLocation, type DocumentAPI, type DocumentLibrary } from '../shared/documents';
-import { findNode, updateNode, type PropertyValue, type UIDocument, type UINode } from '../shared/uiDocument';
+import { allNodes, findNode, updateNode, type PropertyValue, type UIDocument, type UINode } from '../shared/uiDocument';
 import { useEditorHistory } from '../history/useEditorHistory';
 import { useHistoryShortcuts } from '../history/useHistoryShortcuts';
 import { adaptedDocument, updateMargins } from './eggyAdapt';
@@ -89,18 +89,15 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
     if (runtime.active) {
       if (!runtime.ready || operating.current) return;
       try {
-        strategy.validate({ ...inspectionDocument, root: updateNode(inspectionDocument.root, id, node => property === 'Name'
+        const inspection = structuredClone(inspectionDocument);
+        if (strategy.mode === 'eggy') for (const node of allNodes(inspection.root))
+          for (const key of eggyFields) if (node.properties[key]) node.properties[key] = '';
+        strategy.validate({ ...inspection, root: updateNode(inspection.root, id, node => property === 'Name'
           ? { ...node, name: value as string }
           : { ...node, properties: { ...node.properties, [property]: value } }) });
         setError('');
         void runtime.setProperty(id, property, value);
       } catch (cause) { setError(cause instanceof Error ? cause.message : '编辑失败'); }
-    } else if (strategy.mode === 'eggy' && eggyFields.includes(property)) {
-      editNode(id, node => {
-        const eggyImages = { ...node.eggyImages };
-        delete eggyImages[property];
-        return { ...node, eggyImages, properties: { ...node.properties, [property]: value } };
-      });
     } else if (strategy.mode === 'eggy' && (property === 'Position' || property === 'Size')) {
       const current = findNode(preview.root, id)!;
       editNode(id, node => ({ ...node, properties: updateMargins(preview, { ...current, properties: { ...current.properties, [property]: value } }).properties }));
