@@ -29,7 +29,7 @@ export async function sendEggy(request: EggyRequest): Promise<EggyTask> {
 export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], project: string, target?: EggyTarget, known = new Map<string, string>()) {
   if (target && usesEggyView(document.scripts.source) && (!target.overwrite || target.viewProtocol !== 1))
     throw Error('请升级 Kit 以支持 CUIView v1，再导出界面。');
-  const bound = allNodes(document.root).some(n => n.skinBinding || n.assetBindings);
+  const bound = allNodes(document.root).some(n => n.imageResources?.length || n.skinBinding || n.assetBindings);
   if (!target?.skinAttributes) return prepareEggy(document, assets, project, known);
   let renders: SkinRender[] = [];
   if (bound) {

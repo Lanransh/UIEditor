@@ -47,8 +47,15 @@ function convert(value: PropertyValue, kind: string, path: string): JSONValue {
   if (kind === 'udim2') { const size = value as UDim2; return { UDim2: [udim(size.x, path), udim(size.y, path)] }; }
   return value as JSONValue;
 }
-export function createRobloxImportPackage(source: unknown): RobloxImportPackage {
+export function createRobloxImportPackage(source: unknown, assets: ImageAsset[] = []): RobloxImportPackage {
   const document = robloxStrategy.validate(source);
+  const attributes: Record<string, JSONValue> = {};
+  for (const image of document.root.imageResources ?? []) {
+    const id = image.kind === 'image' && assets.find(a=>a.id===image.assetId)?.robloxId;
+    if (!id || !/^rbxassetid:\/\/[1-9][0-9]*$/.test(id) || image.key==='UIEditorNodeId')
+      throw Error('资源键冲突或缺少 Roblox 资源 ID：'+image.key);
+    attributes[image.key]={String:id};
+  }
   function build(node: UINode, path: string): RobloxModel {
     if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(node.name)) throw new Error(`${path}：导入节点名只支持英文、数字和下划线，且须以字母开头。`);
     if (new Set(node.children.map(child => child.name)).size !== node.children.length) throw new Error(`${path} 存在同名子节点，脚本路径有歧义。`);
@@ -78,7 +85,7 @@ export function createRobloxImportPackage(source: unknown): RobloxImportPackage 
       children.push({ name, className: 'UITextSizeConstraint', properties: limit, attributes: {}, children: [] });
     }
     return { name: node.name, className: node.className, properties,
-      attributes: { UIEditorNodeId: { String: node.id } }, children };
+      attributes: { ...(node===document.root && attributes), UIEditorNodeId: { String: node.id } }, children };
   }
   const interaction = document.scripts.source.replace(/\r+\n|\r/g, '\n').replace(
     /(FX\.Class\(\s*["'][A-Za-z_][A-Za-z0-9_]*["']\s*,\s*)["']FCUICompClass["']/, '$1"CUIView"');

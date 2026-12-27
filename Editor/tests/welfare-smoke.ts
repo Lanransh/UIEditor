@@ -49,7 +49,7 @@ try {
     return result.nodes[0].id;
   }
   async function shot(name: string) {
-    const result = await callTool('uie.debug.screenshot', {}, discovery);
+    const result = await callTool('uie.debug.screenshot', { imageFormat: 'png' }, discovery);
     assert.equal(result.content[0].type, 'image');
     await writeFile(join(output, name + '.png'), Buffer.from(result.content[0].data!, 'base64'));
   }

@@ -17,8 +17,8 @@ export async function requestEditor(name: string, args: Record<string, unknown>,
   if (!Number.isInteger(discovery.port) || discovery.port < 1 || discovery.port > 65535 || typeof discovery.token !== 'string') throw new Error('无效的桥接发现文件。');
   const response = await fetch(`http://127.0.0.1:${discovery.port}/call`, {
     method: 'POST', headers: { authorization: `Bearer ${discovery.token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ name, arguments: args, playOwner: name === 'uie.play.execute' ? playOwner : undefined }),
-    signal: AbortSignal.timeout(name === 'uie.play.execute' ? 65000 : name === 'uie.document.export' ? 145000 : name === 'uie.project.open' ? 45000 : 15000),
+    body: JSON.stringify({ name, arguments: args, playOwner: name === 'uie.execute' ? 'script:' + (process.env.UIE_CLIENT_ID || playOwner) : name === 'uie.play.execute' ? playOwner : undefined }),
+    signal: AbortSignal.timeout(name === 'uie.execute' ? 180000 : name === 'uie.play.execute' ? 65000 : name === 'uie.document.export' ? 145000 : name === 'uie.project.open' ? 45000 : 15000),
   }).catch(error => {
     if (error.cause?.code === 'ECONNREFUSED') throw new EditorUnavailable('UIEditor 桥接未运行。');
     throw new Error(`无法连接编辑器。${manualIntervention}`, { cause: error });

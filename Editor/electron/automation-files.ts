@@ -59,7 +59,11 @@ export async function saveInterface(projectPath: string, target: unknown, docume
       finally { await handle.close(); }
     }
     await commitSkins?.();
-  } catch (error) { await Promise.all(created.map(path => unlink(path))); throw error; }
+  } catch (error) {
+    await Promise.all(created.map(path => unlink(path)));
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw Error('[DOCUMENT_ALREADY_EXISTS] 目标文件已存在，禁止覆盖。更新当前界面请省略 relativePath。', { cause: error });
+    throw error;
+  }
   return { path: file, document };
 }
 export async function openInterface(projectPath: string, target: unknown, library: 'project' | 'templates' = 'project', mode?: ProjectManifest['mode']) {

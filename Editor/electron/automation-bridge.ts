@@ -19,7 +19,7 @@ export async function startBridge(discoveryPath: string, dispatch: (request: Aut
         response.end(JSON.stringify({ ok: true, value: activeMode() }));
         return;
       }
-      if (!toolNames.includes(input.name) || !input.arguments || typeof input.arguments !== 'object' || Array.isArray(input.arguments)) throw new Error('无效的 MCP 请求。');
+      if ((input.name !== 'uie.execute' && !toolNames.includes(input.name)) || !input.arguments || typeof input.arguments !== 'object' || Array.isArray(input.arguments)) throw new Error('无效的 MCP 请求。');
       validateTool(input.name, input.arguments);
       // A background script may wait for animation. Keep the foreground editor responsive to other clients.
       const play = input.name === 'uie.play.execute';

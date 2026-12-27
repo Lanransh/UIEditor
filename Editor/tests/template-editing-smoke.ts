@@ -107,7 +107,7 @@ try {
   assert.equal((await state()).relativePath, '奖励/RewardCard/RewardCard.json');
   assert.deepEqual((await readDocument(templatePath)).scripts, beforeRename.scripts);
   await page.screenshot({ path: join(root, 'template-workspace.png') });
-  const picture = await raw('uie.debug.screenshot'); assert.ok(!picture.isError);
+  const picture = await raw('uie.debug.screenshot', { imageFormat: 'png' }); assert.ok(!picture.isError);
   await writeFile(join(root, 'template-editing.png'), Buffer.from(picture.content[0].data, 'base64'));
   // Saving a snapshot onto the active template must also update its saved baseline.
   await mutate('uie.scripts.set', { source: '-- snapshot onto original' });

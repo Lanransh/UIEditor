@@ -115,8 +115,8 @@ export class ToolkitClient {
       ['message', 'name', 'scriptPath', 'sourceClass', 'deliveryId'].some(key => typeof task[key as keyof RobloxImportTask] !== 'string')) throw new Error('Toolkit 导入任务响应无效。');
     return task;
   }
-  async submit(id: string, source: unknown): Promise<RobloxImportTask> {
-    const payload = createRobloxImportPackage(source);
+  async submit(id: string, source: unknown, assets: import('../src/shared/imageAssets').ImageAsset[] = []): Promise<RobloxImportTask> {
+    const payload = createRobloxImportPackage(source, assets);
     if (Buffer.byteLength(JSON.stringify(payload)) > 8 * 1024 * 1024) throw new Error('导入包超过 8 MiB。');
     return this.validateTask(await this.exchange('/ui-editor/submit', this.target(id), payload));
   }

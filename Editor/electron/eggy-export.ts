@@ -101,7 +101,7 @@ function attributeMap(rows: AttributeRow[], nodes?: UINode[]) {
   const result = new Map<string, Record<string, string>>();
   for (const row of rows) {
     const { nodeId, attributes } = row;
-    if (typeof nodeId !== 'string' || result.has(nodeId) || (nodes && !nodes.some(n => n.id === nodeId && ['EUIButton', 'EUIImage'].includes(n.className)))
+    if (typeof nodeId !== 'string' || result.has(nodeId) || (nodes && !nodes.some(n => n.id === nodeId && ['EUIRootNode', 'EUIButton', 'EUIImage'].includes(n.className)))
       || Object.keys(row).length !== 2 || !attributes || typeof attributes !== 'object' || Array.isArray(attributes) || !Object.keys(attributes).length)
       throw Error('无效或重复的 Attribute 节点：' + nodeId);
     for (const [key, uri] of Object.entries(attributes)) {
@@ -149,8 +149,9 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
           if (!target.nativeSkin) throw Error('请升级 Kit 以支持静态皮肤。');
           const node = nodes.find(n => n.id === id);
           const attrs = attributes.find(row => row.nodeId === id)?.attributes;
+          const page = attributes.find(row => row.nodeId === root.id)?.attributes;
           for (const [field, key] of Object.entries(fields)) {
-            if (!node || !attrs || !Object.hasOwn(attrs, key) || node.properties[field] ||
+            if (!node || (!Object.hasOwn(attrs ?? {}, key) && !Object.hasOwn(page ?? {}, key)) || node.properties[field] ||
                 !(node.className === 'EUIImage' ? field === 'Image' :
                   node.className === 'EUIButton' && ['NormalImage', 'PressImage', 'DisableImage'].includes(field)))
               throw Error(id + ' / ' + key + ' 原生图片字段冲突 ' + field);

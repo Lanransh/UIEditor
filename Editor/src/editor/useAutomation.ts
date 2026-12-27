@@ -1,4 +1,5 @@
 import { skinSaveHistory } from './skinSaveHistory';
+import { canvasPointer, type Press } from './PlayPreview';
 import type { MouseAction } from '../shared/runtime-mouse';
 import { documentLocation } from '../shared/documents';
 import { useEffect, useRef } from 'react';
@@ -21,10 +22,13 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
   const lastError = useRef<string | null>(null);
   const documentId = useRef(editor.document.id);
   const assetsSignature = useRef('');
+  const ai = useRef<{current?:string;last?:string}>({});
+  const readSession = useRef('');
   useEffect(() => {
     if (!window.automation) return;
     let alive = true;
     const exportEggy = createEggyExport();
+    const pointer: {current: Press|null} = {current:null};
     const handle = async (request: AutomationRequest & { requestId?: string }): Promise<any> => {
       const { editor: e, files: f } = current.current;
       const a = request.arguments, h = e.history.inspect();
@@ -33,7 +37,11 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
       if (documentId.current !== h.state.id) { documentId.current = h.state.id; sessionId.current = crypto.randomUUID(); }
       const stamp = () => ({ sessionId: sessionId.current, revision: e.history.inspect().revision });
       const guard = request.name === 'uie.document.export' ? { sessionId: sessionId.current, revision: h.revision } : a;
-      const verify = (revision = guard.revision) => { if (!alive || guard.sessionId !== sessionId.current || revision !== e.history.inspect().revision || signature !== JSON.stringify(current.current.editor.inspectImages())) throw new Error('编辑会话、资产配置或 revision 已变化，请重新读取状态。'); };
+      const verify = (revision = guard.revision) => {
+        if (!alive || guard.sessionId !== sessionId.current) throw Error('[EDITOR_SESSION_MISMATCH] 请用 uie.editor.get_state 的 sessionId，不要用 runtimeSessionId。');
+        if (revision !== e.history.inspect().revision) throw Error('[REVISION_MISMATCH] 当前 revision 为 ' + e.history.inspect().revision + '，请重新读取状态。');
+        if (signature !== JSON.stringify(current.current.editor.inspectImages())) throw Error('[ASSET_CONFIG_CHANGED] 图片配置已变化，请重新读取状态。');
+      };
       const writable = () => { verify(); if (e.runtime.inspect().sessionId || e.runtime.active || e.busy) throw new Error('当前正在运行或处理操作，请停止后编辑。'); };
       const resolved = () => resolveImageAssets(e.history.inspect().state, e.inspectImages());
       const dirty = () => e.hasDocument && JSON.stringify(resolved()) !== f.saved();
@@ -52,6 +60,16 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
           try { return await window.automation.invoke('project:open', { path: a.path, requestId: request.requestId }); }
           finally { f.busy(false); }
         }
+        if (request.name === 'uie.skins.list') {
+          if (e.strategy.mode === 'roblox') throw Error('当前工程不支持皮肤。');
+          const result = await window.imageAssets.skins(h.state.skinDrafts);
+          if (!result.ok) throw Error(result.error);
+          const query = String(a.query ?? '').toLowerCase();
+          const items = result.value.entries.filter(({ skin, removed }) => !removed && skin.name.toLowerCase().includes(query));
+          const offset = integer(a.offset, 0, 0, 10000), limit = integer(a.limit, 50, 1, 200);
+          return { ...stamp(), total: items.length, nextOffset: offset + limit < items.length ? offset + limit : null, errors: result.value.errors,
+            skins: items.slice(offset, offset + limit).map(({ skin: { id, name, size, images } }) => ({ id, name, size, images: images.map(({ id, name }) => ({ id, name })) })) };
+        }
         if (request.name === 'uie.styles.list') {
           const items = await listStyles(e.projectId);
           return { ...stamp(), styles: items.map(({ name, node }) => ({ name, nodeName: node.name, className: node.className })) };
@@ -60,6 +78,87 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
           writable(); f.busy(true);
           try { return { ...await exportEggy(e, a, sessionId.current, verify), ...stamp() }; }
           finally { f.busy(false); }
+        }
+        if (request.name === 'script.status') {
+          const operation=String(a.operation);
+          if (operation==='完成'||operation==='失败') ai.current={last:ai.current.current};
+          else if(operation!=='state') ai.current={...ai.current,current:operation};
+          window.dispatchEvent(new CustomEvent('uie:script-status',{detail:a}));
+          return true;
+        }
+        if (request.name === 'script.pointer') {
+          verify();
+          const board=e.runtime.artboard.current;
+          if(!board || !e.runtime.active || e.strategy.mode==='mini') throw Error('需要支持坐标的运行画布。');
+          const input=(phase:'down'|'move'|'up'|'hover',point:{x:number;y:number})=>{
+            verify();
+            if(!Number.isFinite(point?.x)||!Number.isFinite(point?.y)||point.x<0||point.y<0||point.x>=board.offsetWidth||point.y>=board.offsetHeight)
+              throw Error('坐标超出画布。');
+            return canvasPointer(board,e.runtime,e.strategy.mode==='eggy',pointer,()=>{},phase,point);
+          };
+          const v=a.value as any;
+          try {
+            if(a.action==='click') {await input('down',v);return await input('up',v);}
+            if(a.action==='hover') return await input('hover',v);
+            if(a.action==='drag') {
+              const center=(target:string|{x:number;y:number})=>{
+                if(typeof target!=='string') return target;
+                const box=board.querySelector<HTMLElement>('[data-node-id="'+CSS.escape(target)+'"]')?.getBoundingClientRect();
+                if(!box) throw Error('拖动目标不可见。');
+                const bounds=board.getBoundingClientRect();
+                return {x:(box.x+box.width/2-bounds.x)*board.offsetWidth/bounds.width,
+                  y:(box.y+box.height/2-bounds.y)*board.offsetHeight/bounds.height};
+              };
+              const from=center(v.from),to=center(v.to);
+              const {steps=12,duration=0.25,holdMs=0}=v;
+              if(!Number.isInteger(steps)||steps<1||steps>32||![duration,holdMs].every(n=>Number.isFinite(n)&&n>=0)||duration*1000+holdMs>9000) throw Error('拖动参数无效。');
+              await input('down',from);
+              if(holdMs) await new Promise(r=>setTimeout(r,holdMs));
+              for(let i=1;i<=steps;i++) {
+                await new Promise(r=>setTimeout(r,duration*1000/steps));
+                await input('move',{x:from.x+(to.x-from.x)*i/steps,y:from.y+(to.y-from.y)*i/steps});
+              }
+              return await input('up',to);
+            }
+            if(a.action==='down'||a.action==='move'||a.action==='up') return await input(a.action,v??pointer.current?.point);
+          } catch(error) {
+            pointer.current=null;
+            await e.runtime.cancelMouse();
+            throw error;
+          }
+        }
+        if (request.name === 'script.snapshot') {
+          const view = a.design ? h.state : e.runtime.inspect().frame?.document ?? h.state;
+          const activeTab = document.querySelector('.workspace-tabs [aria-pressed=true]')?.textContent;
+          return { ...state(), document: e.hasDocument ? view : null, selectedId: e.selected.id, busy: e.busy,
+            activeTab, ai:ai.current, writable:readSession.current!==sessionId.current };
+        }
+        if (request.name === 'script.style') return (await listStyles(e.projectId)).find(s => s.name === a.name)?.node;
+        if (request.name === 'script.rename') {
+          writable();
+          if (dirty() && (a.target as any).documentId===h.state.id) throw Error('当前界面未保存。');
+          f.busy(true);
+          try {
+            const result=await window.automation.invoke('file:rename',a);
+            if(result.current) { f.reset(result.document,result.path); sessionId.current=crypto.randomUUID(); }
+            return {...result.target,name:result.document.name};
+          } finally { f.busy(false); }
+        }
+        if (request.name === 'script.history') {
+          writable();
+          if (a.action === 'close') {
+            if (dirty() && a.discardChanges !== true) throw Error('请先保存界面。');
+            await window.automation.invoke('file:new'); verify(); f.clear(); sessionId.current = crypto.randomUUID();
+          } else if (a.action === 'undo') e.history.undo();
+          else if (a.action === 'redo') e.history.redo();
+          return stamp();
+        }
+        if (request.name === 'script.commit') {
+          writable();
+          if (!e.hasDocument || (a.document as UIDocument).id !== h.state.id) throw Error('当前文档已切换。');
+          const next = e.strategy.validate(a.document);
+          if (!a.dryRun) e.history.execute(documentCommand(String(a.label ?? 'AI 编辑'), () => next, e.strategy));
+          return stamp();
         }
         if (!e.hasDocument && !['uie.editor.get_state', 'uie.editor.get_capabilities', 'uie.document.list', 'uie.document.delete', 'uie.document.new', 'uie.document.open', 'uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import', 'uie.assets.copy', 'uie.debug.get_diagnostics'].includes(request.name)) throw new Error('请先新建或打开界面。');
         if (e.strategy.mode === 'eggy' && ['uie.assets.configure', 'uie.assets.import'].includes(request.name)) {
@@ -70,7 +169,9 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
             if (e.strategy.mode === 'roblox') throw Error('当前工程不支持皮肤。');
             return await window.automation.invoke('skins:preview', { ...a, drafts: h.state.skinDrafts });
           }
-          case 'uie.runtime.batch': return { ...await executeRuntimeBatch(a, handle, () => current.current.editor.runtime.inspect().frame, verify, () => current.current.editor.runtime.inspect().interaction), ...state() };
+          case 'uie.runtime.batch':
+            lastError.current = null;
+            return { ...await executeRuntimeBatch(a, handle, () => current.current.editor.runtime.inspect().frame, verify, () => current.current.editor.runtime.inspect().interaction), ...state() };
           case 'uie.editor.get_state': return { ...state(), ...(a.detail === 'full' ? { document: e.hasDocument ? resolved() : null } : { nodeCount: e.hasDocument ? allNodes(h.state.root).length : 0 }) };
           case 'uie.assets.search': case 'uie.assets.get': {
             const assets = await e.refreshImages();
@@ -81,7 +182,7 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
             const query = String(a.query ?? '').toLowerCase();
             const matches = assets.filter(asset => (a.library === undefined || asset.library === a.library) && `${asset.name} ${asset.tags}`.toLowerCase().includes(query));
             const offset = integer(a.offset, 0, 0, 10000), limit = integer(a.limit, 50, 1, 200);
-            return { ...stamp(), assets: matches.slice(offset, offset + limit).map(({ previewImage: _, ...asset }) => ({ ...asset })), total: matches.length, nextOffset: offset + limit < matches.length ? offset + limit : null };
+            return { ...stamp(), assets: matches.slice(offset, offset + limit).map(({ previewImage, ...asset }) => ({ ...asset,path:[asset.folder,previewImage.name].filter(Boolean).join('/') })), total: matches.length, nextOffset: offset + limit < matches.length ? offset + limit : null };
           }
           case 'uie.assets.copy': case 'uie.assets.import': {
             if (e.assetConfigurationDirty && request.name === 'uie.assets.copy') throw Error('请先保存或放弃图片资产属性修改。');
@@ -89,7 +190,7 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
             try {
               const copying = request.name === 'uie.assets.copy';
               const asset = copying
-                ? await window.automation.invoke('assets:copy', { sourceProjectId: a.sourceProjectId, sourceAssetId: a.sourceAssetId })
+                ? await window.automation.invoke('assets:copy', { sourceProjectId: a.sourceProjectId, sourceProjectPath: a.sourceProjectPath, sourceAssetId: a.sourceAssetId })
                 : await window.automation.invoke('assets:import', { library: a.library, filePath: a.filePath });
               const assets = await e.refreshImages();
               assetsSignature.current = JSON.stringify(assets); sessionId.current = crypto.randomUUID();
@@ -122,7 +223,7 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
               if (result.error) { lastError.current = result.error; return { ...stamp(), success: false, ...result }; }
               const before = JSON.stringify(h.state), after = JSON.stringify(result.document);
               if (!a.dryRun) e.history.execute(documentCommand(String(a.label ?? 'AI 执行代码'), () => result.document, e.strategy));
-              return { ...stamp(), success: true, changed: before !== after, dryRun: !!a.dryRun, logs: result.logs, operationCount: result.operationCount, nodeCount: allNodes(result.document.root).length };
+              return { ...stamp(), success: true, changed: before !== after, wouldChange: before !== after, applied: !a.dryRun && before !== after, dryRun: !!a.dryRun, logs: result.logs, operationCount: result.operationCount, nodeCount: allNodes(result.document.root).length };
             } finally { f.busy(false); }
           }
           case 'uie.scripts.get': return { ...stamp(), scripts: a.kind === undefined ? h.state.scripts : { [String(a.kind)]: h.state.scripts[a.kind as 'source' | 'integration'] } };
@@ -173,7 +274,10 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
             try {
               const result = request.name.endsWith('new') ? { document: e.strategy.createDocument(String(a.name ?? '')), path: null } : await window.automation.invoke('file:open', a);
               verify(); if (request.name.endsWith('new')) await window.automation.invoke('file:new');
-              f.reset(result.document, result.path); documentId.current = result.document.id; sessionId.current = crypto.randomUUID(); return state();
+              const next = a.scriptCopy ? {...result.document,name:a.copyName??result.document.name,id:crypto.randomUUID()} : result.document;
+              f.reset(next, result.path); documentId.current = next.id; sessionId.current = crypto.randomUUID();
+              readSession.current = a.scriptRead ? sessionId.current : '';
+              return state();
             } finally { f.busy(false); }
           }
           case 'uie.document.save': {
@@ -182,7 +286,9 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
               const document = await e.refreshSavedDocument(), revision = e.history.inspect().revision;
               const committed = await skinSaveHistory(document, e.history);
               verify(revision);
-              const result = await window.automation.invoke('file:save', { document, relativePath: a.relativePath }); verify(revision);
+              const copy = request.name === 'uie.document.save' && a.scriptCopy === true;
+              const result = await window.automation.invoke('file:save', { document: copy ? { ...document, id: crypto.randomUUID(), name: String(a.copyName) } : document, relativePath: a.relativePath, copy }); verify(revision);
+              if (copy) { f.reset(result.document, result.path); documentId.current = result.document.id; sessionId.current = crypto.randomUUID(); return state(); }
               committed?.(result.document);
               f.markSaved(result.document, result.path); return state();
             } finally { f.busy(false); }
@@ -207,9 +313,13 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
             } finally { f.busy(false); }
           }
           case 'uie.runtime.control': {
+            pointer.current=null;
             verify(); let result;
             if (a.action === 'stop') { result = await e.runtime.stop(); }
-            else if (a.action === 'run') { writable(); result = await e.startRuntime(); }
+            else if (a.action === 'run') {
+              if (e.runtime.inspect().sessionId) throw Error('[RUNTIME_ALREADY_RUNNING] 预览已运行，reset 后可直接操作，无需再次 run。');
+              writable(); result = await e.startRuntime();
+            }
             else if (a.action === 'reset') { if (!e.runtime.inspect().sessionId) throw new Error('没有运行会话。'); result = await e.runtime.reset(); }
             else throw new Error('不支持的运行操作。');
             return { ...state(), result, runtimeSessionId: e.runtime.inspect().sessionId, frameSequence: e.runtime.inspect().sequence };
@@ -254,15 +364,22 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
               }
               const error = canvas.querySelector('[data-skin-error]');
               if (error) throw Error(error.textContent ?? '皮肤预览失败。');
+              await Promise.all([document.fonts.ready, ...Array.from(canvas.querySelectorAll('img[src]'), img => (img as HTMLImageElement).decode())]);
+              await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+              if (!alive || !canvas.isConnected) throw Error('画布已关闭。');
               const rect = canvas.getBoundingClientRect();
-              return await window.automation.invoke('screenshot', { rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, zoom: Number(canvas.dataset.zoom) });
+              return await window.automation.invoke('screenshot', { imageFormat: a.imageFormat, rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, zoom: Number(canvas.dataset.zoom) });
             } finally { window.dispatchEvent(new Event('uie:screenshot-end')); }
           }
           default: throw new Error('不支持的工具。');
         }
       } catch (error) { lastError.current = String(error); throw error; }
     };
-    const unsubscribe = window.automation.onRequest(handle);
+    const unsubscribe = window.automation.onRequest(async request => {
+      const result = await handle(request);
+      if (request.name !== 'uie.debug.get_diagnostics' && result?.success !== false && result?.result?.ok !== false) lastError.current = null;
+      return result;
+    });
     return () => { alive = false; unsubscribe(); };
   }, []);
 }

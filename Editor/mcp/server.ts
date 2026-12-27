@@ -1,4 +1,5 @@
 import { createInterface } from 'node:readline';
+import { Worker } from 'node:worker_threads';
 import { basename, dirname, join } from 'node:path';
 import { developmentTypes, platformDirectory } from '../electron/project-types';
 import { pathToFileURL } from 'node:url';
@@ -7,6 +8,11 @@ import { EditorUnavailable, openEditor, requestEditor } from './editor-launch';
 import { loadDocumentation } from './documentation';
 import { documentationInstructions } from '../src/shared/documentation';
 
+export const scriptTools = [
+  { name: 'uie.execute', description: 'Run Lua 5.4 with editor.ui and named background UIs. Read AGENTS.PROJECT.md and skills/ui-script-api/SKILL.md via uie.docs.read first. Start with return editor.state().',
+    inputSchema: { type: 'object', properties: { source: { type: 'string', minLength: 1, maxLength: 65536 } }, required: ['source'], additionalProperties: false } },
+  ...definitions.filter(tool => tool.name.startsWith('uie.docs.')),
+];
 export { definitions } from '../src/shared/automation-tools';
 async function docs(discoveryPath: string) {
   let mode: unknown;
@@ -21,24 +27,51 @@ async function docs(discoveryPath: string) {
   // Re-read the small package so a switch or reconnect cannot reuse a stale snapshot.
   return loadDocumentation(platformDirectory(root, mode ?? 'roblox'), undefined, mode ?? 'roblox', join(root, '..', 'ai-docs'));
 }
+async function executeScript(args: Record<string, unknown>, discoveryPath: string) {
+  try { return await requestEditor('uie.execute',args,discoveryPath); }
+  catch (error) {
+    if (!(error instanceof EditorUnavailable)) throw error;
+    // Probe the first yielded operation in the same sandbox. Never launch by text matching.
+    const worker=new Worker(join(import.meta.dirname,'..','native-bin','play-worker.cjs'),
+      {workerData:{source:args.source,script:true},resourceLimits:{maxOldGenerationSizeMb:128}});
+    let first;
+    try {
+      first=await new Promise<any>((resolve,reject)=>{
+        const timer=setTimeout(()=>reject(error),3000);
+        worker.once('message',resolve);
+        worker.once('error',reject);
+        worker.once('exit',()=>{clearTimeout(timer);reject(error);});
+      });
+    } finally {await worker.terminate();}
+    const [op,group,method,path,options]=first.args??[];
+    if (first.method!=='script'||op!=='library'||group!=='project'||method!=='open')
+      throw Error('请先启动编辑器，或将 editor.project.open(path) 作为首次调用。');
+    await openEditor({path,minimized:options?.minimized},discoveryPath);
+    return requestEditor('uie.execute',args,discoveryPath);
+  }
+}
 export async function callTool(name: string, args: Record<string, unknown>, discoveryPath: string): Promise<{
   content: Array<{ type: string; text?: string; mimeType?: string; data?: string }>;
   structuredContent?: unknown;
 }> {
   validateTool(name, args);
   const result = { value: name === 'uie.docs.read' ? (await docs(discoveryPath)).read(args) : name === 'uie.docs.search' ? await (await docs(discoveryPath)).search(args)
+    : name === 'uie.execute' ? await executeScript(args,discoveryPath)
     : name === 'uie.project.open' ? await openEditor(args, discoveryPath) : await requestEditor(name, args, discoveryPath) };
-  if (name === 'uie.play.execute') {
+  if (name === 'uie.play.execute' || name === 'uie.execute') {
     const { images, ...summary } = result.value;
     return { ...(summary.error ? { isError: true } : {}), content: [
       { type: 'text', text: JSON.stringify(summary) },
-      ...images.map((data: string) => ({ type: 'image', mimeType: 'image/png', data })),
+      ...images.map((data: string, i: number) => ({ type: 'image', mimeType: summary.screenshots[i].mimeType ?? 'image/png', data })),
     ], structuredContent: summary };
   }
   if (name === 'uie.skins.preview') return { content: result.value.previews.flatMap(({ png, ...info }: { png: string }) => [
     { type: 'text', text: JSON.stringify(info) }, { type: 'image', mimeType: 'image/png', data: png },
   ]) };
-  if (result.value?.png) return { content: [{ type: 'image', mimeType: 'image/png', data: result.value.png }, { type: 'text', text: JSON.stringify(result.value.metadata) }] };
+  if (name === 'uie.debug.screenshot') {
+    const { metadata, data, png } = result.value;
+    return { content: [{ type: 'image', mimeType: metadata.mimeType ?? 'image/png', data: data ?? png }, { type: 'text', text: JSON.stringify(metadata) }] };
+  }
   if (name === 'uie.assets.get' && result.value?.asset?.previewImage) {
     const { previewImage, ...asset } = result.value.asset;
     const match = /^data:(image\/[^;]+);base64,(.+)$/.exec(previewImage.dataUrl);
@@ -59,8 +92,8 @@ export async function serve(discoveryPath: string) {
     try {
       request ??= JSON.parse(line); if (request.id === undefined) return;
       let result: unknown;
-      if (request.method === 'initialize') result = { protocolVersion: request.params?.protocolVersion ?? '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'ui-editor', version: '0.1.0' }, instructions: documentationInstructions + ' Before authoring, identify projectType with uie.editor.get_state and follow uie.editor.get_capabilities for that platform.' };
-      else if (request.method === 'tools/list') result = { tools: definitions };
+      if (request.method === 'initialize') result = { protocolVersion: request.params?.protocolVersion ?? '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'ui-editor', version: '0.1.0' }, instructions: documentationInstructions + ' Read skills/ui-script-api/SKILL.md and use uie.execute with return editor.state().' };
+      else if (request.method === 'tools/list') result = { tools: scriptTools };
       else if (request.method === 'ping') result = {};
       else if (request.method === 'tools/call') {
         try { result = await callTool(request.params.name, request.params.arguments ?? {}, discoveryPath); }

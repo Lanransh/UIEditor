@@ -101,7 +101,7 @@ try {
   assert.equal(caps.runtime.language, 'lua');
   assert.ok(caps.nodeTypes.includes('EUIButton'));
   assert.ok(caps.imageAssets.tools.includes('uie.assets.copy'));
-  const from = { sourceProjectId: first.manifest.id, sourceAssetId: imported.asset.id };
+  const from = { sourceProjectId: first.manifest.id, sourceProjectPath: first.path, sourceAssetId: imported.asset.id };
   const beforeCopy = await state();
   const missing = await raw('uie.assets.copy', { ...from, sourceAssetId: 'missing', sessionId: beforeCopy.sessionId, revision: beforeCopy.revision });
   assert.equal(missing.isError, true);
@@ -193,15 +193,59 @@ try {
   const live = (await call('uie.nodes.get', { id: icon.id, view: 'runtime' })).node;
   assert.ok(live.properties.Image === selected.previewImage.dataUrl);
   await mutate('uie.runtime.control', { action: 'stop' });
+  const scripted = await call('uie.execute', {source:`
+    local asset=editor.assets.copy("${imported.asset.id}",{project=${JSON.stringify(first.path)}})
+    assert(asset.reused)
+    local u=editor.ui
+    u:new("RootImages")
+    u:setImage("DefaultIcon","Placeholder.png")
+    assert(u:getImage("DefaultIcon").assetId==asset.assetId)
+    u:setImage("SelectedIcon","${alt.assetId}")
+    local icon=u:create("EUIImage",{name="Icon"})
+    icon:setImage("DefaultIcon")
+    u:setScript("source",[[
+      local View={}
+      function View:Ctor(root)
+        local icon=assert(root:FindFirstChild("Icon"))
+        assert(icon.Image==root:GetAttribute("DefaultIcon"))
+        icon.Image=assert(root:GetAttribute("SelectedIcon"))
+      end
+      return View
+    ]])
+    u:setScript("integration","local root,view=... view:Ctor(root)")
+    u:save()
+    u:reload()
+    u:run()
+    local value=u:find("Icon"):get("Image")
+    u:stop()
+    return value`});
+  assert.equal(scripted.result,selected.previewImage.dataUrl,scripted.error);
+  for(const source of [
+    'editor.ui:setImage("DefaultIcon",function() error("must not run") end)',
+    'editor.ui:setImage("DefaultIcon",{skinId="x",imageId="y"})',
+  ]){
+    const conflict=await raw('uie.execute',{source});
+    assert.match(conflict.structuredContent.error,/Key 冲突.*普通图片/);
+  }
+  assert.equal((await call('uie.execute',{source:'return editor.ui:getImage("DefaultIcon")'})).result.assetId,copy.assetId);
+  const pageDoc=(await state()).document;
+  const baked=await page.evaluate(doc=>window.imageAssets.skinImages(doc),pageDoc);
+  assert.ok(baked.ok);
+  const packet=eggyBatch([await prepareEggy(pageDoc,rendered.value,eggy.manifest.id,new Map(),baked.value)]).documents[0];
+  assert.deepEqual(packet.native,{[pageDoc.root.children[0].id]:{Image:'DefaultIcon'}});
+  assert.equal(packet.attributes[0].nodeId,pageDoc.root.id);
+  assert.deepEqual(Object.keys(packet.attributes[0].attributes).sort(),['DefaultIcon','SelectedIcon']);
   await app.close(); app = undefined;
 
   // Real cold start through stdio, using the persisted launch configuration, not Playwright.
   coldStarted = true;
-  const cold = await call('uie.project.open', { path: other.path });
+  assert.equal((await raw('uie.execute',{source:'if false then editor.project.open("ignored") end return editor.state()'})).isError,true);
+  const cold = (await call('uie.execute',{source:'return editor.project.open('+JSON.stringify(other.path)+')'})).result;
   coldPid = JSON.parse(await readFile(discovery, 'utf8')).pid;
   assert.ok(Number.isInteger(coldPid) && coldPid !== process.pid);
   assert.equal(cold.workspacePath, other.path);
   assert.equal(cold.minimized, true);
+  assert.equal((await call('uie.execute',{source:'return editor.project.current()'})).result.workspacePath,other.path);
   assert.equal((await state()).workspacePath, other.path);
   const duplicate = await call('uie.project.open', { path: other.path });
   assert.equal(duplicate.reused, true); assert.equal(duplicate.minimized, true);

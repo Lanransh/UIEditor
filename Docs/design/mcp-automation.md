@@ -1,6 +1,14 @@
 # MCP 自动化
 
-## 架构与工程能力
+## 脚本入口
+
+工具目录公开 `uie.execute`、`uie.docs.read`、`uie.docs.search`。完整参数见[统一脚本设计](../implementation/MCP改造设计.md)，可执行示例见[脚本 API 技能](../../ai-docs/skills/ui-script-api/SKILL.md)。首次执行可传 `{"source":"return editor.state()"}`。冷启动时第一条实际调用必须为 `editor.project.open(path)`。Lua 自动化、Luau 制作片段与平台运行脚本各自隔离。
+
+工作台底栏显示 AI 操作和当前视图，展开可查看主界面尺寸及后台对象。后台默认只读，重新连接需复用客户端身份。界面图片在根节点按英文 Key 统一登记，普通图片和程序贴图跨类型重名拒绝，同类可以更新。用 `node:setImage(nil,field)` 解绑，`ui:removeImage(key)` 删除未被静态引用的登记，原始素材保留。
+
+## 兼容调用与内部实现
+
+以下旧名称用于说明存量客户端和桥接协议。新脚本直接调用 editor 命名空间和 UI 方法，宿主管理会话及版本。
 
 制作前先用 `uie.styles.list({})` 查询当前工程的样式名称、节点名和类型，未打开界面也能查询。已有关闭按钮必须复用，除非用户明确要求重做。`uie.styles.insert` 接收 name 和 parentId，返回新节点 id，插入可撤销。`uie.styles.save` 接收 name 和已有节点 id，只新增样式，重名拒绝。两项写操作要求当前 sessionId 和 revision，停止运行后执行。保存样式不保存界面，不携带脚本，引用的皮肤草稿须先随界面保存。
 
@@ -64,7 +72,7 @@ get_capabilities 省略参数或 detail="full" 保持完整能力返回；detail
 
 nodes.get/find 可传 compact=true，JSON 节点摘要仅保留 id/name/className，省略重复 path/parentId；get 仍保留属性、图片引用、children 和截断信息，find 保留分页。文本树不受 compact 影响。省略或传 false 保持原返回。
 
-固定工具包含 docs.read/search、editor.get_state/get_capabilities、nodes.get/find、code.execute、play.execute、scripts.get/set、document.list/new/open/save/delete/export、runtime.control/click/hover/scroll/drag/batch、debug.get_diagnostics/screenshot、assets.search/get/configure/import 和 project.list/open，均带 uie 前缀。不提供选中节点、MCP undo/redo 或制作代码内部的历史 API。尚未新建或打开界面时，get_state 返回 nodeCount=0，full 详情的 document 为 null；状态同时返回 projectId、projectName 和当前 documentId（无文档时为 null），当前文件 library、库内 relativePath 和 mode（edit/unsaved），以及绝对路径 workspacePath、agentWorkspacePath、gameDesignPath 和 gameDesignExists；文档编辑、保存、运行及当前画布截图要求先新建或打开界面。图片查询、配置、本地导入和 ui.assets.apply 见 [图片资产](image-assets.md)。
+固定工具包含 docs.read/search、editor.get_state/get_capabilities、nodes.get/find、code.execute、play.execute、scripts.get/set、document.list/new/open/save/delete/export、runtime.control/click/hover/scroll/drag/batch、debug.get_diagnostics/screenshot、assets.search/get/configure/import/copy、skins.list/preview 和 project.list/open，均带 uie 前缀。不提供选中节点、MCP undo/redo 或制作代码内部的历史 API。尚未新建或打开界面时，get_state 返回 nodeCount=0，full 详情的 document 为 null；状态同时返回 projectId、projectName 和当前 documentId（无文档时为 null），当前文件 library、库内 relativePath 和 mode（edit/unsaved），以及绝对路径 workspacePath、agentWorkspacePath、gameDesignPath 和 gameDesignExists；文档编辑、保存、运行及当前画布截图要求先新建或打开界面。图片查询、配置、本地导入和 ui.assets.apply 见 [图片资产](image-assets.md)。
 
 scripts.get 读取交互代码 source、接入代码 integration，可用 kind 指定其中一份，省略时读取两份。scripts.set 要求 sessionId/revision，可传 source、integration 或同时传两者，未传字段保持原值。源码长度及结构校验沿用文档边界；语法错误允许保存并在运行时反馈。运行中禁止修改源码。code.execute 内的 ui.scripts.get/set 仍可将源码与节点修改组合提交。
 
@@ -84,23 +92,27 @@ minimized 默认 true，正常窗口保留任务栏入口并最小化；false �
 
 ## 工程与保存文件的只读目标
 
-project.list 从当前工程和最近工程记录重新读取 project.json，返回工程 UUID、名称、是否当前工程，以及不可用记录和重复 UUID 问题，不扫描磁盘、不切换工程。显式 projectId 只解析已登记且 UUID 唯一的工程；未登记工程需先在 App 或通过 project.open 打开。省略 projectId 使用当前打开工程，不自动选择最近工程。工程移动后重新打开即可更新位置；同一 UUID 对应多个位置时显式查询报冲突。
+project.list 从当前工程和最近工程记录重新读取 project.json，返回工程 UUID、名称、path、mode、是否当前工程，以及不可用记录和重复 UUID 问题，不扫描磁盘、不切换工程。显式 projectId 只解析已登记且 UUID 唯一的工程；未登记工程需先在 App 或通过 project.open 打开。省略 projectId 使用当前打开工程，不自动选择最近工程。工程移动后重新打开即可更新位置；同一 UUID 对应多个位置时只传 ID 报冲突。document.list 和 assets.search/get 可同时传 projectPath，assets.copy 用 sourceProjectPath，均须与登记的 ID 和 path 精确匹配。
 
-document.list 接收 projectId?、library?、offset?、limit?，默认读取当前工程 project 库；templates 是当前/指定工程模板库，permanent 是全局永久UI库且不接受 projectId。返回 interfaces 的 documentId、名称、库内相对路径、问题，以及 total/nextOffset，默认 50 条、最多 200 条；不返回文档内容、图片或脚本。界面 ID 沿用保存定义中的 UUID，不增加路径身份或修改已有文件。损坏文件或旧格式中的非 UUID 界面 ID 单独标明问题，不自动修改文件；同一库内多个文件 UUID 相同时标明问题并拒绝按 ID 读取。跨库、跨工程的相同界面 ID 由目标范围区分。
+document.list 接收 projectId?、projectPath?、library?、offset?、limit?，默认读取当前工程 project 库；templates 是当前/指定工程模板库，permanent 是全局永久UI库且不接受 projectId。返回 interfaces 的 documentId、名称、库内相对路径、问题，以及 total/nextOffset，默认 50 条、最多 200 条；不返回文档内容、图片或脚本。界面 ID 沿用保存定义中的 UUID，不增加路径身份或修改已有文件。损坏文件或旧格式中的非 UUID 界面 ID 单独标明问题，不自动修改文件；同一库内多个文件 UUID 相同时标明问题并拒绝按 ID 读取。跨库、跨工程的相同界面 ID 由目标范围区分。
 
 nodes.get/find、scripts.get 和 debug.screenshot 共用可选 target：`{projectId?,library?,documentId}`。省略 target 读取当前画布（包括未保存修改）；传 target 读取磁盘保存版本，library 默认 project，省略 projectId 使用当前工程。永久库全局读取，不要求打开工程，也不接受 projectId。文件目标不接受 view=runtime；读取不激活工程、不打开文档、不改变会话、dirty 或历史。空白画布或 Hub 中仍可读取有明确来源的保存文件。返回规范化 target，保存文件结果不提供可用于编辑的 sessionId/revision。
 
 目标文件在主进程按 UUID 查找、校验，不接受任意文件路径；库根禁止符号链接，遍历跳过链接。图片引用使用来源工程与永久图片库解析；永久UI只使用永久图片及文件内快照。assets.search/get 增加 projectId?，省略使用当前工程，library=permanent 是全局；不通过查询改变资产配置。
 
-保存文件截图使用独立隐藏、不可聚焦窗口，复用 DocumentPreview 渲染器，等待图片、字体和绘制完成。输出固定 1280×720 PNG（规范化 Windows DPI）、来源 target 和 view=saved-design；不执行文档脚本、不影响前台画布。未传 target 的截图保持现有视口与缩放行为。写入工具及 runtime.control/click、debug.get_diagnostics、get_capabilities 继续绑定当前会话，不接受跨工程目标。
+保存文件截图使用独立隐藏、不可聚焦窗口，复用 DocumentPreview 渲染器，等待图片、字体和绘制完成。输出固定 1280×720 画面（规范化 Windows DPI）、来源 target 和 view=saved-design；不执行文档脚本、不影响前台画布。未传 target 的截图保持现有视口与缩放行为。写入工具及 runtime.control/click、debug.get_diagnostics、get_capabilities 继续绑定当前会话，不接受跨工程目标。
+
+当前画布和已保存目标的 `uie.debug.screenshot({imageFormat})`，以及 Play 的 `obj:screenshot(label, format)` 默认使用 auto。对同一帧比较质量 80 的 JPEG 和 PNG，只传较小者，等大保留 PNG。可指定 jpg、jpeg 或 png。按 MCP 图片块的 mimeType 解码，元数据 bytes 是编码后的文件字节数。精确像素检查指定 png。截图压缩不改变坐标、源贴图、皮肤烘焙和导出。
 
 ## Play 跨工程后台实例
 
-`uie.play.execute({source})` 在 App 已启动时执行一段受限 Lua 5.4。AI 用 `uie.docs.read({files:["skills/ui-cross-platform-migration/SKILL.md"]})` 读取[迁移流程和完整对象接口](../../ai-docs/skills/ui-cross-platform-migration/SKILL.md)。详细设计见 [UI Play 方案](../implementation/UIPlay跨工程多实例脚本API方案.md)。
+每个实例以文件的设计画布为准，窗口、渲染、指针边界和截图共用 state() 返回的 width 和 height。
+
+`uie.play.execute({source})` 在 App 已启动时执行一段受限 Lua 5.4。AI 用 `uie.docs.read({files:["skills/ui-cross-platform-migration/SKILL.md"]})` 读取[迁移流程](../../ai-docs/skills/ui-cross-platform-migration/SKILL.md)。调用方法见 [Play 参考](../../ai-docs/skills/ui-cross-platform-migration/references/play.md)。详细设计见 [UI Play 方案](../implementation/UIPlay跨工程多实例脚本API方案.md)。
 
 每个 stdio 服务进程有独立的实例命名空间。操作脚本执行完即释放，具名对象可跨调用取回。每个对象使用来源平台的运行管理器、已保存文档和资源快照，以独立隐藏窗口处理预览、交互和截图。创建和重新加载不激活工程，不生成图片 meta。前台编辑、撤销和运行会话保持独立。脚本正常结束不释放实例，显式 destroy、stdio 正常 EOF 或 App 退出时释放。异常强杀服务后新进程不能接管旧实例。
 
-操作步骤按调用顺序生效，失败保留已完成的截图及交互。返回首个文本块和 structuredContent 给出结果、错误与截图元数据，后续 PNG 块按调用顺序排列。签名、输入能力、资源上限和示例以随包 Skill 为准。用 `npm run test:play` 验证独立临时工程、三平台运行、跨调用状态、真实截图像素、客户端隔离及清理。
+操作步骤按调用顺序生效，失败保留已完成的截图及交互。返回首个文本块和 structuredContent 给出结果、错误与截图元数据，后续图片块按调用顺序排列。签名、输入能力、资源上限和示例以随包 Skill 为准。用 `npm run test:play` 验证独立临时工程、三平台运行、跨调用状态、真实截图像素、客户端隔离及清理。
 
 ## 稳定鼠标接口
 
@@ -128,6 +140,10 @@ runtime.batch 接收同名鼠标步骤，支持 dispatched/reason 预期；asser
 
 ## 运行与文件
 
+前台操作使用编辑器 sessionId 和最新 revision。reset 直接重启运行副本，后续可以点击。编辑会话、修订号、操作中图片变化和重复启动分别返回带错误码的提示。lastError 记录最近一次失败，下一次成功的前台请求清除它，读取诊断本身不清除。code.execute 的 wouldChange 描述模拟差异，applied 只表示已经修改编辑状态，不表示保存。
+
+蛋仔和 Mini 可用 uie.skins.list 按 query、offset、limit 查询皮肤和当前草稿的图片名称及 ID，区别于 styles.list 的已保存样式。
+
 工作区 AI 入口位于 UIEditorWorkspace 根目录，agentWorkspacePath 与 workspacePath 相同。界面保存为同目录 `.json`、`.view.luau`、`.example.luau`，脚本允许文件工具直接修改；Run/Save 前读取并合并磁盘更新，同一部分双侧修改冲突时拒绝覆盖。MCP 的 scripts.get/set 继续支持内存脚本编辑及撤销；外部文件编辑不属于撤销事务。Roblox 导出格式保持不变。
 
 
@@ -151,13 +167,13 @@ AI 优先一次取得关键节点 ID，再提交带明确预期的验证批次�
 及保存重开后的结果，不为每次点击重复截图。需要运行态截图时让批次停在该状态，
 截图后再继续另一批次。截图与保存重开保持独立，属性断言不能替代视觉检查。
 
-只有编辑和运行状态；运行中禁止设计修改和历史操作。run/stop/reset 与用户工具栏共用运行控制，click 与用户按钮共用事件入口，不可见或禁用时返回未分发原因。运行副本与日志不保存、不进入历史。运行错误结束会话，保留日志并恢复编辑。诊断分别提供运行日志及 App 控制台游标，各最多保留 500 条并报告截断。截图切回界面页、等待绘制，捕获实际画布视口，隐藏选择装饰与提示，返回 PNG 尺寸和缩放；它不是 Roblox 设备渲染结果。
+只有编辑和运行状态；运行中禁止设计修改和历史操作。run/stop/reset 与用户工具栏共用运行控制，click 与用户按钮共用事件入口，不可见或禁用时返回未分发原因。运行副本与日志不保存、不进入历史。运行错误结束会话，保留日志并恢复编辑。诊断分别提供运行日志及 App 控制台游标，各最多保留 500 条并报告截断。截图切回界面页、等待绘制，捕获实际画布视口，隐藏选择装饰与提示，返回截图尺寸和缩放；它不是 Roblox 设备渲染结果。
 
 当前画布截图在主进程转发请求前临时关闭后台节流，让隐藏或最小化窗口中的绘制等待正常完成；成功、失败或超时后还原原设置。捕获使用 stayHidden/stayAwake，不主动恢复窗口或抢焦点；保存文件的独立隐藏窗口截图同样显式使用这两个选项。`npm run test:screenshot` 使用隔离工程验证前台、隐藏、最小化的设计及运行截图、运行状态更新后的实际像素、窗口状态与文档不变，以及截图失败后的节流还原和后续调用。
 
 document.open 接受 interfaces 内的 relativePath，或 UUID target，二者互斥；target 只允许当前工程 project/templates。模板必须显式指定 mode=edit（原件）或 copy（未保存副本）。编辑原件绑定实际文件位置并保留文档与既有节点 ID，复用 code.execute、scripts.set 和 App 历史。
 
-document.save 无路径时保存当前绑定的项目 UI 或模板原件；带 relativePath 时在 interfaces 独占新建，不覆盖。模板原件保存使用打开时的文件内容版本检查外部修改、移动或删除，发生冲突时保留画布修改并报错；成功后更新版本。路径检查越界与符号链接。切换未保存界面需先保存或显式 discardChanges；MCP 不弹系统文件对话框，不自动放弃修改。
+document.save 无路径时保存当前绑定的项目 UI 或模板原件；带 relativePath 时，解析后与当前绑定项目文件一致则更新该文件，其余路径在 interfaces 独占新建，不覆盖。模板原件保存使用打开时的文件内容版本检查外部修改、移动或删除，发生冲突时保留画布修改并报错；成功后更新版本。路径检查越界与符号链接。切换未保存界面需先保存或显式 discardChanges；MCP 不弹系统文件对话框，不自动放弃修改。
 
 document.delete 接收 sessionId、revision、UUID target 和可选 discardChanges。仅删除当前工程的
 project/templates 或全局 permanent 库 UI；不接受跨工程删除。模板原件删除须由用户提出或同意。

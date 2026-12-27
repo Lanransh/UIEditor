@@ -13,8 +13,9 @@ import { createProject, describeError, openProject, RecentProjects } from './pro
 import type { Project, Result, RecentProjectView } from '../src/shared/project';
 import { readDocument, writeDocument, safeFileName, listDocumentAssets, openDocumentAsset, moveDocumentAsset, deleteDocumentAsset, listTemplateFolders, templateFolderPath, documentAssetDirectory, documentBundlePath, saveDocumentBundle, checkPermanentDocument } from './documents';
 import { projectStrategy, robloxStrategy } from '../src/editor/roblox';
+import { getCapabilities } from '../src/editor/automationCapabilities';
+import { encodeScreenshot } from './screenshot';
 import { PlayManager } from './play';
-import { adaptedDocument } from '../src/editor/eggyAdapt';
 import { RuntimeManager } from './runtime/manager';
 import { RuntimeError } from './runtime/platform';
 import { ToolkitClient } from './toolkit';
@@ -23,7 +24,8 @@ import { getNode, nodeTree, findNodes, integer } from '../src/shared/automation'
 import { documentLocation } from '../src/shared/documents';
 import { startBridge } from './automation-bridge';
 import { executeCode, getCodeAdapter } from './code-executor';
-import { openInterface, saveInterface, fileVersion } from './automation-files';
+import { adaptedDocument } from '../src/editor/eggyAdapt';
+import { interfacePath, openInterface, saveInterface, fileVersion } from './automation-files';
 import { createCodexMcpSettingsStore } from './codex-mcp-settings.cjs';
 import { createCursorMcpSettingsStore } from './cursor-mcp-settings.cjs';
 import { skinLibrary, prepareSkinSave } from './skins';
@@ -116,7 +118,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       batch.next?.(null);
       if (batch.preview && !batch.preview.isDestroyed()) batch.preview.destroy();
     }
-    async function savedScreenshot(document: UIDocument, target: object, assets: ImageAsset[]) {
+    async function savedScreenshot(document: UIDocument, target: object, assets: ImageAsset[], format: unknown) {
       const preview = new BrowserWindow({ width: 1280, height: 720, useContentSize: true, show: false, skipTaskbar: true, focusable: false,
         webPreferences: { preload: join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false } });
       preview.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -132,7 +134,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         await Promise.all([preview.loadURL(url.href), ready]);
         const captured = await preview.webContents.capturePage({ x: 0, y: 0, width: 1280, height: 720 }, { stayHidden: true, stayAwake: true });
         const image = captured.resize({ width: 1280, height: 720, quality: 'best' });
-        return { png: image.toPNG().toString('base64'), metadata: { width: image.getSize().width, height: image.getSize().height, zoom: 1, target, view: 'saved-design' } };
+        const { data, mimeType, bytes } = encodeScreenshot(image, format);
+        return { data, metadata: { ...image.getSize(), mimeType, bytes, zoom: 1, target, view: 'saved-design' } };
       } finally { if (timer) clearTimeout(timer); previews.delete(preview.webContents); preview.destroy(); }
     }
     async function bakeScreenshot(document: UIDocument, bake: BakePreviewConfig, snapshotAssets?: ImageAsset[], batch?: SkinBatch): Promise<Buffer> {
@@ -194,7 +197,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       return { ...library, boundFile };
     }
     function hasSkins(document: UIDocument) {
-      return (document.skinDrafts?.length || allNodes(document.root).some(node => node.skinBinding));
+      return (document.skinDrafts?.length || document.root.imageResources?.some(r=>r.kind==='skin') || allNodes(document.root).some(node => node.skinBinding));
     }
     async function checkSources(document: UIDocument) {
       if (hasSkins(document)) checkReferences(document.root, (await skinLibrary(skinWorkspace())).entries.map(e => e.skin));
@@ -202,8 +205,13 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     async function prepareSources(document: UIDocument) {
       const bound = allNodes(document.root).filter(node => node.assetBindings);
       const skins = hasSkins(document);
-      if (!skins && !bound.length) return { document, commitSkins: undefined };
+      const originals = document.root.imageResources?.filter(item=>item.kind==='image') ?? [];
+      if (!skins && !bound.length && !originals.length) return { document, commitSkins: undefined };
       const assets = await imageStore().list();
+      for (const item of originals) {
+        if (!assets.some(asset=>asset.id===item.assetId && (document.format!=='eggy-ui'||asset.eggy)))
+          throw Error(item.key+' 缺少原图 '+item.assetId+'，请先重新绑定。');
+      }
       for (const node of bound) for (const item of node.assetBindings!) {
         if (!assets.some(asset => asset.id === item.assetId && asset.eggy))
           throw Error(node.name + ' / ' + item.key + ' 缺少原图 ' + item.assetId + '，请先重新绑定。');
@@ -270,17 +278,55 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       }
     }
     const runtimeDirectory = join(__dirname, app.isPackaged ? '../../native-bin' : '../native-bin');
-    const play = new PlayManager(source, runtimeDirectory, async options => {
-      const { project, document: saved } = await reader.playSource(options);
+    const play = new PlayManager(source, runtimeDirectory, async (options, draft) => {
+      const { project, document: saved, relativePath, version } = draft ?? await reader.playSource(options);
       const { mode, id } = project.manifest;
       const assets = await new ImageAssetStore(runtime, project.path, permanentImages, mode === 'eggy' ? { project: id, stud } : undefined).list(true);
-      const document = adaptedDocument(resolveImageAssets(projectStrategy(mode).validate(saved), assets), { width: 1280, height: 720 });
-      const skins = mode === 'eggy' ? await renderBindings(document, assets, project.path) : [];
-      return { project, document, assets, skins };
+      const document = adaptedDocument(resolveImageAssets(projectStrategy(mode).validate(saved), assets));
+      const skins = mode !== 'roblox' ? await renderBindings(document, assets, project.path, mode) : [];
+      return { project, document, assets, skins, relativePath, version };
     });
     window.once('closed', () => play.close());
-    const bridge = await startBridge(discoveryPath, async request => {
+    const dispatch = async (request: import('../src/shared/automation').AutomationRequest & { playOwner?: string }): Promise<any> => {
+      if (request.name === 'uie.execute') return play.execute(request.playOwner, request.arguments.source, dispatch);
+      if (request.name === 'script.snapshot' && !automationReady) return { state: 'hub', document: null };
+      if (request.name === 'script.skins') return currentLibrary(request.arguments.drafts as any);
+      if (request.name === 'script.assets') return imageStore().list();
       const a = request.arguments;
+      if (request.name==='script.sourceSkins') {
+        const project=await reader.project(a.projectId,a.projectPath);
+        const mode=project.manifest.mode;
+        if(mode==='roblox') throw Error('该工程不支持皮肤。');
+        const {entries}=await skinLibrary(project.path,[],false,undefined,mode);
+        if(!a.preview) return entries;
+        const skin=entries.find(e=>e.skin.id===a.skinId)?.skin;
+        if(!skin) throw Error('皮肤 ID 不存在。');
+        const assets=await new ImageAssetStore(runtime,project.path,permanentImages,mode==='eggy'?{project:project.manifest.id,stud}:undefined).list(true);
+        const previews=[];
+        for(const image of skin.images) {
+          if(a.imageId!==undefined && image.id!==a.imageId) continue;
+          const width=Number(a.width??skin.size.width),height=Number(a.height??skin.size.height);
+          const png=await renderSkin(project.path,image.root,width,height,assets,undefined,true);
+          previews.push({imageId:image.id,name:image.name,width,height,png});
+        }
+        if(!previews.length) throw Error('没有对应的命名图片。');
+        return {previews};
+      }
+      if (request.name === 'script.styles'||request.name==='script.capabilities') {
+        const project = a.projectId ? await reader.project(a.projectId,a.projectPath) : requireProject();
+        const strategy = projectStrategy(project.manifest.mode);
+        if (request.name==='script.capabilities') return getCapabilities(strategy,{...a,detail:a.detail??(a.className?'full':'summary')});
+        const items = await readStyles(project.path,strategy);
+        if (a.op === 'list') return items.map(({name,node})=>({name,nodeName:node.name,className:node.className}));
+        const item = items.find(s=>s.name===a.name);
+        if (!item) throw Error('找不到样式。');
+        if (a.op === 'get') return item.node;
+        const document = strategy.createDocument();
+        document.root.children = [item.node];
+        const assets = await new ImageAssetStore(runtime,project.path,permanentImages,{project:project.manifest.id,stud}).list();
+        if (hasSkins(document)) document.skinDrafts = (await skinLibrary(project.path)).entries;
+        return savedScreenshot(resolveImageAssets(document,assets),{style:item.name},assets,undefined);
+      }
       if (request.name === 'uie.play.execute') return play.execute(request.playOwner, a.source);
       if (request.name === 'uie.project.open') {
         if (typeof a.path !== 'string' || !isAbsolute(a.path)) throw new Error('path 必须是 UIEditorWorkspace 的绝对路径。');
@@ -318,12 +364,12 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           case 'uie.scripts.get': return { target: saved.target, scripts: a.kind === undefined ? saved.document.scripts : { [String(a.kind)]: saved.document.scripts[a.kind as 'source' | 'integration'] } };
           case 'uie.debug.screenshot': {
             if (!saved.target.projectId || (saved.document.format !== 'eggy-ui' && !hasSkins(saved.document)))
-              return savedScreenshot(saved.document, saved.target, saved.assets);
+              return savedScreenshot(saved.document, saved.target, saved.assets, a.imageFormat);
             const project = await reader.project(saved.target.projectId);
             const assets = project.manifest.mode === 'mini' ? saved.assets : await new ImageAssetStore(runtime, project.path, permanentImages, { project: project.manifest.id, stud }).list();
             const document = resolveImageAssets(saved.document, assets);
             if (hasSkins(document)) {
-              const used = new Set(allNodes(document.root).map(n => n.skinBinding?.skinId));
+              const used = new Set(references(document,null).map(row => row.binding.skinId));
               const entries = (await skinLibrary(project.path)).entries.filter(entry => used.has(entry.skin.id));
               checkReferences(document.root, entries.map(entry => entry.skin));
               for (const { skin } of entries) for (const image of skin.images)
@@ -331,7 +377,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
               // Only the isolated screenshot receives these sources. Never use the active project's drafts.
               document.skinDrafts = entries;
             }
-            return savedScreenshot(document, saved.target, assets);
+            return savedScreenshot(document, saved.target, assets, a.imageFormat);
           }
         }
       }
@@ -345,7 +391,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         const query = String(a.query ?? '').toLowerCase();
         const matches = assets.filter(asset => `${asset.name} ${asset.tags}`.toLowerCase().includes(query));
         const offset = integer(a.offset, 0, 0, 10000), limit = integer(a.limit, 50, 1, 200);
-        return { projectId, assets: matches.slice(offset, offset + limit).map(({ previewImage: _, ...asset }) => asset), total: matches.length, nextOffset: offset + limit < matches.length ? offset + limit : null };
+        return { projectId, assets: matches.slice(offset, offset + limit).map(({ previewImage, ...asset }) => ({...asset,path:[asset.folder,previewImage.name].filter(Boolean).join('/')})), total: matches.length, nextOffset: offset + limit < matches.length ? offset + limit : null };
       }
       if (!automationReady || window.isDestroyed()) {
         if (request.name === 'uie.editor.get_state') return { connected: true, state: 'hub', projectId: null, projectName: null, documentId: null, workspacePath: null, agentWorkspacePath: null, nodeCount: 0, ...(a.detail === 'full' ? { document: null } : {}) };
@@ -374,7 +420,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         return { ...batch, diagnostics: { ...batch.diagnostics, console: consoleLogs, consoleCursor } };
       }
       return request.name === 'uie.debug.get_diagnostics' ? { ...(value as object), console: consoleLogs.filter(log => log.cursor > cursor), consoleCursor, consoleTruncated: cursor < (consoleLogs[0]?.cursor ?? consoleCursor + 1) - 1 } : value;
-    }, () => automationReady ? activeProject?.manifest.mode ?? null : null);
+    };
+    const bridge = await startBridge(discoveryPath, dispatch, () => automationReady ? activeProject?.manifest.mode ?? null : null);
     window.on('closed', () => { cancelAutomation(); bridge.close(); });
     window.webContents.on('render-process-gone', cancelAutomation);
     ipcMain.handle('automation:invoke', async (event, input) => {
@@ -456,7 +503,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         case 'assets:copy': {
           if (!automationReady || activeProject?.manifest.mode !== 'eggy') throw Error('请先打开目标蛋仔工程。');
           const target = activeProject;
-          const source = await reader.project(argument.sourceProjectId);
+          const source = await reader.project(argument.sourceProjectId, argument.sourceProjectPath);
           if (source.manifest.mode !== 'roblox') throw Error('源工程必须是 Roblox 工程。');
           const assets = await new ImageAssetStore(runtime, source.path, permanentImages).list(true);
           const asset = assets.find(item => item.id === argument.sourceAssetId);
@@ -483,14 +530,29 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           if (library === 'templates' && argument.mode === 'copy') await checkSources(result.document);
           checkProjectFormat(result.document);
           if (argument.target && result.document.id.toLowerCase() !== argument.target.documentId.toLowerCase()) throw new Error('界面身份已变化，请重新查询。');
+          if (!argument.scriptRead && argument.mode!=='copy') play.checkBinding(activeProject.manifest.id,result.document.id,true);
           if (argument.mode === 'copy') { documentPath = null; templateVersion = null; return { document: result.document, path: null }; }
           bindFile(result); return result;
+        }
+        case 'file:rename': {
+          const project = requireProject();
+          if (!automationReady || runtimeManager.active || argument.target.library === 'permanent' ||
+            (argument.target.projectId && argument.target.projectId !== project.manifest.id)) throw Error('仅可在编辑态重命名当前工程存档。');
+          const saved = await reader.read(argument.target);
+          play.checkBinding(project.manifest.id,saved.document.id);
+          const path = await interfacePath(project.path, saved.relativePath, saved.target.library as 'project'|'templates');
+          const current = documentPath === path;
+          if (current && dirty) throw Error('当前界面未保存。');
+          const result = await saveDocumentBundle(path, {...saved.document, name:argument.name},undefined,project.manifest.mode);
+          if (current) bindFile({...result,version:await fileVersion(result.path)});
+          return {...result,current,target:saved.target};
         }
         case 'file:delete': {
           if (!activeProject || !automationReady || runtimeManager.active) throw new Error('请打开工程并停止运行后删除界面。');
           const target = argument.target;
           if (target?.projectId !== undefined && target.projectId.toLowerCase() !== activeProject.manifest.id.toLowerCase()) throw new Error('只允许删除当前工程或永久库的界面。');
           const saved = await reader.read(target);
+          if (saved.target.library==='project') play.checkBinding(activeProject.manifest.id,saved.document.id);
           const library = saved.target.library;
           const root = library === 'permanent' ? runtime : activeProject.path;
           const path = join(documentAssetDirectory(root, library), saved.relativePath);
@@ -506,7 +568,10 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         case 'file:save': {
           if (!activeProject || !automationReady) throw new Error('请先打开工程。');
           const document = projectStrategy(activeProject.manifest.mode).validate(argument.document);
-          if (argument.relativePath === undefined && documentPath) return saveBoundFile(documentPath, document);
+          if (!argument.copy && documentPath && (argument.relativePath === undefined ||
+            documentBundlePath(await interfacePath(activeProject.path, argument.relativePath)) === documentPath)) {
+            return saveBoundFile(documentPath, document);
+          }
           const target = argument.relativePath ?? (documentPath ? relative(join(activeProject.path, 'interfaces'), documentPath) : null);
           const prepared = await prepareSources(document);
           const result = await saveInterface(activeProject.path, target, prepared.document, argument.relativePath !== undefined, 'project', undefined, prepared.commitSkins, activeProject.manifest.mode);
@@ -517,7 +582,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           const { x, y, width, height } = argument.rect;
           if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw new Error('画布区域不可见。');
           const image = await window.webContents.capturePage({ x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) }, { stayHidden: true, stayAwake: true });
-          return { png: image.toPNG().toString('base64'), metadata: { width: image.getSize().width, height: image.getSize().height, zoom: argument.zoom } };
+          const { data, mimeType, bytes } = encodeScreenshot(image, argument.imageFormat);
+          return { data, metadata: { ...image.getSize(), mimeType, bytes, zoom: argument.zoom } };
         }
         default: throw new Error('不支持的自动化操作。');
       }
@@ -679,7 +745,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     handle('toolkit:submit', async argument => {
       requireProject();
       const value = argument as { targetId: string; document: unknown };
-      return toolkit.submit(value.targetId, resolveImageAssets(robloxStrategy.validate(value.document), await imageStore().list()));
+      const assets=await imageStore().list();
+      return toolkit.submit(value.targetId, resolveImageAssets(robloxStrategy.validate(value.document), assets), assets);
     });
     handle('toolkit:task', async argument => {
       const value = argument as { targetId: string; taskId: string; action: string };
@@ -812,12 +879,12 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       return { path, warnings };
     });
     handle('images:skins', async input => currentLibrary(input as UIDocument['skinDrafts']));
-    async function renderBindings(input: unknown, snapshot?: ImageAsset[], referenceWorkspace?: string) {
-      const mode = referenceWorkspace ? 'eggy' : requireProject().manifest.mode;
+    async function renderBindings(input: unknown, snapshot?: ImageAsset[], referenceWorkspace?: string, sourceMode?: string) {
+      const mode = referenceWorkspace ? (sourceMode==='mini'?'mini':'eggy') : requireProject().manifest.mode;
       const document = projectStrategy(mode).validate(input);
       const result: SkinRender[] = [];
       const skins = hasSkins(document);
-      if (!skins && !allNodes(document.root).some(n => n.assetBindings)) return result;
+      if (!skins && !document.root.imageResources?.length && !allNodes(document.root).some(n => n.assetBindings)) return result;
       const workspace = referenceWorkspace ?? skinWorkspace();
       const { entries } = skins ? await skinLibrary(workspace, document.skinDrafts, false, undefined, mode === 'mini' ? 'mini' : 'eggy') : { entries: [] };
       checkReferences(document.root, entries.map(e => e.skin));
@@ -828,11 +895,13 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       try {
         for (const node of allNodes(document.root)) {
           const label = node.name;
-          for (const item of node.assetBindings ?? []) {
+          const originals: {key:string;assetId:string;field?:string}[] = [...(node.assetBindings ?? [])];
+          for (const image of node.imageResources ?? []) if (image.kind==='image') originals.push(image);
+          for (const item of originals) {
             let png = cache.get(item.assetId);
             if (!png) {
               const asset = assets.find(a => a.id === item.assetId);
-              if (!asset?.eggy) throw Error(label + ' / ' + item.key + ' 缺少原图 ' + item.assetId);
+              if (!asset || (mode==='eggy' && !asset.eggy)) throw Error(label + ' / ' + item.key + ' 缺少原图 ' + item.assetId);
               png = asset.previewImage.dataUrl;
               if (!png.startsWith('data:image/png;base64,')) {
                 const image = nativeImage.createFromDataURL(png);
@@ -859,6 +928,12 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
             }
             result.push({ node: nodeId, key: item.key, field: item.field, png });
           }
+        }
+        const page = new Map(result.filter(row=>row.node===document.root.id).map(row=>[row.key,row.png]));
+        for (const node of allNodes(document.root)) for (const [field,key] of Object.entries(node.imageFields ?? {})) {
+          const png=page.get(key);
+          if (!png) throw Error(node.name+' 缺少图片 '+key);
+          result.push({node:node.id,key,field,png});
         }
         return result;
       } finally { closeBatch(batch); }

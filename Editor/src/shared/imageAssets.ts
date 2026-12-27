@@ -80,10 +80,13 @@ export function applyImageAsset(node: UINode, asset: ImageAsset, defaults = true
 }
 export function resolveImageAssets(document: UIDocument, assets: ImageAsset[]): UIDocument {
   const index = new Map(assets.map(asset => [asset.id, asset]));
+  const page = new Map(document.root.imageResources?.map(item => [item.key,item]));
   const visit = (node: UINode): UINode => {
-    const asset = node.imageAssetId ? index.get(node.imageAssetId) : undefined;
+    const entry = node.imageFields?.Image && page.get(node.imageFields.Image);
+    const asset = document.format === 'roblox-ui' && entry && entry.kind === 'image'
+      ? index.get(entry.assetId) : node.imageAssetId ? index.get(node.imageAssetId) : undefined;
     const children = node.children.map(visit);
-    const imageChanged = asset && node.properties.Image !== asset.robloxId;
+    const imageChanged = asset && (node.properties.Image !== asset.robloxId || node.imageAssetId !== asset.id);
     if (!imageChanged && children.every((child, index) => child === node.children[index])) return node;
     return { ...(imageChanged ? applyImageAsset(node, asset, false) : node), children };
   };

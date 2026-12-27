@@ -87,7 +87,8 @@ test('旧工程仅接管已知内容，保护自建同名技能、定制入口�
   const paths = ['AGENTS.md', 'AGENTS.PROJECT.md', 'AGENTS.LOCAL.md', skill, 'Docs/Custom.md', 'interfaces/asset.png'];
   for (const path of paths) await writeFile(local(path), path);
   await unlink(local('Docs/Roblox.md'));
-  await writeFile(shared('skills/roblox-localization/SKILL.md'), 'next');
+  // Use a file whose original content still matches the historical ownership manifest.
+  await writeFile(shared('skills/roblox-localization/references/text-localization.md'), 'next');
   const warnings = await sync();
   for (const guide of ['AGENTS.md', 'AGENTS.PROJECT.md']) {
     const warning = warnings.find(line => line.startsWith(guide + '：'))!;
@@ -99,7 +100,7 @@ test('旧工程仅接管已知内容，保护自建同名技能、定制入口�
   for (const path of paths) assert.equal(await readFile(local(path), 'utf8'), path);
   assert.equal((await hashes())[skill], undefined);
   assert.equal((await hashes())['AGENTS.PROJECT.md'], undefined);
-  assert.equal(await readFile(local('.agents/skills/roblox-localization/SKILL.md'), 'utf8'), 'next');
+  assert.equal(await readFile(local('.agents/skills/roblox-localization/references/text-localization.md'), 'utf8'), 'next');
   assert.deepEqual(await readFile(local('Docs/Roblox.md')), await readFile(source('Docs/Roblox.md')));
 });
 

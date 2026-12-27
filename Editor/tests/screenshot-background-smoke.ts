@@ -39,7 +39,7 @@ async function screenshot(name: string, color?: number[], args: Record<string, u
   console.log(`Screenshot: ${name}`);
   const before = await windowState();
   const state = await call('uie.editor.get_state', { detail: 'full' });
-  const result = await callTool('uie.debug.screenshot', args, discovery);
+  const result = await callTool('uie.debug.screenshot', { ...args, imageFormat: 'png' }, discovery);
   assert.equal(result.content[0].type, 'image');
   const png = result.content[0].data!;
   const metadata = JSON.parse(result.content[1].text!);

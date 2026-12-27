@@ -171,6 +171,9 @@ svg { flex-shrink: 0; }
 .canvas-empty span { font-size: 11px; color: #94a19e; }
 .workspace-status { height: 29px; flex-shrink: 0; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #dfe5e5; background: white; color: #869692; font-size: 10px; }
 .workspace-status i { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: #46a18b; margin-right: 6px; }
+.ai-activity { position: relative; color: #326d62; }
+.ai-activity summary { cursor: pointer; }
+.ai-activity > div { position: absolute; z-index: 20; bottom: 24px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 46vw; overflow-wrap: anywhere; padding: 10px 14px; line-height: 1.8; font-size: 12px; background: white; border: 1px solid #dfe5e5; border-radius: 8px; box-shadow: 0 5px 18px #153b3520; }
 @media (max-width: 1000px) { .hub { width: calc(100% - 48px); padding-top: 32px; } }
 .editor-fields { border: 0; margin: 0; padding: 10px; min-width: 0; font-size: 12px; }
 .editor-fields input, .editor-fields select { min-width: 0; width: 100%; font: inherit; padding: 5px; border: 1px solid #cedbda; border-radius: 4px; color: inherit; background: white; }

@@ -12,15 +12,28 @@ import { updateManagedServer, createCodexMcpSettingsStore } from '../electron/co
 import { definitions, callTool } from '../mcp/server';
 import { validateTool } from '../src/shared/automation-tools';
 import { startBridge } from '../electron/automation-bridge';
+import { encodeScreenshot } from '../electron/screenshot';
 import { getCapabilities } from '../src/editor/automationCapabilities';
 
 const directory = resolve('native-bin');
+test('截图按实际字节数选择格式，纯色界面及相同大小优先保持无损', () => {
+  const image = { toPNG: () => Buffer.alloc(10), toJPEG: () => Buffer.alloc(15) };
+  assert.equal(encodeScreenshot(image).mimeType, 'image/png');
+  assert.equal(encodeScreenshot(image, 'jpg').bytes, 15);
+  image.toJPEG = () => Buffer.alloc(10);
+  assert.equal(encodeScreenshot(image).mimeType, 'image/png');
+  image.toJPEG = () => Buffer.alloc(9);
+  assert.equal(encodeScreenshot(image).mimeType, 'image/jpeg');
+  assert.equal(encodeScreenshot(image, 'png').bytes, 10);
+  assert.throws(() => validateTool('uie.debug.screenshot', { imageFormat: 'gif' }));
+});
 test('蛋仔和 Mini 提供各自的皮肤能力，摘要也保留设计和复查要求', () => {
   for (const detail of ['summary', 'full']) {
     const eggy = getCapabilities(projectStrategy('eggy'), { detail });
     assert.match(eggy.skins!.workflow[0], /同类界面/);
     assert.match(eggy.skins!.workflow.at(-1)!, /整页/);
     assert.equal(getCapabilities(projectStrategy('roblox'), { detail }).skins, undefined);
+    assert.equal(getCapabilities(projectStrategy('mini'), { detail }).imageAssets.platform, 'mini');
     assert.deepEqual(getCapabilities(projectStrategy('mini'), { detail }).skins?.hosts.TextButton, ['base']);
   }
 });
@@ -98,7 +111,7 @@ test('project files reject traversal, existing destinations and junction escape'
   const document = robloxStrategy.createDocument();
   const result = await saveInterface(root, 'reward.rbxui.json', document, true);
   assert.deepEqual((await openInterface(root, 'reward/reward.rbxui.json')).document, document);
-  await assert.rejects(saveInterface(root, 'reward.rbxui.json', document, true), /EEXIST/);
+  await assert.rejects(saveInterface(root, 'reward.rbxui.json', document, true), /DOCUMENT_ALREADY_EXISTS/);
   for (const target of ['../escape.rbxui.json', 'C:/escape.rbxui.json', 'foo.txt', './a.rbxui.json']) await assert.rejects(interfacePath(root, target));
   const outside = await mkdtemp(resolve('test-results/automation-outside-'));
   await symlink(outside, join(root, 'interfaces/link'), 'junction');
@@ -138,7 +151,8 @@ test('MCP export keeps default arguments and limits Eggy batches and task action
 });
 test('MCP directory is static and bridge authenticates forwarding and screenshots', async () => {
   assert.deepEqual(definitions.find(tool => tool.name === 'uie.play.execute')!.inputSchema.required, ['source']);
-  assert.equal(definitions.length, 35); assert.ok(!definitions.some(tool => tool.name.includes('selection')));
+  assert.throws(() => validateTool('uie.document.open', { relativePath: 'interfaces/A/A.json', revision: 1, sessionId: 's' }), /interfaces/);
+  assert.equal(definitions.length, 36); assert.ok(!definitions.some(tool => tool.name.includes('selection')));
   assert.deepEqual(definitions.find(tool => tool.name === 'uie.skins.preview')!.inputSchema.required, ['skinId']);
   for (const name of ['uie.docs.read', 'uie.docs.search', 'uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import']) assert.ok(definitions.some(tool => tool.name === name));
   assert.deepEqual(definitions.find(tool => tool.name === 'uie.assets.copy')!.inputSchema.required, ['sessionId', 'revision', 'sourceProjectId', 'sourceAssetId']);

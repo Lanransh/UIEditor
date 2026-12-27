@@ -270,6 +270,7 @@ makeProxy = function(id)
                 for _, childId in ipairs(node.children) do table.insert(result, proxies[childId]) end
                 return result
             end end
+            if key == "GetAttribute" then return function(_, name) return (node.attributes or {})[name] end end
             if key == "FindFirstChild" then return function(_, name) return child(id, name) end end
             if key == "WaitForChild" then return function(_, name) return assert(child(id, name), "Missing child: " .. name) end end
             if key == "IsA" then return function(_, name) return node.className == name end end

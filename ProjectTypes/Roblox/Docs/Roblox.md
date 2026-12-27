@@ -27,8 +27,8 @@ Roblox 工程在打开时同步 Docs/Roblox.md 并保留本地修改，配套技
 
 - 操作前读取目标工作区的通用 AGENTS.md、平台规范 AGENTS.PROJECT.md；有 styles/Game-DESIGN.md 时读取风格和
   其链接的专项技能。项目约束和用户授权仍须遵守，不因本工具文档改变优先级。
-- 用 `uie.editor.get_state`/`uie.project.list` 核对工程身份和 workspacePath；不盲信当前窗口。
-  必要时用 `uie.project.open` 打开目标工程；写入携带最新 sessionId/revision。
+- 通过 `uie.execute` 调用 `editor.project.current()` 和 `editor.project.list()` 核对工程身份和 workspacePath；不盲信当前窗口。
+  必要时用 `editor.project.open(path)` 打开目标工程。脚本宿主管理会话和修订号。
 - 制作按相关 skill 完成模板检查、能力确认、编辑、运行验证、保存和重开。
   不直接编辑 UI JSON。已保存的 view/example Luau 可用文件工具按契约编辑。
 - 只有用户明确要求或同意，才可编辑或保存模板原件；制作新界面、参考模板不构成授权。

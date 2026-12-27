@@ -9,7 +9,13 @@ export interface Skin {
 }
 export interface SkinBinding { skinId: string; images: { imageId: string; key: string; field?: string }[] }
 export interface SkinDraft { skin: Skin; base: string | null; removed?: true }
+export type PageImage = { key: string } & (
+  { kind: 'image'; assetId: string } |
+  { kind: 'skin'; skinId: string; imageId: string; size: { width: number; height: number } }
+);
 export interface UINode {
+  imageResources?: PageImage[];
+  imageFields?: Record<string, string>;
   editorRole?: 'icon';
   skinBinding?: SkinBinding;
   assetBindings?: { assetId: string; key: string; field?: string }[];

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { allNodes } from './shared/uiDocument';
 import { AlertTriangle, ArrowLeft, Clock3, Folder, FolderOpen, FolderPlus, Layers3, Palette, Settings, Trash2, Play, Square, RotateCcw, Eye, EyeOff, Monitor, Smartphone } from 'lucide-react';
 import type { Project, ProjectAPI, RecentProjectView, Result } from './shared/project';
 import { useDocumentEditor } from './editor/useDocumentEditor';
@@ -127,6 +128,17 @@ function ProjectHub({ onOpen }: { onOpen: (project: Project) => void }) {
 function Workspace({ project, onBack }: { project: Project; onBack: () => void }) {
   const editor = useDocumentEditor(project, onBack);
   const history = editor.history;
+  const [aiStatus,setAiStatus]=useState('');
+  const [aiViews,setAiViews]=useState<string[]>([]);
+  useEffect(()=>{
+    const status=(event:Event)=>{
+      const {operation,count,views}= (event as CustomEvent).detail;
+      setAiViews(views??[]);
+      setAiStatus('AI · '+operation+' · 后台 '+count);
+    };
+    window.addEventListener('uie:script-status',status);
+    return ()=>window.removeEventListener('uie:script-status',status);
+  },[]);
   const [creatingInterface, setCreatingInterface] = useState(false);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -324,6 +336,12 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
       <div className="bottom-output" hidden={bottomTab !== 'output'}><RuntimeOutput editor={editor} /></div>
     </section>
     </div>
-    <footer className="workspace-status"><span><i />{!editor.hasDocument ? '尚未打开界面' : editor.dirty ? '界面有未保存修改' : editor.path ? '界面已保存' : '新界面尚未保存'}</span><span title={editor.path ?? project.path}>{projectLabels[project.manifest.mode]} · {editor.path?.split(/[\\/]/).at(-1) ?? (editor.hasDocument ? `${editor.document.canvas.width} × ${editor.document.canvas.height}` : project.name)}</span></footer>
+    <footer className="workspace-status"><span><i />{!editor.hasDocument ? '尚未打开界面' : editor.dirty ? '界面有未保存修改' : editor.path ? '界面已保存' : '新界面尚未保存'}</span>{aiStatus && <details className="ai-activity">
+      <summary>{aiStatus} · {editor.runtime.active?'运行':'编辑'} · {editor.hasDocument?allNodes(editor.inspectionDocument.root).length:0}  节点</summary>
+      <div><strong>{project.name}</strong>
+        <div>{editor.hasDocument ? `${editor.document.name} · ${editor.document.canvas.width} × ${editor.document.canvas.height}` : '未打开界面'}</div>
+        {aiViews.map(view=><div key={view}>{view}</div>)}
+      </div>
+    </details>}<span title={editor.path ?? project.path}>{projectLabels[project.manifest.mode]} · {editor.path?.split(/[\\/]/).at(-1) ?? (editor.hasDocument ? `${editor.document.canvas.width} × ${editor.document.canvas.height}` : project.name)}</span></footer>
   </main>;
 }

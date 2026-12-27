@@ -37,9 +37,9 @@ let app: Awaited<ReturnType<typeof electron.launch>> | undefined;
 try {
   assert.equal((await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1' } })).serverInfo.name, 'ui-editor');
   const listed = (await rpc('tools/list')).tools;
-  assert.ok(listed.some((tool: any) => tool.name === 'uie.play.execute'));
-  assert.equal(listed.length, 35); assert.ok(listed.some((tool: any) => tool.name === 'uie.document.export')); assert.ok(listed.some((tool: any) => tool.name === 'uie.assets.import')); assert.ok(listed.some((tool: any) => tool.name === 'uie.runtime.batch')); assert.ok(listed.some((tool: any) => tool.name === 'uie.scripts.set')); assert.ok(!listed.some((tool: any) => tool.name.startsWith('uie.history.')));
-  assert.ok(listed.some((tool: any) => tool.name === 'uie.skins.preview'));
+  assert.deepEqual(listed.map((t:any)=>t.name),['uie.execute','uie.docs.read','uie.docs.search']);
+  assert.equal((await raw('uie.execute',{source:''})).isError,true);
+  assert.equal((await raw('uie.execute',{source:'return 1',extra:true})).isError,true);
   assert.equal((await raw('uie.history.undo')).isError, true);
   assert.equal((await raw('uie.editor.get_state')).isError, true);
   const parent = join(root, 'project'); await mkdir(parent);
@@ -123,7 +123,7 @@ try {
   assert.deepEqual((await call('uie.nodes.find', { target, name: 'ReferenceImg', compact: true })).nodes, [{ id: panel.id, name: panel.name, className: panel.className }]);
   assert.equal((await call('uie.scripts.get', { target, kind: 'source' })).scripts.source, reference.scripts.source);
   assert.equal((await raw('uie.nodes.get', { target, view: 'runtime' })).isError, true);
-  const preview = await raw('uie.debug.screenshot', { target });
+  const preview = await raw('uie.debug.screenshot', { target, imageFormat: 'png' });
   assert.ok(!preview.isError, preview.content?.[0]?.text);
   assert.equal(preview.content[0].type, 'image');
   const previewMeta = JSON.parse(preview.content[1].text);
@@ -184,7 +184,7 @@ end
 ui.scripts.set("source", ${quote(fixture.scripts.source)})
 ui.scripts.set("integration", ${quote(fixture.scripts.integration)})
 print("Created reward UI")`;
-  const dry = await mutate('uie.code.execute', { language: 'luau', source: build, dryRun: true }); assert.equal(dry.success, true);
+  const dry = await mutate('uie.code.execute', { language: 'luau', source: build, dryRun: true }); assert.equal(dry.success, true); assert.equal(dry.applied, false); assert.equal(dry.wouldChange, true);
   assert.deepEqual((await state('full')).document, blank.document);
   await mutate('uie.code.execute', { language: 'luau', source: build, label: '制作奖励界面' });
   let created = await state('full'); assert.equal(created.document.root.children.length, 3);
@@ -265,7 +265,10 @@ print("Created reward UI")`;
   assert.deepEqual((await state('full')).document, created.document);
   const button = (await call('uie.nodes.find', { name: 'ClaimButton', className: 'TextButton' })).nodes[0];
   assert.ok(button.id); assert.equal((await call('uie.nodes.get', { id: button.id })).node.name, 'ClaimButton');
-  await mutate('uie.document.save', { relativePath: 'reward.json' }); assert.equal((await state()).dirty, false);
+  const firstSave = await mutate('uie.document.save', { relativePath: 'reward.json' });
+  const repeatedSave = await mutate('uie.document.save', { relativePath: 'reward/reward.json' });
+  assert.equal(repeatedSave.revision, firstSave.revision);
+  assert.equal((await state()).dirty, false);
   await uiHistory('undo'); assert.equal((await state()).dirty, true);
   await uiHistory('redo'); assert.equal((await state()).dirty, false);
   // Interleave a real UI edit with MCP history.
@@ -308,6 +311,9 @@ print("Created reward UI")`;
   assert.ok(hiddenBatch.results[1].result.result.logs.some((log: any) => log.kind === 'action'));
   await uiHistory('undo');
   const run = await mutate('uie.runtime.control', { action: 'run' }); assert.equal(run.result.ok, true, JSON.stringify(run.result));
+  const wrongSession = await raw('uie.runtime.click', { id: button.id, sessionId: run.runtimeSessionId, revision: run.revision });
+  assert.match(wrongSession.content[0].text, /EDITOR_SESSION_MISMATCH/);
+  assert.match((await call('uie.debug.get_diagnostics')).lastError, /EDITOR_SESSION_MISMATCH/);
   assert.equal((await raw('uie.document.export')).isError, true);
   assert.equal(await app.evaluate(() => (globalThis as any).exportQA.submissions.length), 2);
   assert.equal((await call('uie.nodes.get', { id: button.id, view: 'runtime' })).node.properties.Text, 'Ready');
@@ -315,9 +321,9 @@ print("Created reward UI")`;
   assert.equal((await mutate('uie.runtime.click', { id: button.id })).dispatched, true);
   assert.equal((await call('uie.nodes.get', { id: button.id, view: 'runtime' })).node.properties.Text, 'Claimed');
   assert.equal((await mutate('uie.runtime.click', { id: button.id })).reason, 'disabled');
-  const diagnostics = await call('uie.debug.get_diagnostics'); assert.ok(diagnostics.logs.some((log: any) => log.kind === 'action'));
+  const diagnostics = await call('uie.debug.get_diagnostics'); assert.equal(diagnostics.lastError, null); assert.ok(diagnostics.logs.some((log: any) => log.kind === 'action'));
   assert.equal((await call('uie.debug.get_diagnostics', { cursor: diagnostics.cursor })).logs.length, 0);
-  const capture = await raw('uie.debug.screenshot'); assert.equal(capture.content[0].type, 'image');
+  const capture = await raw('uie.debug.screenshot', { imageFormat: 'png' }); assert.equal(capture.content[0].type, 'image');
   await writeFile(join(root, 'reward.png'), Buffer.from(capture.content[0].data, 'base64'));
   await mutate('uie.runtime.control', { action: 'reset' }); assert.equal((await call('uie.nodes.get', { id: button.id, view: 'runtime' })).node.properties.Text, 'Ready');
   await mutate('uie.runtime.control', { action: 'stop' });

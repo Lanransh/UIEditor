@@ -25,11 +25,10 @@
 - 点击：用真实命中区域验证主操作、关闭和禁用。透明节点也可能挡住下层输入，分别检查遮挡和穿透。
 - 滚动：检查首尾、增删、重排及刷新后的滚动位置，滚动后再点选，核对业务 ID。
 - 拖动：检查按下、移动、抬起、取消和区域外释放。核对拖动后不误触点击，屏幕坐标与 UI 坐标按实际画布转换。
-- 用 `uie.runtime.batch` 顺序执行 1–32 步。示例参数中的 ID 换成实际稳定节点 ID：
-  `{"compact":true,"steps":[{"action":"run"},{"action":"click","id":"按钮ID","dispatched":true},{"action":"stop"}]}`。按场景追加 assert 检查状态，需截图时先停在目标状态，截图后再 stop。失败查看 results 中的 index、error、skipped 数和 diagnostics，后续 stop 可能被跳过。
+- 将 `local u=editor.ui u:run() local r=u:click(assert(u:get(id))) u:screenshot("点击后") u:stop() return r` 交给 `uie.execute`，在前面定义实际节点 id。失败先查状态、日志和截图，确认已完成的步骤后停止模拟。
 
 ## 展示脚本常用值
 
 - 运行时用 Vector2.New(x, y) 表示位置与尺寸，用 Color.New(r, g, b, 255) 表示不透明颜色，通道为 0–255。不要传普通表。Position 表示锚点在父节点局部空间的位置，左下为原点，Y 向上。自动化手势坐标另按[制作 API](editor-api.md)处理。
-- 文本用 Text 或 ButtonText。EUIImage 的 Image、按钮的 NormalImage、PressImage、DisableImage 使用对应图片值。颜色用 Color 或 ButtonNormalColor、ButtonPressColor、ButtonDisableColor，白色保持原图。运行时先按设计键 GetAttribute 取图，详细示例见[制作 API](editor-api.md)。
+- 文本用 Text 或 ButtonText。EUIImage 的 Image、按钮的 NormalImage、PressImage、DisableImage 使用对应图片值。颜色用 Color 或 ButtonNormalColor、ButtonPressColor、ButtonDisableColor，白色保持原图。运行时先用 `root:GetAttribute(key)` 从根节点取图，详细示例见[制作 API](editor-api.md)。
 - OnClicked:Connect 返回连接，销毁时 Disconnect。TrackConnection、Render 和 EmitUIAction 由项目提供。App 仅模拟已支持的节点、属性和事件，不假定其他接口可用。

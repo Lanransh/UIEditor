@@ -64,9 +64,10 @@ test('asset directories follow the library and reject unknown asset IDs', async 
   assert.equal(await store.assetDirectory(imported.id), join(project, '..', 'ArtSource', 'UI'));
   await assert.rejects(store.assetDirectory('../outside'), /不存在/);
 });
-test('MCP copy requires a registered project UUID and asset ID, never accepts paths', () => {
+test('MCP copy requires a registered project UUID and asset ID, rejects arbitrary image file paths', () => {
   const args = { sessionId: 's', revision: 0, sourceProjectId: crypto.randomUUID(), sourceAssetId: 'builtin:placeholder' };
   assert.doesNotThrow(() => validateTool('uie.assets.copy', args));
+  assert.doesNotThrow(() => validateTool('uie.assets.copy', { ...args, sourceProjectPath: 'F:/game/UIEditorWorkspace' }));
   for (const key of Object.keys(args)) {
     const incomplete: Record<string, unknown> = { ...args }; delete incomplete[key];
     assert.throws(() => validateTool('uie.assets.copy', incomplete), /缺少参数/);

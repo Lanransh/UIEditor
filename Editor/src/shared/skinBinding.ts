@@ -28,6 +28,10 @@ export function references(document: UIDocument, file: string | null) {
   const rows: { file: string | null; documentId: string; path: string; nodeId: string; size: Vector2; binding: SkinBinding }[] = [];
   function visit(node: UINode, path: string) {
     if (node.skinBinding) rows.push({ file, documentId: document.id, path, nodeId: node.id, size: sizes.get(node.id)!, binding: node.skinBinding });
+    for (const item of node.imageResources ?? []) if (item.kind === 'skin') {
+      rows.push({file,documentId:document.id,path,nodeId:node.id,size:{x:item.size.width,y:item.size.height},
+        binding:{skinId:item.skinId,images:[{imageId:item.imageId,key:item.key}]}});
+    }
     node.children.forEach(child => visit(child, path + ' / ' + child.name));
   }
   visit(document.root, document.name);
@@ -85,6 +89,9 @@ export function checkBinding(node: UINode, binding = node.skinBinding) {
 }
 
 export function checkReferences(root: UINode, skins: Skin[]) {
+  for (const item of root.imageResources ?? []) if (item.kind === 'skin' &&
+    !skins.find(s => s.id === item.skinId)?.images.some(i => i.id === item.imageId))
+    throw Error(root.name + ' 缺少程序贴图：' + item.key);
   function visit(node: UINode, path: string) {
     const binding = node.skinBinding;
     if (binding) {

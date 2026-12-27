@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import { robloxStrategy } from '../src/editor/roblox';
 import { mergeSavedDocument } from '../src/editor/reloadDocument';
 
+test('reloading split scripts keeps the editor snapshot order on a repeated save', () => {
+  const saved = robloxStrategy.createDocument('RepeatedSave');
+  const { scripts, ...ui } = saved;
+  const current = { scripts: { integration: scripts.integration, source: scripts.source }, ...ui };
+  assert.equal(JSON.stringify(mergeSavedDocument(current, current, saved)), JSON.stringify(current));
+});
+
 test('external scripts load without losing unsaved UI edits or independently edited scripts', () => {
   const saved = robloxStrategy.createDocument('ExternalEdit');
   const current = structuredClone(saved), disk = structuredClone(saved);

@@ -1,6 +1,6 @@
 # 文本属性验收脚本
 
-将按节点用途填写的 expectations 清单放在下列代码之前，一起交给 uie.code.execute。
+将按节点用途填写的 expectations 清单放在下列代码之前，拼成一段 Luau 字符串 source，在 `uie.execute` 中调用 `return editor.ui:author(source,{dryRun=true})`。
 
 ```lua
 -- 在本文件源码前添加 local expectations = { ["节点ID"] = {dynamic=true, autoLocalize=false}, ... }

@@ -22,23 +22,23 @@ interface Props {
 }
 
 export function useSkinImages(design?: UIDocument, assets?: ImageAsset[]) {
-  const [images, setImages] = useState<SkinRender[]>([]);
-  const [error, setError] = useState('');
+  const [render, setRender] = useState<{design:UIDocument; assets?:ImageAsset[]; images:SkinRender[]; error:string}>();
+  const needed = !!design && allNodes(design.root).some(n => n.skinBinding || n.imageResources?.length);
   useEffect(() => {
-    setImages([]); setError('');
-    if (!design || !allNodes(design.root).some(n => n.skinBinding)) return;
+    if (!needed) return;
     let current = true;
     const frame = requestAnimationFrame(() => void window.imageAssets.skinImages(design).then(result => {
-      if (current) result.ok ? setImages(result.value) : setError(result.error);
+      if (current) setRender({design,assets,images:result.ok?result.value:[],error:result.ok?'':result.error});
     }));
     return () => { current = false; cancelAnimationFrame(frame); };
-  }, [design, assets]);
-  return { images, error };
+  }, [design, assets, needed]);
+  const ready = needed && render?.design === design && render.assets === assets;
+  return { images:ready?render.images:[], error:ready?render.error:'', pending:needed && !ready };
 }
 
 export function EggyPreview({ canvas, root, selected, running, onDown, onResize, design, assets, pressed, renderLayer }: Props) {
   const prefix = useId();
-  const { images, error } = useSkinImages(design, assets);
+  const { images, error, pending } = useSkinImages(design, assets);
   function children(parent: UINode, width: number, height: number, table?: Map<string, PreviewRect>) {
     const rects = table ?? eggyLayout(parent, width, height);
     return parent.children.map(node => {
@@ -116,7 +116,6 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
       </div>;
     });
   }
-  const pending = design && !images.length && !error && allNodes(design.root).some(node => node.skinBinding);
   return <>{!!root.properties.Visible && children(root, canvas.width, canvas.height)}
     {pending && <span hidden data-skin-pending />}
     {error && <div role="alert" data-skin-error>{error}</div>}</>;

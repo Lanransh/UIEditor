@@ -64,6 +64,11 @@ test('lists isolate broken files and reject ambiguous document/project UUIDs and
     await writeFile(join(f.second.path, 'project.json'), JSON.stringify(f.first.manifest));
     assert.ok((await f.reader.listProjects()).projects.every(project => !!project.problem));
     await assert.rejects(f.reader.project(f.first.manifest.id), /UUID 重复/);
+    assert.equal((await f.reader.project(f.first.manifest.id, f.second.path)).path, f.second.path);
+    await assert.rejects(f.reader.project(f.first.manifest.id, f.root), /路径/);
+    const selected = { projectId: f.first.manifest.id, projectPath: f.second.path };
+    assert.equal((await f.reader.listDocuments({ ...selected, library: 'templates' })).total, 0);
+    await assert.rejects(f.reader.images({ ...selected, projectPath: f.root }), /路径/);
     // A known current project is still selected by its active location when UUID is omitted.
     assert.equal((await f.reader.project()).path, f.first.path);
     const outside = join(f.root, 'outside'); await mkdir(outside);

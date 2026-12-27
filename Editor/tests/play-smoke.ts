@@ -61,7 +61,14 @@ async function play(code: string, expected?: RegExp) {
   if (expected) assert.match(data.error, expected);
   else assert.ok(!data.error, data.error);
   const images = reply.content.slice(1).map(i => Buffer.from(i.data!, 'base64'));
-  for (const png of images) assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1280, 720]);
+  for (const [i, image] of images.entries()) {
+    const mime = reply.content[i + 1].mimeType;
+    assert.equal(data.screenshots[i].mimeType, mime);
+    assert.equal(data.screenshots[i].bytes, image.length);
+    assert.equal(image.subarray(0, 3).toString('hex'), mime === 'image/jpeg' ? 'ffd8ff' : '89504e');
+    const size = await app.evaluate(({ nativeImage }, encoded) => nativeImage.createFromBuffer(Buffer.from(encoded, 'base64')).getSize(), image.toString('base64'));
+    assert.deepEqual(size, { width: data.screenshots[i].width, height: data.screenshots[i].height });
+  }
   return { ...data, images };
 }
 function create(name: string, path: string) {
@@ -86,10 +93,10 @@ try {
     local a=${create('A', source)}
     a:screenshot("design")
     a:run()
-    a:screenshot("run")
+    a:screenshot("run","png")
     local btn=a:find("ClaimButton")
     assert(a:click(btn.id).dispatched)
-    a:screenshot("claimed")
+    a:screenshot("claimed","png")
     return a:get(btn.id)`);
   assert.equal(first.result.properties.Text, 'Claimed');
   assert.equal(first.images.length, 3);
@@ -100,6 +107,18 @@ try {
   assert.deepEqual(colors, ['83b842ff', '777766ff']);
   assert.equal(first.screenshots[0].state, 'design');
   assert.equal(first.screenshots[2].label, 'claimed');
+  const mixed = await play(get + 'a:screenshot("auto") a:screenshot("jpeg","jpg") a:screenshot("exact","png")');
+  const [auto, jpg, png] = mixed.screenshots;
+  assert.equal(jpg.mimeType, 'image/jpeg');
+  assert.equal(png.mimeType, 'image/png');
+  assert.equal(auto.bytes, Math.min(jpg.bytes, png.bytes));
+  console.log('Reward screenshot bytes', { auto: auto.bytes, jpg: jpg.bytes, png: png.bytes });
+  await play(get + 'a:screenshot("invalid","gif")', /截图格式/);
+  for (const target of [undefined, { documentId: JSON.parse(await readFile(join(foreground, 'interfaces', 'Reward.json'), 'utf8')).id }]) {
+    const capture = await callTool('uie.debug.screenshot', { target, imageFormat: 'jpeg' }, discovery);
+    assert.equal(capture.content[0].mimeType, 'image/jpeg');
+    assert.equal(Buffer.from(capture.content[0].data!, 'base64').readUInt16BE(), 0xffd8);
+  }
   console.log('Design, runtime, click, captured frames OK');
   await play(get + `local b=${create('B', source)}
     b:run()
@@ -148,6 +167,10 @@ try {
   for (const [name, path] of [['eggy', eggy], ['mini', mini]]) {
     const result = await play(`local a=${create(name, path)}
       a:run()
+      if a:state().mode == 'eggy' then
+        assert(a:state().width == 1920 and a:state().height == 1080)
+        a:down(1890,1040) a:move(1900,1050) a:up()
+      end
       assert(a:click(a:find("ClaimBtn").id).dispatched)
       a:screenshot()
       local status = a:find("StatusTxt") or a:find("ClaimBtn")
@@ -169,7 +192,7 @@ try {
   }
   try {
     const guide = await rpc('uie.docs.read', { files: ['skills/ui-cross-platform-migration/SKILL.md'] });
-    assert.match(guide.structuredContent.documents[0].content, /ui.play.create/);
+    assert.match(guide.structuredContent.documents[0].content, /editor\.createUI/);
     await rpc('uie.play.execute', { source: 'assert(#ui.play.list()==0) local a=' + create('A', source) });
     const snap = await rpc('uie.play.execute', { source: 'ui.play.get("A"):screenshot("client2")' });
     assert.equal(snap.content[1].type, 'image');

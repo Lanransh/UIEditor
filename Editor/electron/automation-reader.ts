@@ -1,4 +1,6 @@
 import { isAbsolute, relative } from 'node:path';
+import { fileVersion } from './automation-files';
+import { projectStrategy } from '../src/editor/roblox';
 import { realpath } from 'node:fs/promises';
 import type { Project } from '../src/shared/project';
 import type { DocumentLibrary } from '../src/shared/documents';
@@ -28,10 +30,10 @@ export class AutomationReader {
   }
   async listProjects() {
     const { projects, problems } = await this.projects();
-    return { projects: projects.map(project => ({ projectId: project.manifest.id, name: project.name, current: project.path === this.current()?.path,
+    return { projects: projects.map(project => ({ projectId: project.manifest.id, name: project.name, path: project.path, mode: project.manifest.mode, current: project.path === this.current()?.path,
       ...(projects.filter(other => other.manifest.id.toLowerCase() === project.manifest.id.toLowerCase()).length > 1 ? { problem: '工程 UUID 重复，无法按 ID 定位。' } : {}) })), unavailable: problems };
   }
-  async project(id?: unknown): Promise<Project> {
+  async project(id?: unknown, path?: unknown): Promise<Project> {
     if (id === undefined) {
       const current = this.current();
       if (!current) throw new Error('请先打开工程，或提供 projectId。');
@@ -41,14 +43,19 @@ export class AutomationReader {
     }
     validateUUID(id);
     const matches = (await this.projects()).projects.filter(project => project.manifest.id.toLowerCase() === String(id).toLowerCase());
-    if (matches.length > 1) throw new Error('工程 UUID 重复，无法按 ID 定位。');
+    if (path !== undefined) {
+      const match = matches.find(item => item.path === path);
+      if (!match) throw Error('工程路径与登记的 UUID 不匹配，请从 uie.project.list 复制路径。');
+      return match;
+    }
+    if (matches.length > 1) throw new Error('[DUPLICATE_PROJECT_ID] 工程 UUID 重复，请在支持的查询中同时提供 uie.project.list 返回的 projectPath，复制图片用 sourceProjectPath。');
     if (!matches.length) throw new Error('找不到此工程 UUID，请先在 App 中打开工程以登记位置。');
     return matches[0];
   }
-  private async storage(projectId: unknown, library: unknown = 'project') {
+  private async storage(projectId: unknown, library: unknown = 'project', path?: unknown) {
     if (!['project', 'templates', 'permanent'].includes(String(library))) throw new Error('UI 资产库无效。');
     if (library === 'permanent' && projectId !== undefined) throw new Error('永久库不接受 projectId。');
-    const project = library === 'permanent' ? null : await this.project(projectId);
+    const project = library === 'permanent' ? null : await this.project(projectId, path);
     const location = project?.path ?? this.runtime;
     const root = await realpath(location).catch(error => { if (error.code === 'ENOENT') return location; throw error; });
     const directory = documentAssetDirectory(root, library as DocumentLibrary);
@@ -70,7 +77,7 @@ export class AutomationReader {
     return entries;
   }
   async listDocuments(args: Record<string, unknown>) {
-    const storage = await this.storage(args.projectId, args.library);
+    const storage = await this.storage(args.projectId, args.library, args.projectPath);
     const entries = await this.documents(storage);
     const offset = integer(args.offset, 0, 0, 10000), limit = integer(args.limit, 50, 1, 200);
     return { projectId: storage.project?.manifest.id ?? null, library: storage.library,
@@ -79,11 +86,12 @@ export class AutomationReader {
   }
   async playSource(options: Record<string, unknown>) {
     if (!options || (options.project === undefined) === (options.projectId === undefined)
-      || (options.interface === undefined) === (options.documentId === undefined))
+      || (options.interface === undefined && options.createName === undefined) === (options.documentId === undefined))
       throw Error('需要 project 或 projectId，以及 interface 或 documentId。');
     if (options.project !== undefined && (typeof options.project !== 'string' || !isAbsolute(options.project)))
       throw Error('project 必须是 UIEditorWorkspace 的绝对路径。');
     const project = typeof options.project === 'string' ? await openProject(options.project) : await this.project(options.projectId);
+    if (typeof options.createName==='string') return {project, document:projectStrategy(project.manifest.mode).createDocument(options.createName)};
     const reader = new AutomationReader(this.runtime, this.recent, () => project, this.permanentImages);
     const storage = await reader.storage(undefined);
     const entries = await reader.documents(storage);
@@ -95,9 +103,11 @@ export class AutomationReader {
     }
     const entry = matches[0];
     if (entry.problem) throw Error(entry.problem);
+    const version = await fileVersion(entry.path);
     const document = await readDocument(entry.path);
     if (document.id !== entry.documentId) throw Error('界面身份已变化。');
-    return { project, document };
+    if (version !== await fileVersion(entry.path)) throw Error('读取期间存档发生变化。');
+    return { project, document, relativePath:relative(storage.directory,entry.path), version };
   }
   async eggyDocuments(ids: unknown) {
     validateDocumentIds(ids);
@@ -130,7 +140,7 @@ export class AutomationReader {
       target: { ...(storage.project ? { projectId: storage.project.manifest.id } : {}), library: storage.library, documentId: document.id } };
   }
   async images(args: Record<string, unknown>) {
-    const project = args.library === 'permanent' ? null : await this.project(args.projectId);
+    const project = args.library === 'permanent' ? null : await this.project(args.projectId, args.projectPath);
     const assets = (await new ImageAssetStore(this.runtime, project?.path, this.permanentImages).list())
       .filter(asset => (args.library === undefined || args.library === asset.library) && (project || asset.library === 'permanent'));
     return { assets, projectId: project?.manifest.id ?? null };

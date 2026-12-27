@@ -1,12 +1,13 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { join } from 'node:path';
 import { LuaFactory } from 'wasmoon';
+import { editorApi } from './editor-api.mjs';
 
 // Only the host can resume this coroutine. No JS objects or functions enter the script environment.
 async function run() {
   const lua = await new LuaFactory(join(__dirname, 'glue.wasm')).createEngine({ enableProxy: false, traceAllocations: true });
   lua.global.setMemoryMax(32 * 1024 * 1024);
-  lua.global.set('source', workerData);
+  lua.global.set('source', workerData.source ?? workerData);
   lua.doStringSync(`
     local function call(method, handle, ...)
       return coroutine.yield({method=method, handle=handle, args={...}})
@@ -31,7 +32,8 @@ async function run() {
     local env = {ui={play=play}, assert=assert, error=error, ipairs=ipairs, pairs=pairs,
       next=next, select=select, tonumber=tonumber, tostring=tostring, type=type,
       math=math, string=string, table=table, utf8=utf8}
-    local fn, err = load(source, "play", "t", env)
+    ${workerData.script ? editorApi : ''}
+    local fn, err = load(source, "uie", "t", env)
     if not fn then error(err) end
     local thread = coroutine.create(fn)
     function step(value)

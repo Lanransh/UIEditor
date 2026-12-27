@@ -12,7 +12,7 @@ import { RuntimeError, type PlatformRuntime, type RuntimeSession } from './platf
 
 export const RobloxRuntime: PlatformRuntime = {
   start(directory, source, assets) {
-    return LuauSession.start(directory, resolveImageAssets(robloxStrategy.validate(source), assets));
+    return LuauSession.start(directory, resolveImageAssets(robloxStrategy.validate(source), assets), assets);
   },
 };
 
@@ -97,7 +97,7 @@ export class LuauSession implements RuntimeSession {
     }
     return Array.from(inside).reverse();
   }
-  static async start(directory: string, source: unknown) {
+  static async start(directory: string, source: unknown, assets: import('../../src/shared/imageAssets').ImageAsset[] = []) {
     const document = robloxStrategy.validate(source);
     let bootstrap: string;
     try {
@@ -108,7 +108,12 @@ export class LuauSession implements RuntimeSession {
       throw error;
     }
     const session = new LuauSession(directory, document);
-    const nodes = Object.fromEntries(allNodes(document.root).map(node => [node.id, { ...node, children: node.children.map(child => child.id), definitions: robloxStrategy.nodes[node.className].properties }]));
+    const attributes = Object.fromEntries((document.root.imageResources ?? []).map(item => {
+      const asset = item.kind === 'image' && assets.find(a => a.id === item.assetId);
+      if (!asset) throw Error('缺少 Roblox 图片 ' + item.key);
+      return [item.key,asset.robloxId];
+    }));
+    const nodes = Object.fromEntries(allNodes(document.root).map(node => [node.id, { ...node, ...(node===document.root && {attributes}), children: node.children.map(child => child.id), definitions: robloxStrategy.nodes[node.className].properties }]));
     const enums = Object.fromEntries(Object.values(robloxStrategy.nodes).flatMap(node => Object.entries(node.properties).filter(([, definition]) => definition.kind === 'enum').map(([name, definition]) => [name, definition.choices])));
     try {
       const frame = await session.command({ type: 'start', bootstrap, source: document.scripts.source, integration: document.scripts.integration, enums, nodes, root: document.root.id });

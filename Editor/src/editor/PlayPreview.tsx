@@ -11,7 +11,48 @@ import { movedPointer } from './runtimeMouse';
 import { beginListDrag, eggyHits, moveListDrag } from './eggyInput';
 
 type Source = { name: string; mode: 'roblox' | 'eggy' | 'mini'; projectId: string; document: UIDocument; assets: ImageAsset[] };
-type Press = { start: Point; point: Point; button?: string; moved: boolean; list?: ReturnType<typeof beginListDrag> };
+export type Press = { start: Point; point: Point; button?: string; moved: boolean; list?: ReturnType<typeof beginListDrag> };
+export async function canvasPointer(board: HTMLElement, runtime: ReturnType<typeof useRuntime>, eggy:boolean,
+pointer: {current: Press|null}, setPressed:(id?:string)=>void, action: 'down' | 'move' | 'up' | 'hover', point: Point) {
+  const bounds=board.getBoundingClientRect();
+  const x=bounds.x+point.x*bounds.width/board.offsetWidth, y=bounds.y+point.y*bounds.height/board.offsetHeight;
+  const target = document.elementFromPoint(x,y) ?? board;
+  if (!board.contains(target)) throw Error('目标不在可见画布内。');
+  const hits = eggy ? eggyHits(board,x,y) : [];
+  const id = eggy ? hits[0] : target.closest<HTMLElement>('[data-node-id]')?.dataset.nodeId;
+  if (action==='hover') {
+    if (eggy) throw Error('SE 触摸不支持悬停。');
+    checked(await runtime.mouse({action,id:id??null}));
+    return {hit:id,dispatched:!!id,point};
+  }
+  let button = target.closest<HTMLElement>('[data-class-name="TextButton"],[data-class-name="ImageButton"]')?.dataset.nodeId;
+  if (eggy) {
+    for (const hit of hits) {
+      const node = findNode(runtime.inspect().frame!.document.root, hit);
+      if (!node?.properties.TouchEnabled || node.properties.Disabled) continue;
+      if (node.className === 'EUIButton') { button = hit; break; }
+      if (node.properties.SwallowTouchEnabled) break;
+    }
+  }
+  if (action === 'down') {
+    if (pointer.current) throw Error('已有按下操作，请先 up。');
+    pointer.current = { start: point, point, button, moved: false, list: eggy ? beginListDrag(target, board) : undefined };
+    if (eggy) setPressed(button);
+  }
+  const p = pointer.current;
+  if (!p) throw Error('请先 down。');
+  p.point = point;
+  p.moved ||= movedPointer(p.start, point);
+  if (p.list && p.moved) moveListDrag(p.list, p.start, point);
+  if (eggy) checked(await runtime.eggyTouch(action, point, hits));
+  else checked(await runtime.pointer(action, id ?? null, point) as { ok: boolean; error?: string });
+  if (action === 'up') {
+    pointer.current = null;
+    setPressed(undefined);
+    if (!eggy && !p.moved && button && p.button === button) checked(await runtime.activate(button));
+  }
+  return { hit: id, button, dispatched: !!id, point };
+}
 const paint = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 function delay(ms: number) {
   if (!Number.isInteger(ms) || ms < 0 || ms > 5000) throw Error('等待时间须为 0–5000 毫秒整数。');
@@ -29,6 +70,7 @@ export function PlayPreview() {
 }
 
 function Instance({ name, mode, projectId, document: design, assets }: Source) {
+  const { width, height } = design.canvas;
   const strategy = projectStrategy(mode);
   const runtime = useRuntime(design, strategy);
   const [pressed, setPressed] = useState<string>();
@@ -49,46 +91,15 @@ function Instance({ name, mode, projectId, document: design, assets }: Source) {
         if (!box) throw Error('拖动目标不可见：' + value);
         return position({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
       }
-      if (!Number.isFinite(value?.x) || !Number.isFinite(value?.y) || value.x < 0 || value.x >= 1280 || value.y < 0 || value.y >= 720)
-        throw Error('坐标超出 1280×720 画布。');
+      if (!Number.isFinite(value?.x) || !Number.isFinite(value?.y) || value.x < 0 || value.x >= width || value.y < 0 || value.y >= height)
+        throw Error(`坐标超出 ${width}×${height} 画布。`);
       return value;
     }
-    async function input(action: 'down' | 'move' | 'up', point: Point) {
-      const target = document.elementFromPoint(point.x, point.y) ?? board;
-      const hits = eggy ? eggyHits(board, point.x, point.y) : [];
-      const id = eggy ? hits[0] : target.closest<HTMLElement>('[data-node-id]')?.dataset.nodeId;
-      let button = target.closest<HTMLElement>('[data-class-name="TextButton"],[data-class-name="ImageButton"]')?.dataset.nodeId;
-      if (eggy) {
-        for (const hit of hits) {
-          const node = findNode(runtime.inspect().frame!.document.root, hit);
-          if (!node?.properties.TouchEnabled || node.properties.Disabled) continue;
-          if (node.className === 'EUIButton') { button = hit; break; }
-          if (node.properties.SwallowTouchEnabled) break;
-        }
-      }
-      if (action === 'down') {
-        if (pointer.current) throw Error('已有按下操作，请先 up。');
-        pointer.current = { start: point, point, button, moved: false, list: eggy ? beginListDrag(target, board) : undefined };
-        if (eggy) setPressed(button);
-      }
-      const p = pointer.current;
-      if (!p) throw Error('请先 down。');
-      p.point = point;
-      p.moved ||= movedPointer(p.start, point);
-      if (p.list && p.moved) moveListDrag(p.list, p.start, point);
-      if (eggy) checked(await runtime.eggyTouch(action, point, hits));
-      else checked(await runtime.pointer(action, id ?? null, point) as { ok: boolean; error?: string });
-      if (action === 'up') {
-        pointer.current = null;
-        setPressed(undefined);
-        if (!eggy && !p.moved && button && p.button === button) checked(await runtime.activate(button));
-      }
-      return { hit: id, button, dispatched: !!id, point };
-    }
+    const input = (action:'down'|'move'|'up', point: Point) => canvasPointer(board,runtime,eggy,pointer,setPressed,action,point);
     function state() {
       const { sessionId, sequence, interaction, logs } = runtime.inspect();
       return { name, projectId, documentId: design.id, interface: design.name, mode, state: sessionId ? 'runtime' : 'design',
-        sessionId, sequence, interaction, width: 1280, height: 720, pressed: pointer.current?.point,
+        sessionId, sequence, interaction, width, height, pressed: pointer.current?.point,
         lastError: [...logs].reverse().find(log => log.kind === 'error')?.message,
         capabilities: { click: true, pointer: mode !== 'mini', hover: mode === 'roblox', scroll: mode !== 'mini', key: false, type: false } };
     }
@@ -100,6 +111,7 @@ function Instance({ name, mode, projectId, document: design, assets }: Source) {
           if (pointer.current) { pointer.current = null; setPressed(undefined); await runtime.cancelMouse(); }
           return true;
         case 'state': return state();
+        case 'snapshot': return doc;
         case 'logs': return logs;
         case 'tree': return nodeTree(doc, { depth: a ?? 64, maxNodes: b ?? 500 });
         case 'get': return { ...getNode(doc, { id: a }) as object, rect: rect(a) };
@@ -150,6 +162,7 @@ function Instance({ name, mode, projectId, document: design, assets }: Source) {
       switch (action) {
         case 'hover':
           if (eggy) throw Error('SE 触摸不支持悬停。');
+          if (a?.x!==undefined) return canvasPointer(board,runtime,eggy,pointer,setPressed,'hover',position(a));
           return checked(await runtime.mouse({ action, id: a ?? null }));
         case 'scroll': return checked(await runtime.mouse({ action, id: a, delta: { x: b, y: c } }));
         case 'click': await input('down', position({ x: a, y: b })); return input('up', { x: a, y: b });
@@ -163,7 +176,8 @@ function Instance({ name, mode, projectId, document: design, assets }: Source) {
           if (!Number.isInteger(duration) || duration < 0 || duration > 5000) throw Error('duration 超出范围。');
           await input('down', from);
           await delay(c?.holdMs ?? 0);
-          const steps = Math.min(32, Math.max(1, Math.ceil(duration / 20)));
+          const steps = c?.steps ?? Math.min(32, Math.max(1, Math.ceil(duration / 20)));
+          if (!Number.isInteger(steps)||steps<1||steps>32) throw Error('steps 超出范围。');
           for (let i = 1; i <= steps; i++) {
             await delay(Math.round(duration / steps));
             await input('move', { x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps });
@@ -186,7 +200,7 @@ function Instance({ name, mode, projectId, document: design, assets }: Source) {
     void window.automation.invoke('play:ready');
     return off;
   }, []);
-  return <div ref={runtime.artboard} className="ui-artboard" style={{ width: 1280, height: 720, overflow: 'hidden' }}>
+  return <div ref={runtime.artboard} className="ui-artboard" style={{ width, height, overflow: 'hidden' }}>
     <DocumentPreview key={runtime.inspect().sessionId ?? 'design'} document={runtime.frame?.document ?? design} strategy={strategy} imageAssets={assets} runtime={runtime} pressed={pressed} />
   </div>;
 }

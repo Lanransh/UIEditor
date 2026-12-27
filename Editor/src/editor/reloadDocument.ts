@@ -10,7 +10,10 @@ export function mergeSavedDocument(saved: UIDocument, current: UIDocument, disk:
   const { scripts: savedScripts, ...savedUI } = saved;
   const { scripts: currentScripts, ...currentUI } = current;
   const { scripts: diskScripts, ...diskUI } = disk;
-  return { ...merge(savedUI, currentUI, diskUI, 'UI'), scripts: {
+  // Replacing scripts in place keeps JSON snapshot equality when the disk format splits them out.
+  const ui = merge(savedUI, currentUI, diskUI, 'UI');
+  return { ...(ui === currentUI ? current : disk), scripts: {
+    ...currentScripts,
     source: merge(savedScripts.source, currentScripts.source, diskScripts.source, 'View 脚本'),
     integration: merge(savedScripts.integration, currentScripts.integration, diskScripts.integration, 'Preview 脚本'),
   } };

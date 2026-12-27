@@ -99,12 +99,16 @@ export async function prepareEggy(document: UIDocument, _assets: ImageAsset[], _
   async function visit(node: UINode, path: string) {
     delete node.editorRole;
     checkEggyImageFields(node, path);
-    if (node.skinBinding || node.assetBindings) {
-      const bindings = [...(node.skinBinding?.images ?? []), ...(node.assetBindings ?? [])];
+    if (node.imageFields) {
+      native.set(node.id,{...node.imageFields});
+      delete node.imageFields;
+    }
+    if (node.skinBinding || node.assetBindings || node.imageResources?.length) {
+      const bindings: {key:string;field?:string}[] = [...(node.imageResources ?? []), ...(node.skinBinding?.images ?? []), ...(node.assetBindings ?? [])];
       if (!renders) throw Error(path + ' 需要 Kit 支持节点 Attribute 写入与读回，已停止导出。');
       values.set(node.id, new Map());
       const fields = bindings.filter(image => image.field);
-      if (fields.length) native.set(node.id, Object.fromEntries(fields.map(image => [image.field!, image.key])));
+      if (fields.length) native.set(node.id, {...native.get(node.id), ...Object.fromEntries(fields.map(image => [image.field!, image.key]))});
       for (const { key } of bindings) {
         const label = path + ' / Attribute ' + key;
         const png = renders.find(r => r.node === node.id && r.key === key)?.png;
@@ -117,6 +121,7 @@ export async function prepareEggy(document: UIDocument, _assets: ImageAsset[], _
       }
       delete node.skinBinding;
       delete node.assetBindings;
+      delete node.imageResources;
     }
     for (const child of node.children) await visit(child, path + ' / ' + child.name);
   }

@@ -1,6 +1,6 @@
 ---
 name: roblox-luau-standards
-description: 编写或修改 UIEditor Luau 脚本时，读取并遵循编辑器维护的编码规范。
+description: 编写或修改 Roblox View、模拟接入或制作片段中的 Luau 脚本时，读取并遵循编辑器维护的编码规范。MCP 外层 Lua 脚本参考 ui-script-api。
 ---
 
 # Luau 编码规范

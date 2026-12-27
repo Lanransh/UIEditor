@@ -5,11 +5,11 @@
 ## 开始工作
 
 1. 先读 `AGENTS.PROJECT.md`，确认当前工程类型的规范、文档和技能入口。
-2. 制作前先调用 `uie.styles.list` 查当前工程的项目样式，按控件用途匹配名称（如关闭按钮、CloseButton）。命中时用 `uie.styles.insert` 插入到目标父节点，再调整位置和接入交互。库中没有时查同项目模板和已有 UI。除非用户明确要求重做，已有关闭按钮必须复用，不另绘。用户要求保存样式时，用 `uie.styles.save` 保存控件子树，涉及皮肤草稿时先保存界面。
+2. 操作界面先读[脚本 API](skills/ui-script-api/SKILL.md)，将 Lua 代码交给 `uie.execute`。制作前先调用 `editor.styles.list()` 查当前工程的项目样式，按控件用途匹配名称（如关闭按钮、CloseButton）。命中时用 `parent:insertStyle(name)` 插入到目标父节点，再调整位置和接入交互。库中没有时查同项目模板和已有 UI。除非用户明确要求重做，已有关闭按钮必须复用，不另绘。用户要求保存样式时，用 `editor.styles.save(name,node)` 保存控件子树，涉及皮肤草稿时先保存界面。
    若存在 `styles/Game-DESIGN.md`，制作前先读该规范及其明确链接的专项技能；优先复用 `styles/templates/` 中匹配的窗口、组件和模板，保留项目配色、字体、描边和纹理。
 3. 按任务读取相关技能与参考资料，不一次加载无关文档。已知路径直接读取；不知道位置时先检索，搜索无命中不代表没有规则。
 
-跨工程参考、搬运 UI、转换界面代码或对比运行效果时，通过 `uie.docs.read` 读取 [跨平台 UI 迁移](skills/ui-cross-platform-migration/SKILL.md)。用 `uie.play.execute` 隔离运行来源，不要切换当前制作工程。
+跨工程参考、搬运 UI、转换界面代码或对比运行效果时，通过 `uie.docs.read` 读取 [跨平台 UI 迁移](skills/ui-cross-platform-migration/SKILL.md)。用 `editor.createUI(name)` 隔离运行来源，不要切换当前制作工程。
 
 ## 项目资产与权限
 

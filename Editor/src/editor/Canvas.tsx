@@ -1,6 +1,5 @@
 import { adaptedDocument, eggyCanvases, updateMargins } from './eggyAdapt';
 import { skinFrame } from './skinBake';
-import { allNodes } from '../shared/uiDocument';
 import { EggyPreview, useSkinImages } from './EggyPreview';
 import { beginListDrag, eggyHits, moveListDrag } from './eggyInput';
 import { localDelta, layoutOwner, parentDelta } from './eggy';
@@ -303,8 +302,7 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, isolat
   onResize?: (event: PointerEvent, node: UINode) => void;
 }) {
   const filterPrefix = useId();
-  const { images, error } = useSkinImages(strategy.mode === 'mini' && !isolated ? shown : undefined, imageAssets);
-  const pending = strategy.mode === 'mini' && !isolated && !images.length && !error && allNodes(shown.root).some(n => n.skinBinding);
+  const { images, error, pending } = useSkinImages(strategy.mode === 'mini' && !isolated ? shown : undefined, imageAssets);
   const [, fontsLoaded] = useState(0);
   useEffect(() => {
     let active = true;
@@ -319,7 +317,7 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, isolat
     const p = node.properties;
     const previewImage = previewFor(node);
     const binding = node.skinBinding;
-    const png = binding && images.find(i => i.node === node.id)?.png;
+    const png = (binding || node.imageFields) && images.find(i => i.node === node.id)?.png;
     const source = isolated && binding ? shown.skinDrafts?.find(d => d.skin.id === binding.skinId)?.skin.images.find(i => i.id === binding.images[0].imageId) : undefined;
     const frame = source && skinFrame(source.root, Math.ceil(rect.width), Math.ceil(rect.height), imageAssets);
     const corner = binding ? undefined : auxiliary(node, 'UICorner')?.properties.CornerRadius as UDim | undefined;

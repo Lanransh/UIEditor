@@ -1,4 +1,5 @@
 import { dim, dim2, emptyScripts, type UIDocument, type UINode, type Vector2 } from '../shared/uiDocument';
+import { validatePageImages } from '../shared/pageImages';
 import { validateScripts } from '../shared/runtime';
 import { checkBinding } from '../shared/skinBinding';
 import { checkEggyImageFields, checkEggyImageScripts } from '../shared/imageAssets';
@@ -143,7 +144,7 @@ class DocumentStrategy implements ProjectStrategy {
     let count = 0;
     const check = (value: unknown, depth: number): UINode => {
       if (++count > 5000 || depth > 64) throw new Error('界面最多支持 5000 个节点、64 层。');
-      if (!isRecord(value) || Object.keys(value).some(key => !['id', 'name', 'className', 'properties', 'children', 'imageAssetId', ...(this.mode === 'eggy' ? ['eggyImages', 'assetBindings'] : []), ...(this.mode !== 'roblox' ? ['skinBinding', 'editorRole'] : []), 'miniAction', 'limitToTextSize'].includes(key)) || typeof value.id !== 'string' || !value.id.trim() || ids.has(value.id) || typeof value.name !== 'string' || !value.name.trim() || typeof value.className !== 'string' || !Object.hasOwn(this.nodes, value.className) || !Array.isArray(value.children)) throw new Error('节点类型、名称、ID 或层级无效（ID 不可重复）。');
+      if (!isRecord(value) || Object.keys(value).some(key => !['id', 'name', 'className', 'properties', 'children', 'imageAssetId', 'imageResources', 'imageFields', ...(this.mode === 'eggy' ? ['eggyImages', 'assetBindings'] : []), ...(this.mode !== 'roblox' ? ['skinBinding', 'editorRole'] : []), 'miniAction', 'limitToTextSize'].includes(key)) || typeof value.id !== 'string' || !value.id.trim() || ids.has(value.id) || typeof value.name !== 'string' || !value.name.trim() || typeof value.className !== 'string' || !Object.hasOwn(this.nodes, value.className) || !Array.isArray(value.children)) throw new Error('节点类型、名称、ID 或层级无效（ID 不可重复）。');
       if (Object.hasOwn(value, 'limitToTextSize') && (!isDisplayText(value.className) || value.limitToTextSize !== true)) throw new Error('默认字号上限标记无效。');
       if (Object.hasOwn(value, 'miniAction') && (this.mode === 'eggy' || !value.className.endsWith('Button') || typeof value.miniAction !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(value.miniAction))) throw new Error('Mini 按钮动作需要有效的英文标识。');
       if (Object.hasOwn(value, 'imageAssetId') && (!value.className.startsWith('Image') || typeof value.imageAssetId !== 'string' || !value.imageAssetId.trim() || value.imageAssetId.length > 160)) throw new Error('图片资产引用无效。');
@@ -177,6 +178,7 @@ class DocumentStrategy implements ProjectStrategy {
       return node;
     };
     const root = check(source.root, 0);
+    validatePageImages(root, this.mode);
     if (root.className !== this.rootType) throw new Error(`根节点必须是 ${this.rootType}。`);
     const scripts = validateScripts(source.scripts, source.version === 2);
     if (this.mode === 'eggy') checkEggyImageScripts(scripts);

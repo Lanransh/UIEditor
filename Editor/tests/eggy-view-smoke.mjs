@@ -55,8 +55,8 @@ try {
       console.log('Collection scroll', scroll.position, scroll.range);
       assert.ok(scroll.position.y > 0);
     }
-    const shot = await call('uie.debug.screenshot');
-    await writeFile(join(root, name + '.png'), Buffer.from(shot.png, 'base64'));
+    const shot = await call('uie.debug.screenshot', { imageFormat: 'png' });
+    await writeFile(join(root, name + '.png'), Buffer.from(shot.data, 'base64'));
     await mutate('uie.runtime.control', { action: 'stop' });
     assert.deepEqual((await call('uie.editor.get_state', { detail: 'full' })).document, document);
     console.log('PASS', name, root);

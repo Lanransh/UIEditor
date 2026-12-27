@@ -23,6 +23,6 @@ description: 制作或修改 UI 文本、接入翻译及验收时使用，处理
 
 ## 验收
 
-1. 保存重开后，按 View 和节点用途为全部文本节点填写期望值（含隐藏原型）。将清单放在[文本验收脚本](references/audit-text.md)前，用最新 sessionId/revision 执行 `uie.code.execute`。检查 success=true、changed=false 和日志；修复失败项后重验。
+1. 保存重开后，按 View 和节点用途为全部文本节点填写期望值（含隐藏原型）。将清单放在[文本验收脚本](references/audit-text.md)前，按[脚本 API](../ui-script-api/SKILL.md)使用 `return editor.ui:author(source,{dryRun=true})` 运行合并后的 Luau 文本。检查 success=true、changed=false 和日志；修复失败项后重验。
 2. 运行时检查首次显示、数据变化、缺失值和条目复用时的文字及布局。导出后核对节点开关与 View 源码。
 3. 分别报告 App 验收、外部工具收集、译文发布和游戏语言切换的实际结果。保留工具生成的翻译产物；云端发布需另行授权。

@@ -2,7 +2,7 @@ import type { SkinRender } from '../../src/shared/skinBinding';
 import { eggyFields } from '../../src/shared/imageAssets';
 import { projectStrategy } from '../../src/editor/roblox';
 import { eggyNodes, layoutOwner, parentDelta } from '../../src/editor/eggy';
-import { allNodes, findParent, type UINode, type Vector2 } from '../../src/shared/uiDocument';
+import { allNodes, findParent, findNode, type UINode, type Vector2 } from '../../src/shared/uiDocument';
 import type { RuntimeCommand, RuntimeFrame } from '../../src/shared/runtime';
 import { LuaWorkerSession } from './luaWorker';
 import type { PlatformRuntime } from './platform';
@@ -27,7 +27,8 @@ class EggySession extends LuaWorkerSession {
   start(skins: SkinRender[] = []) {
     delete this.frame.document.skinDrafts;
     const attributes = new Map<string, Map<string, string>>();
-    for (const { node, key, png } of skins) {
+    for (const { node, key, png, field } of skins) {
+      if (field && findNode(this.frame.document.root,node)?.imageFields?.[field]===key) continue;
       const ref = 'skin://' + crypto.randomUUID();
       this.local.set(ref, png);
       if (!attributes.has(node)) attributes.set(node, new Map());
@@ -36,7 +37,16 @@ class EggySession extends LuaWorkerSession {
     const { root, scripts } = this.frame.document;
     const nodes: Preview['nodes'] = [];
     const add = (source: UINode, parent: number) => {
-      const { children, skinBinding: _, assetBindings: _bindings, ...node } = source;
+      const { children, skinBinding: _, assetBindings: _bindings, imageFields, imageResources, ...node } = source;
+      if (imageFields) {
+        node.properties = {...node.properties};
+        for (const [field,key] of Object.entries(imageFields)) {
+          const ref = attributes.get(root.id)?.get(key);
+          if (!ref) throw Error(node.name + ' 无法解析图片 ' + key);
+          node.properties[field]=ref;
+        }
+        // Static fields resolve from the page without shadowing legacy control attributes.
+      }
       const index = nodes.push({ ...node, parent, ...(attributes.has(node.id) && { attributes: Object.fromEntries(attributes.get(node.id)!) }) });
       children.forEach(child => add(child, index));
     };

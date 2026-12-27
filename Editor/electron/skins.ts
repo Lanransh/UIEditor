@@ -87,7 +87,7 @@ export async function prepareSkinSave(workspace: string, document: UIDocument, a
     try { skinSize(size.x, size.y); }
     catch (error) { throw Error(`${path} (${size.x}×${size.y})：${error}`); }
   }
-  const used = new Set(allNodes(ui.root).map(node => node.skinBinding?.skinId));
+  const used = new Set(references(ui,null).map(row => row.binding.skinId));
   for (const { skin } of entries) if (used.has(skin.id)) validateSkin(skin, assets);
   return { document: ui, commitSkins: skinDrafts.length ? () => commitDrafts(workspace, skinDrafts, entries) : undefined };
 }

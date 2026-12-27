@@ -187,6 +187,8 @@ world:CreateUnit("EUIButton", {
     assert(result.total==1)
     src.nodes.setProperties(result.nodes[1].id,{CornerRadius=UDim.new(0,20)})`);
   assert.ok(edit.success, edit.error);
+  const listedSkins = await call('uie.skins.list', {});
+  assert.ok(listedSkins.skins.some((item: { id: string }) => item.id === skinId));
   const existing = join(path, 'UIEditorWorkspace', 'interfaces', 'SkinTest', 'SkinTest.example.luau');
   await mkdir(join(path, 'UIEditorWorkspace', 'interfaces', 'SkinTest'), { recursive: true });
   await writeFile(existing, 'occupied', { flag: 'wx' });
