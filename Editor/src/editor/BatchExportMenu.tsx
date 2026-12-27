@@ -10,6 +10,8 @@ import { legacyImages, type EggyTarget, type EggyTask } from '../shared/eggyExpo
 import { connectEggy, deliveryPlan, EggyBatchDelivery, planBatch, retirementMessage, sendEggy, taskMessage } from './eggyDelivery';
 import { RepairDetails } from './EggyExportReport';
 import type { BatchTask } from './batchExport';
+import { snapshotFontSizes } from './text';
+import type { UIDocument } from '../shared/uiDocument';
 
 function batchTask(task: EggyTask, name: string): BatchTask {
   return { id: task.taskId, name, message: taskMessage(task),
@@ -30,6 +32,7 @@ function StatusIcon({ status }: { status: BatchExportStatus }) {
 
 export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
   const eggy = editor.strategy.mode === 'eggy';
+  const mini = editor.strategy.mode === 'mini';
   const original = useRef<EggyTarget | undefined>(undefined);
   const known = useRef(new Map<string, string>());
   const delivery = useRef(new EggyBatchDelivery());
@@ -79,9 +82,10 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
     void window.documents.listAssets('project').then(result => {
       if (cancelled) return;
       if (!result.ok) { setError(result.error); return; }
-      const paths = new Set(result.value.map(asset => asset.path));
+      const available = mini ? result.value.filter(a => a.name.toLowerCase() !== 'mainui') : result.value;
+      const paths = new Set(available.map(asset => asset.path));
       const initialPath = initialized.current ? null : editor.path;
-      setAssets(result.value);
+      setAssets(available);
       setSelected(current => {
         const next = new Set([...current].filter(path => paths.has(path)));
         if (initialPath && paths.has(initialPath)) next.add(initialPath);
@@ -136,6 +140,42 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
     setError('');
     if (!resume) setQueue(batch);
     try {
+      if (mini) {
+        await document.fonts.ready;
+        const entries: { item:BatchExportItem; document:UIDocument; view:string }[] = [];
+        const pause = (item:BatchExportItem) => updateItem({...item,status:'stopped',message:'尚未写入，继续时将重新读取已保存版本。'});
+        for (const item of batch) {
+          if (operation.signal.aborted) { pause(item); continue; }
+          updateItem({...item,status:'loading',message:'检查已保存的布局与脚本…'});
+          try {
+            const saved = await window.documents.previewAsset(item.path,'project');
+            if (!saved.ok) throw Error(saved.error);
+            const snapshot = saved.value.document;
+            if (snapshot.name.toLowerCase() === 'mainui') throw Error('MainUI 由游戏工程维护。');
+            const check = await window.projects.checkMini(snapshot,editor.projectId);
+            if (!check.ok) throw Error(check.error);
+            entries.push({item,document:snapshot,view:check.value});
+            updateItem({...item,status:'queued',message:'预检通过'});
+          } catch (error) { updateItem({...item,status:'failed',message:String(error)}); }
+        }
+        for (const entry of entries) {
+          const {item,document:snapshot,view} = entry;
+          if (operation.signal.aborted) { pause(item); continue; }
+          const conflict = entries.find(e => e !== entry && (e.document.name.toLowerCase() === snapshot.name.toLowerCase()
+            || e.view.toLowerCase() === view.toLowerCase()));
+          if (conflict) {
+            updateItem({...item,status:'failed',message:'界面或 View 与 '+conflict.item.path+' 重名'});
+            continue;
+          }
+          updateItem({...item,status:'submitting',message:'写入 '+snapshot.name});
+          try {
+            const result = await window.projects.exportMini(snapshot,snapshotFontSizes(snapshot),editor.projectId);
+            if (!result.ok) throw Error(result.error);
+            updateItem({...item,status:'succeeded',message:result.value.path,warnings:result.value.warnings});
+          } catch (error) { updateItem({...item,status:'failed',message:String(error)}); }
+        }
+        return;
+      }
       if (eggy) {
         if (!resume) { original.current = undefined; known.current.clear(); }
         const target = await connectEggy(editor.projectPath, original.current, !!resume && !retry && !!pending?.task);
@@ -335,7 +375,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
             <span className="batch-export-copy">
               <strong>{asset.name}</strong>
               <small title={asset.path}>{location?.relativePath ?? asset.name}</small>
-              {eggy && item?.message && <small title={item.message}>{item.message}</small>}
+              {(mini || eggy) && item?.message && <small title={item.message}>{item.message}</small>}
               {!!item?.warnings?.length && <small title={item.warnings.join('\n')}>警告（{item.warnings.length}）{item.warnings.join('、')}</small>}
             </span>
             {item ? <span className={`batch-export-status ${item.status}`} title={item.message}>
@@ -354,7 +394,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
       </details>}
       {!active && pending && <div className="batch-export-recovery" role="status">
         <span>{pending.message}</span>
-        {pending.task ? <small>目标：{targetId} · 任务：{pending.task.id}</small>
+        {mini ? <small>已完成的界面将保留。</small> : pending.task ? <small>目标：{targetId} · 任务：{pending.task.id}</small>
           : <small>重试当前项会使用原快照恢复任务；确认当前项结束后才会继续。</small>}
       </div>}
       {queue.length > 0 && <div className="batch-export-progress">
@@ -367,14 +407,14 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
       <footer className="batch-export-footer">
         <span>已选 {chosen.length} 个{eggy && !!queue.length && !active && ` · ${queue.filter(item => item.status === 'skipped').length} 跳过`}</span>
         <div className="batch-export-actions">
-          {eggy && !active && !pending && !!failed && <button type="button" disabled={busy} onClick={() => void start(true, true)}>重试失败项</button>}
+          {(mini || eggy) && !active && !pending && !!failed && <button type="button" disabled={busy} onClick={() => void start(true, true)}>重试失败项</button>}
           {eggy && !active && !pending && queue.some(item => item.status === 'skipped') && <button type="button" disabled={busy} onClick={() => void start(true)}>继续队列</button>}
           {active ? <button type="button" disabled={stopping} onClick={stop}>{stopping ? '正在停止…' : '停止队列'}</button>
             : pending ? <>
               {eggy && summary?.canRestore && summary.taskId === pending.task?.id &&
                 <button disabled={busy} onClick={() => void start(true, false, true)}>用备份修复</button>}
               {!eggy && pending.task && <button type="button" disabled={busy} onClick={() => void cancelTask()}>取消当前任务</button>}
-              <button type="button" className="batch-export-start" disabled={busy} onClick={() => void start(true)}>{eggy && summary?.phase === 'paused' ? '重新核验并继续' : pending.task ? '继续队列' : '重试当前项'}</button>
+              <button type="button" className="batch-export-start" disabled={busy} onClick={() => void start(true)}>{eggy && summary?.phase === 'paused' ? '重新核验并继续' : mini || pending.task ? '继续队列' : '重试当前项'}</button>
             </> : <button type="button" className="batch-export-start" disabled={busy || loading || chosen.length === 0} onClick={() => void start()}>
               {`开始导出${chosen.length ? `（${chosen.length}）` : ''}`}
             </button>}

@@ -7,6 +7,7 @@ import { getNode, nodeTree, findNodes, integer, type AutomationRequest } from '.
 import { findNode, allNodes, type UIDocument } from '../shared/uiDocument';
 import { getCapabilities } from './automationCapabilities';
 import { eggyAuthoringIssues } from './eggyAuthoring';
+import { miniDiagnostics } from './miniDiagnostics';
 import { createEggyExport } from './eggyAutomation';
 import { cloneNode, documentCommand, insertNode } from './commands';
 import { listStyles, saveStyle } from './styleLibrary';
@@ -189,7 +190,7 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
             writable(); f.busy(true);
             try {
               const snapshot = structuredClone(resolved());
-              if (e.strategy.mode === 'mini') return { ...stamp(), ...await e.writeMiniExport(snapshot) };
+              if (e.strategy.mode === 'mini') return { ...stamp(), ...await e.writeMiniExport(await e.refreshSavedDocument()) };
               const missing = findUnconfiguredRobloxImages(snapshot, e.inspectImages());
               if (missing.length) throw new Error(`请先上传所有未配置 Roblox ID 的图片：${missing.flatMap(image => image.nodePaths).join('、')}`);
               const targets = await window.toolkit.discover();
@@ -243,6 +244,8 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
           case 'uie.debug.get_diagnostics': {
             const runtime = e.runtime.inspect(), cursor = integer(a.cursor, 0, 0, Number.MAX_SAFE_INTEGER);
             const diagnostics = { ...state(), connected: true, interaction: runtime.interaction, lastError: lastError.current, logs: runtime.logs.filter(log => log.cursor > cursor), cursor: runtime.cursor, truncated: cursor < (runtime.logs[0]?.cursor ?? runtime.cursor + 1) - 1 };
+            if (e.strategy.mode === 'mini' && e.hasDocument)
+              return {...diagnostics,mini:runtime.frame?.mini,layoutIssues:miniDiagnostics(runtime.frame?.document ?? resolved(),e.runtime.artboard.current)};
             if (e.strategy.mode !== 'eggy' || !e.hasDocument) return diagnostics;
             const doc = resolved();
             const library = allNodes(doc.root).some(n => n.skinBinding) ? await window.imageAssets.skins(doc.skinDrafts) : undefined;

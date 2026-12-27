@@ -1,11 +1,13 @@
 import templates from './templates.json';
 import { textureDirectory, textureMeta } from './package';
-import { auxiliary, isObject, layoutComponent } from '../../src/editor/roblox';
-import { canvasContentSize, layoutChildren, pixels } from '../../src/editor/layout';
+import { auxiliary, isObject, miniAutoSizes } from '../../src/editor/roblox';
+import { canvasContentSize, layoutChildren } from '../../src/editor/layout';
 import { scrollGeometry } from '../../src/editor/appearance';
 import type { PreviewRect } from '../../src/editor/strategy';
-import type { UIDocument, UINode, UDim, UDim2, Vector2 } from '../../src/shared/uiDocument';
-import { miniExportPresentation } from '../../src/shared/uiDocument';
+import type { UIDocument, UINode, Vector2 } from '../../src/shared/uiDocument';
+import { allNodes } from '../../src/shared/uiDocument';
+import { migrateLists } from '../../src/editor/miniMigration';
+import { checkLists, listFields } from '../../src/editor/miniList';
 import type { BakePreviewConfig } from '../../src/shared/imageAssets';
 
 type Kind = keyof typeof templates | 'List';
@@ -15,7 +17,6 @@ export interface Node {
   name: string;
   fields: Record<string, unknown>;
   bake?: BakePreviewConfig;
-  action?: string;
   children: Node[];
 }
 
@@ -32,54 +33,48 @@ function color(hex: string, transparency: number) {
   return [1, 3, 5].map(start => parseInt(hex.slice(start, start + 2), 16)).concat(Math.round(255 * (1 - transparency)));
 }
 
+// Keep the legacy flag and the native parent-event gate in sync.
+function touchFields(blocked: boolean) {
+  return { IsNotifyEventStop: blocked, IsTouchEventBlocked: blocked };
+}
+
 export function miniTree(document: UIDocument, fontSizes: Record<string, number> = {}, warnings: string[] = []) {
-  const onlineReward = miniExportPresentation(document) === 'onlineReward';
-  function visit(node: UINode, rect: PreviewRect, buttonAncestor: boolean, path: string): Node | undefined {
+  document = migrateLists(document,warnings);
+  checkLists(document.root, warnings);
+  const templates = new Set(allNodes(document.root).flatMap(n => n.miniList?.templateNodeIds ?? []));
+  function visit(node: UINode, rect: PreviewRect, buttonAncestor: boolean, path: string, itemRoot = false, inItem = false): Node | undefined {
     const p = node.properties;
     const group = node.className === 'CanvasGroup';
     if (group && p.GroupTransparency === 1) return;
     const text = node.className.startsWith('Text');
-    const button = node.className.endsWith('Button') || (!text && node.name.toLowerCase().includes('btn'));
+    const button = node.className.endsWith('Button');
     const clips = group || node.className === 'ScrollingFrame' || p.ClipsDescendants === true;
     const children = ordered(node);
-    const rewardContent = onlineReward && path.startsWith('PopupPanelImg/ContentImg/');
-    const rewardList = rewardContent && path === 'PopupPanelImg/ContentImg/RewardList';
-    const rewardTemplate = rewardContent && path === 'PopupPanelImg/ContentImg/RewardItemTemplate';
-    const layout = layoutComponent(node);
-    const list = rewardList || (node.className === 'ScrollingFrame' && !!layout);
+    const list = node.className === 'UIList';
+    itemRoot ||= templates.has(node.id);
+    inItem ||= itemRoot;
     const stroke = node.skinBinding ? undefined : auxiliary(node, 'UIStroke')?.properties;
     const selfVisual = Number(p.BackgroundTransparency) < 1 || Boolean(!text && stroke?.Enabled)
       || Boolean(node.className.startsWith('Image') && (p.Image || node.imageAssetId) && p.ImageTransparency !== 1)
       || node.className === 'ScrollingFrame';
     const hasImage = (selfVisual || !!node.skinBinding) && rect.width > 0 && rect.height > 0;
-    const directText = text && !button && (!hasImage || rewardContent);
+    const directText = text && !button && (!hasImage || !node.skinBinding && !auxiliary(node, 'UIGradient') && !auxiliary(node, 'UICorner'));
     const kind = list ? 'List' : button ? 'Button' : directText ? 'Text' : 'Image';
     const fields: Record<string, unknown> = {
       Size: [rect.width, rect.height], Scale: [rect.scale, rect.scale], Rotation: p.Rotation,
       HRelationLength: rect.x + rect.width * rect.scale / 2, VRelationLength: rect.y + rect.height * rect.scale / 2,
-      Visible: !rewardTemplate && p.Visible, LineSize: 0, FillColor: [0, 0, 0, 0], ClickPass: false,
-      IsNotifyEventStop: !buttonAncestor,
+      Visible: p.Visible, LineSize: 0, FillColor: [0, 0, 0, 0], ClickPass: false,
+      ...touchFields(!inItem && !buttonAncestor),
+      ...(itemRoot && { Pivot: [0,0], HRelationLength: rect.x, VRelationLength: rect.y }),
     };
-    const entry: Node = { key: 'node:' + node.id, kind, name: node.name, action: node.miniAction, fields, children: [] };
+    const entry: Node = { key: 'node:' + node.id, kind, name: node.name, fields, children: [] };
     if (list) {
       fields.FillColor = color(String(p.BackgroundColor3), Number(p.BackgroundTransparency));
       const decorations = node.children.filter(child => child.className === 'UICorner'
           || (['UIGradient', 'UIStroke'].includes(child.className) && child.properties.Enabled));
       if (decorations.length) warnings.push(node.name + '：Mini 原生列表无法保留 ' + decorations.map(child => child.className).join('、') + ' 装饰。');
-      const props = layout?.properties;
-      const horizontal = props?.FillDirection === 'Horizontal';
-      const grid = layout?.className === 'UIGridLayout';
-      const gap = grid ? props!.CellPadding as UDim2 : undefined;
-      const limit = grid ? Number(props!.FillDirectionMaxCells) : 0;
-      Object.assign(fields, {
-        ColumnCount: grid ? (horizontal ? limit : 0) : layout ? (horizontal ? 0 : 1) : 4,
-        LineCount: grid ? (horizontal ? 0 : limit) : horizontal ? 1 : 0,
-        ColumnGap: gap ? pixels(gap.x, rect.width) : props && horizontal ? pixels(props.Padding as UDim, rect.width) : layout ? 0 : 20,
-        LineGap: gap ? pixels(gap.y, rect.height) : props && !horizontal ? pixels(props.Padding as UDim, rect.height) : layout ? 0 : 10,
-        ScrollType: p.ScrollingDirection === 'X' ? 1 : 2,
-      });
+      Object.assign(fields, listFields(node));
     }
-    if (rewardContent && node.name === 'RewardIconImg') fields.FillColor = [255, 255, 255, 255];
     if (hasImage && !list && !directText) {
       const width = Math.ceil(rect.width), height = Math.ceil(rect.height);
       if (width > 4096 || height > 4096) throw new Error(node.name + ' 的图片尺寸超过 4096 像素。');
@@ -88,6 +83,7 @@ export function miniTree(document: UIDocument, fontSizes: Record<string, number>
     if (text) {
       const label = {
         Title: String(p.Text || p.PlaceholderText || ''), FontSize: fontSizes[node.id] ?? p.TextSize,
+        IsAutoSize: miniAutoSizes.indexOf(String(p.IsAutoSize ?? 'NONE')),
         TitleColor: color(String(p.TextColor3), Number(p.TextTransparency)),
         TextHAlignment: ['Left', 'Center', 'Right'].indexOf(String(p.TextXAlignment)),
         TextVAlignment: ['Top', 'Center', 'Bottom'].indexOf(String(p.TextYAlignment)),
@@ -95,9 +91,9 @@ export function miniTree(document: UIDocument, fontSizes: Record<string, number>
         ...(stroke?.Enabled && { OutlineColor: color(String(stroke.Color), Number(stroke.Transparency)), OutlineSize: stroke.Thickness }),
       };
       if (directText) Object.assign(fields, label, { FillColor: color(String(p.BackgroundColor3), Number(p.BackgroundTransparency)) });
-      else if (!(rewardContent && button && children.some(child => child.name === 'ClaimTxt'))) entry.children.push({ key: 'label:' + node.id, kind: 'Text', name: rewardContent && node.name === 'ClaimBtn' ? 'ClaimTxt' : 'Label', children: [], fields: {
+      else if (!button || label.Title) entry.children.push({ key: 'label:' + node.id, kind: 'Text', name: 'Label', children: [], fields: {
         ...fields, Visible: true, Rotation: 0, Scale: [1, 1], HRelationLength: rect.width / 2, VRelationLength: rect.height / 2,
-        IsNotifyEventStop: !(button || buttonAncestor), ...label,
+        Pivot: [.5,.5], ...touchFields(!(inItem || button || buttonAncestor)), ...label,
       } });
     }
     const { width, height } = canvasContentSize(node, rect.width, rect.height);
@@ -106,29 +102,33 @@ export function miniTree(document: UIDocument, fontSizes: Record<string, number>
     const rectangles = layoutChildren(node, width, height);
     for (const child of children) {
       const r = rectangles.get(child.id)!;
-      const item = visit(child, { ...r, x: r.x - (scroll?.x ?? 0), y: r.y - (scroll?.y ?? 0) }, buttonAncestor || button, path + '/' + child.name);
+      const item = visit(child, list ? r : { ...r, x: r.x - (scroll?.x ?? 0), y: r.y - (scroll?.y ?? 0) }, buttonAncestor || button, path + '/' + child.name, list, inItem);
       if (item) entry.children.push(item);
     }
     // Independently exported descendants need the target engine's clipping/compositing.
     if (entry.children.some(child => child.key.startsWith('node:'))) {
-      if (clips) warnings.push(node.name + '：Mini 独立子节点无法保留容器裁剪，越界内容可能显示。');
+      if (clips && !list) warnings.push(node.name + '：Mini 独立子节点无法保留容器裁剪，越界内容可能显示。');
       if (group && Number(p.GroupTransparency) > 0) warnings.push(node.name + '：独立子节点无法保留 GroupTransparency 的整组半透明效果。');
     }
     return entry;
   }
   function ordered(node: UINode) {
+    if (node.className === 'UIList') return node.children.filter(isObject);
     return node.children.filter(isObject).sort((a, b) => Number(a.properties.ZIndex) - Number(b.properties.ZIndex));
   }
-  const root: Node = { key: 'node:' + document.root.id, kind: 'UIRoot', name: unique(document.name, new Set()), fields: { Visible: document.root.properties.Enabled }, children: [] };
+  const root: Node = { key: 'node:' + document.root.id, kind: 'UIRoot', name: document.name, fields: { Visible: false }, children: [] };
   const rects = layoutChildren(document.root, document.canvas.width, document.canvas.height);
   for (const child of ordered(document.root)) {
     const entry = visit(child, rects.get(child.id)!, false, child.name);
     if (entry) root.children.push(entry);
   }
   function finalize(parent: Node) {
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(parent.name) || /^childrenIndex$/i.test(parent.name) || unique(parent.name,new Set()) !== parent.name)
+      throw Error('Mini 节点名称无效 ' + parent.name + '，请使用字母开头的英文、数字和下划线');
     const names = new Set<string>();
     for (const child of parent.children) {
-      child.name = unique(child.name, names);
+      if (names.has(child.name.toLowerCase())) throw Error(parent.name + ' 下同级重名 ' + child.name);
+      names.add(child.name.toLowerCase());
       finalize(child);
     }
   }

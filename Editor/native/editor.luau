@@ -43,6 +43,49 @@ local function snapshot(node)
 end
 local nodes = {}
 function nodes.get(id) return snapshot(required(id)) end
+if definitions.UIList then
+    function nodes.setTemplates(id, templateIds, counts)
+        local node = required(id)
+        assert(node.className == "UIList" and type(templateIds) == "table", "Expected UIList and template IDs")
+        local preview = {}
+        for key, count in pairs(counts or {}) do
+            assert(table.find(templateIds, key) and type(count) == "number" and count >= 0 and count % 1 == 0, "Invalid template preview count")
+        end
+        for _, key in ipairs(templateIds) do
+            required(key)
+            preview[key] = counts and counts[key] or (node.miniList and node.miniList.previewCounts or {})[key] or 1
+        end
+        node.miniList = #templateIds > 0 and {templateNodeIds = clone(templateIds), previewCounts = preview} or nil
+        changed(document)
+    end
+    function nodes.getList(id)
+        local node = required(id)
+        assert(node.className == "UIList", "Expected UIList")
+        local p, templates = clone(node.properties), {}
+        if p.ScrollType ~= "FLOW_HORIZONTAL" and p.ScrollType ~= "PAGINATION" then p.ColumnCount = 0 end
+        if p.ScrollType ~= "FLOW_VERTICAL" and p.ScrollType ~= "PAGINATION" then p.LineCount = 0 end
+        for _, key in ipairs(node.miniList and node.miniList.templateNodeIds or {}) do
+            local target = required(key)
+            local path = target.name
+            while target.id ~= document.root.id do
+                local _, parent = required(target.id)
+                target = parent
+                path = target.name .. "/" .. path
+            end
+            table.insert(templates, {id = key, path = path, count = (node.miniList.previewCounts or {})[key] or 1})
+        end
+        return {properties = clone(node.properties), effective = p, templates = templates}
+    end
+    function nodes.resetList(id)
+        local node = required(id)
+        assert(node.className == "UIList", "Expected UIList")
+        for key, property in pairs(definitions.UIList.properties) do
+            if not definitions.Frame.properties[key] then node.properties[key] = clone(property.value) end
+        end
+        changed(document)
+    end
+end
+
 if definitions.EUIListView then
     function nodes.setTemplates(id, ids, counts)
         local node = required(id)
@@ -168,12 +211,23 @@ end
 function nodes.duplicate(id, parentId)
     local node, parent = required(id)
     assert(parent, "Cannot duplicate root")
-    local copied = clone(node)
+    local copied, ids, lists = clone(node), {}, {}
     local function assign(node)
-        node.id = newId()
+        ids[node.id] = newId()
+        node.id = ids[node.id]
+        if node.miniList then table.insert(lists, node.miniList) end
         for _, child in ipairs(node.children) do assign(child) end
     end
     assign(copied)
+    for _, list in ipairs(lists) do
+        for i, key in ipairs(list.templateNodeIds) do
+            if ids[key] then
+                list.templateNodeIds[i] = ids[key]
+                local counts = list.previewCounts
+                if counts then counts[ids[key]], counts[key] = counts[key], nil end
+            end
+        end
+    end
     copied.name ..= " 副本"
     table.insert((parentId and required(parentId) or parent).children, copied)
     changed(document); return snapshot(copied)

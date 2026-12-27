@@ -10,8 +10,90 @@ import assert from 'node:assert/strict';
 import { projectStrategy } from '../src/editor/roblox';
 import { documentCommand } from '../src/editor/commands';
 import { prepareEggy } from '../src/shared/eggyExport';
+import { executeCode, getCodeAdapter } from '../electron/code-executor';
+import { eggyLayout, eggySize } from '../src/editor/eggy';
 
 const strategy = projectStrategy('eggy');
+test('AutomaticSize 制作、旧版加载、网格换轴与导出', async () => {
+  const { document } = await executeCode(getCodeAdapter('eggy'), resolve('native-bin'), strategy.createDocument('Atlas'), 'luau', `
+    local list = ui.nodes.create("EUIListLayout", {properties={AutomaticSize=true}})
+    local grid = ui.nodes.create("EUIGridLayout", {parentId=list.id})
+    ui.nodes.setProperties(grid.id, {AutomaticSize=true, Size=Vector2.new(320,120),
+      CellSize=Vector2.new(100,55), CellPadding=Vector2.new(10,10)})
+    for i=1,4 do ui.nodes.create("EUILayout", {parentId=grid.id}) end
+  `);
+  const doc = strategy.validate(JSON.parse(JSON.stringify(document)));
+  const list = doc.root.children[0], grid = list.children[0];
+  assert.deepEqual(eggySize(list), {x:400,y:120});
+  grid.children[0].properties.Visible = false;
+  assert.equal(eggySize(list).y,55);
+  grid.properties.FillDirection = 1;
+  assert.equal(eggySize(grid).x,210);
+  grid.properties.FillDirectionMaxCells = 1;
+  assert.equal(eggySize(grid).x,320);
+  grid.properties.CellPadding = {x:20,y:0};
+  assert.equal(eggySize(grid).x,340);
+  const exported = (await prepareEggy(doc, [], 'p')).snapshot.root.children[0];
+  assert.equal(exported.properties.AutomaticSize,true);
+  assert.equal(exported.children[0].properties.AutomaticSize,true);
+  assert.deepEqual(exported.children[0].properties.Size,{x:320,y:120});
+  grid.properties.AutomaticSize = 1;
+  assert.throws(() => strategy.validate(doc), /AutomaticSize/);
+  delete grid.properties.AutomaticSize;
+  delete list.properties.AutomaticSize;
+  const old = strategy.validate(doc).root.children[0];
+  assert.equal(old.properties.AutomaticSize,false);
+  assert.equal(old.children[0].properties.AutomaticSize,false);
+});
+
+test('动态武器图鉴：标题独占行、隐藏单项克隆、清空与滚动范围刷新', async t => {
+  const runtime = new RuntimeManager(resolve('native-bin'), () => {});
+  t.after(() => runtime.abort());
+  const doc = strategy.createDocument('Atlas');
+  const view = strategy.createNode('EUIListView'), flow = strategy.createNode('EUIListLayout');
+  const card = strategy.createNode('EUIButton'), title = strategy.createNode('EUITextLabel');
+  Object.assign(view.properties,{Size:{x:320,y:140}});
+  Object.assign(flow.properties,{Size:{x:320,y:0}, FillDirection:0, Wraps:true, AutomaticSize:true, Padding:{x:10,y:10}});
+  Object.assign(card.properties,{Visible:false, Size:{x:100,y:55}});
+  Object.assign(title.properties,{Visible:false, Size:{x:320,y:35}});
+  doc.root.children.push(view,card,title);
+  view.children.push(flow);
+  doc.scripts.source = doc.scripts.source.replace('function CAtlasView:Render(state, config)', `function CAtlasView:Render(state, config)
+    local list, weapon, heading = table.unpack(self.Root:GetChildren())
+    local content = list:GetChildren()[1]
+    for _,child in ipairs(content:GetChildren()) do child:RemoveFromParent() end
+    for i,kind in ipairs(state.items or {}) do
+        local item = (kind == "title" and heading or weapon):Clone(true,content)
+        item.LayoutOrder, item.Visible = i,true
+        if kind == "title" then item.Text = "分类"..i else item.ButtonText = "剑"..i end
+    end
+    list:ScrollToPercent(100,0,false)
+    assert(list:GetScrollPercent() == (content.Size.y > 140 and 100 or 0))`);
+  doc.scripts.integration = doc.scripts.integration.replace('preview:OnReady()', `preview.Scenarios = {
+      Full={Config={},State={items={"title",1,2,3,4,"title",5,6}}},
+      Small={Config={},State={items={"title",1,2}}},
+      Empty={Config={},State={items={}}}
+    }
+    preview:OnReady()`);
+  const {session,frame} = await runtime.start('eggy',doc,async () => []);
+  assert.deepEqual(frame.document.root.children[0].children[0].properties.Size,{x:320,y:0});
+  for (const [name,height] of [['Full',275],['Small',100],['Empty',55],['Full',275]] as const) {
+    const next = await runtime.command(session,{type:'scene',name}) as RuntimeFrame;
+    const content = next.document.root.children[0].children[0];
+    assert.deepEqual(content.properties.Size,{x:320,y:height});
+    assert.equal(next.scrolls?.[0].position,Math.max(0,height-140));
+    if (name === 'Empty') assert.equal(content.children.length,0);
+    if (name !== 'Full') continue;
+    assert.equal(content.children.length,8);
+    const rects = eggyLayout(content,320,height);
+    assert.deepEqual(content.children.map(n => rects.get(n.id)!.y),[0,45,45,45,110,175,220,220]);
+    assert.equal(eggySize(content).y,height);
+    content.children[4].properties.Visible = false;
+    assert.equal(eggySize(content).y,210);
+    content.children[1].properties.Size = {x:101,y:65};
+    assert.equal(eggySize(content).y,285);
+  }
+});
 test('场景重选还原数据，运行中切尺寸保留状态与会话', async t => {
   const runtime = new RuntimeManager(resolve('native-bin'), () => {});
   t.after(() => runtime.abort());

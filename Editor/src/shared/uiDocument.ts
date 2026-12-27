@@ -1,7 +1,7 @@
 export interface UDim { scale: number; offset: number }
 export interface UDim2 { x: UDim; y: UDim }
 export interface Vector2 { x: number; y: number }
-export type PropertyValue = string[] | string | number | boolean | UDim | UDim2 | Vector2;
+export type PropertyValue = number[] | string[] | string | number | boolean | UDim | UDim2 | Vector2;
 export interface Skin {
   format: 'ui-skin'; version: 1; id: string; name: string;
   size: { width: number; height: number };
@@ -22,6 +22,9 @@ export interface UINode {
   eggyImages?: Record<string, { id?: string; preview?: string; sha256: string; project: string; uri: string }>;
   limitToTextSize?: true;
   miniAction?: string;
+  miniList?: { templateNodeIds: string[]; previewCounts?: Record<string, number> };
+  /** Runtime only. Rejected by document validation. */
+  miniVirtual?: { total: number; indices: number[]; cell: { width: number; height: number; scale: number } };
 }
 export interface UIDocument {
   /** Working copy only. Saved separately from the interface. */
@@ -36,9 +39,6 @@ export interface UIDocument {
   miniPresentation?: 'onlineReward' | 'custom';
 }
 export type JSONValue = null | boolean | number | string | JSONValue[] | { [key: string]: JSONValue };
-export function miniExportPresentation(document: UIDocument): 'onlineReward' | 'custom' {
-  return document.name.trim() === 'OnlineRewardUI' && document.miniPresentation !== 'custom' ? 'onlineReward' : 'custom';
-}
 const reservedNames = new Set('and break do else elseif end false for function if in local nil not or repeat return then true until while continue type export const'.split(' '));
 export function interfaceNameError(name: string): string {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name.trim())) return '名称只能包含英文字母、数字和下划线，且不能以数字开头。';

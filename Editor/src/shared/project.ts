@@ -57,7 +57,8 @@ export interface ProjectAPI {
   openStartup(): Promise<Result<Project | null>>;
   onActivated(callback: (project: Project) => void): () => void;
   create(source?: string | CreateProjectSource): Promise<Result<Project | null>>;
-  exportMini(document: UIDocument, fontSizes: Record<string, number>): Promise<Result<{ path: string; warnings: string[] }>>;
+  checkMini(document: UIDocument, projectId: string): Promise<Result<string>>;
+  exportMini(document: UIDocument, fontSizes: Record<string, number>, projectId?: string): Promise<Result<{ path: string; warnings: string[] }>>;
   listStyles(mode?: StyleMode): Promise<Result<TemplateStyle[]>>;
   previewStyle(id: string, mode?: StyleMode): Promise<Result<TemplateStylePreview>>;
   open(): Promise<Result<Project | null>>;

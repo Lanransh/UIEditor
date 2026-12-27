@@ -5,6 +5,7 @@ import { dirname, basename, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { eggyCases } from '../src/shared/eggyCases';
 import { projectStrategy } from '../src/editor/roblox';
+import { miniScripts } from '../src/shared/miniView';
 import { allNodes, type UIDocument } from '../src/shared/uiDocument';
 import type { DocumentAsset, DocumentLibrary } from '../src/shared/documents';
 
@@ -32,10 +33,10 @@ export async function listDocumentAssets(rootPath: string, library: DocumentLibr
   return (await collect(directory)).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN') || a.path.localeCompare(b.path, 'zh-CN'));
 }
 
-export async function openDocumentAsset(rootPath: string, path: unknown, library: DocumentLibrary = 'project', mode?: ProjectManifest['mode']) {
+export async function openDocumentAsset(rootPath: string, path: unknown, library: DocumentLibrary = 'project', mode?: ProjectManifest['mode'], missingScripts?: string[]) {
   const asset = (await listDocumentAssets(rootPath, library)).find(item => item.path === path);
   if (!asset) throw new Error(library === 'templates' ? '界面资产不在模板参考库中，请刷新后重试。' : library === 'permanent' ? '界面资产不在永久UI库中，请刷新后重试。' : '界面资产不在当前工程中，请刷新后重试。');
-  return { path: asset.path, document: await readDocument(asset.path, mode) };
+  return { path: asset.path, document: await readDocument(asset.path, mode, missingScripts) };
 }
 
 export function checkPermanentDocument(document: UIDocument) {
@@ -218,7 +219,7 @@ export function documentFiles(path: string, source: unknown, mode?: ProjectManif
   if (Buffer.byteLength(content) > 32 * 1024 * 1024) throw new Error('界面文件超过 32 MiB。');
   return [{ path: paths.source, content: scripts.source }, { path: paths.integration, content: scripts.integration }, { path, content }];
 }
-export async function readDocument(path: string, mode?: ProjectManifest['mode']): Promise<UIDocument> {
+export async function readDocument(path: string, mode?: ProjectManifest['mode'], missingScripts?: string[]): Promise<UIDocument> {
   if ((await fileInfo(path) ?? await stat(path)).size > 32 * 1024 * 1024) throw new Error('界面文件超过 32 MiB。');
   let source: unknown;
   try { source = JSON.parse(await readFile(path, 'utf8')); } catch { throw new Error('界面 JSON 无法解析，请检查文件。'); }
@@ -229,12 +230,37 @@ export async function readDocument(path: string, mode?: ProjectManifest['mode'])
   const scripts = {} as UIDocument['scripts'];
   for (const [kind, scriptPath] of Object.entries(documentScriptPaths(path))) {
     const info = await fileInfo(scriptPath);
+    if (!info && mode === 'mini' && missingScripts) {
+      missingScripts.push(scriptPath);
+      scripts[kind as keyof typeof scripts] = '';
+      continue;
+    }
     if (!info) throw new Error(`缺少界面脚本：${scriptPath}`);
     if (info.size > 1024 * 1024) throw new Error('单份脚本不能超过 1 MiB。');
     scripts[kind as keyof typeof scripts] = await readFile(scriptPath, 'utf8');
   }
   return validateDocument({ ...ui, version: 3, scripts }, mode);
 }
+export async function repairMiniScripts(path:string, expected:string[]) {
+  const missing:string[] = [];
+  const doc = await readDocument(path,'mini',missing);
+  if (missing.some(file => !expected.includes(file))) throw Error('缺失文件已变化，请重新打开界面。');
+  const scripts = miniScripts(doc.name);
+  const view = doc.scripts.source.match(/FX\.Class\s*\(\s*["']([A-Za-z]\w*)["']\s*,\s*["']CUIView["']/)?.[1]
+    ?? doc.scripts.integration.match(/FX\.Class\s*\(\s*["']\w+["']\s*,\s*["']([A-Za-z]\w*)["']/)?.[1];
+  if (view) {
+    const defaultView = scripts.source.match(/FX\.Class\("([^"]+)"/)![1];
+    scripts.source = scripts.source.replace('"'+defaultView+'"','"'+view+'"');
+    scripts.integration = scripts.integration.replace('"'+defaultView+'"','"'+view+'"');
+  }
+  for (const [key,file] of Object.entries(documentScriptPaths(path))) {
+    if (!missing.includes(file)) continue;
+    try { await writeFile(file,scripts[key as keyof typeof scripts],{flag:'wx'}); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  }
+  return readDocument(path,'mini');
+}
+
 export async function writeDocument(path: string, source: unknown, commitSkins?: () => Promise<void>, mode?: ProjectManifest['mode']): Promise<UIDocument> {
   const document = validateDocument(source, mode);
   const files = documentFiles(path, document, mode);

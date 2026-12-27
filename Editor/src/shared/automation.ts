@@ -35,6 +35,7 @@ export function getNode(document: UIDocument, args: Record<string, unknown>): un
     }
     return { ...(nodeSummary(document.root, node, args.compact === true) as object), properties: node.properties,
       ...(node.eggyList ? { eggyList: node.eggyList } : {}),
+      ...(node.miniList && {miniList:node.miniList}),
       ...(node.imageAssetId ? { imageAssetId: node.imageAssetId } : {}), children, ...(children.length < node.children.length ? { truncated: true, omittedChildren: node.children.length - children.length } : {}) };
   };
   return visit(node, depth);

@@ -45,7 +45,7 @@ export class RuntimeManager {
 
   async command(id: string, command: RuntimeCommand): Promise<RuntimeUpdate> {
     const session = this.session;
-    if (!session || session.id !== id || !['event', 'mouse', 'drag', 'show', 'hide', 'set', 'viewport', 'scene', 'animationEnd'].includes(command?.type))
+    if (!session || session.id !== id || !['event', 'mouse', 'drag', 'show', 'hide', 'set', 'miniScene', 'miniTick', 'viewport', 'scene', 'animationEnd'].includes(command?.type))
       throw new Error('运行会话已结束。');
     try {
       const frame = await session.command(command);

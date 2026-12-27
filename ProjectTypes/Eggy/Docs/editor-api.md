@@ -93,10 +93,26 @@ App 可在 `EUIImage.Image` 使用已获授权的小型 PNG 预览图（`data:im
 
 缺少可用地址时保留可替换的图片节点，记录资源缺口。Stud 仅在皮肤内部小图平铺。不要将本机路径或 `builtin:eggy:stud` 传给原生 API。制作与预览不上传、不写地图。
 
+## 自动尺寸
+
+`EUIListLayout` 和 `EUIGridLayout` 的 `AutomaticSize` 是布尔属性，默认 false。用 `ui.nodes.create` 的 properties 或 `ui.nodes.setProperties` 设置，保持 AutoLayout 开启。例如在纵向滚动列表内创建图鉴内容区：
+
+```lua
+local content = ui.nodes.create("EUIListLayout", {
+    parentId=list.id, name="Content",
+    properties={Size=Vector2.new(320,0), FillDirection=0, Wraps=true,
+                Padding=Vector2.new(10,10), AutomaticSize=true}
+})
+```
+
+- FillDirection 为 0 时横排，1 时竖排。列表不换行时，主轴尺寸为可见直接子项尺寸之和加项间距。开启 Wraps 后固定主轴，按每行最大高度或每列最大宽度加行列间距计算另一轴。
+- 网格始终按 CellSize 排列。FillDirectionMaxCells 为 0 时按可用尺寸和 CellPadding 推算容量，至少一格。横排自动算高度，竖排自动算宽度。网格会覆盖单元尺寸，混排满宽标题和卡片用列表布局。
+- 保持换行依据的那一轴有明确尺寸。无可见子项时保留当前 Size。运行中关闭 AutoLayout 后需要调用 `content:ApplyLayout()` 才会重排。
+
 ## 运行时测试列表
 
 - 在运行副本中查询列表 ID。用 `uie.runtime.drag` 模拟手指滑动，例如从 `{x:0.5,y:0.9}` 拖到 `{x:0.5,y:0.1}`。坐标以节点左上角为原点，向下为正。起点必须落在可见目标或其子节点上。
-- 通过 `ui.nodes.setTemplates(listId, {headerId,rowId}, {[headerId]=1,[rowId]=2})` 关联列表外有尺寸的隐藏模板。用 `ui.nodes.getList(listId).templates` 读取 id、path、count。只重排时省略数量表，新关联默认 0，清空传空数组。先解除引用再删除模板。
+- 通过 `ui.nodes.setTemplates(listId, {headerId,itemId}, {[headerId]=1,[itemId]=2})` 关联列表外有尺寸的隐藏模板。用 `ui.nodes.getList(listId).templates` 读取 id、path、count。只重排时省略数量表，新关联默认 0，清空传空数组。先解除引用再删除模板。 示例预览一个标题和两个独立条目，数量不传入业务脚本。
 - 分段拖动用同一 id 发送 phase=down 和 from、move 和 to、up（可带 to），或 cancel。中途可截图。运行中用 `uie.runtime.control` 的 action=viewport 与 width、height 切换预设尺寸，action=scene 与 scene 重选场景。用诊断的 interaction 查看 scenes、scene、viewport、gesture。
 - `uie.debug.get_diagnostics` 的 layout 使用逻辑画布左上角原点，bounds 和 intersection 按 x、y、宽、高排列。文字溢出、裁剪、列表相交与按钮中心吞触是预览警告，旋转边界和实际字体需对照截图复核。
 - 用 `uie.runtime.scroll` 的 `to` 或 `delta` 直接定位已开启滚动的 EUIListView。纵向用 y，横向用 x，单位是内容像素。用返回的 position、range 或 `uie.debug.get_diagnostics` 的 `interaction.lists` 核对实际位置和范围。

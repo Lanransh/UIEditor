@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { DocumentEditor } from './useDocumentEditor';
 import { rewardExample } from './scriptExample';
+import { miniRewardExample } from './miniRewardExample';
 import { monaco } from './codeEditor';
 
 export function ScriptPanel({ editor, mode }: { editor: DocumentEditor; mode: 'source' | 'integration' }) {
@@ -48,7 +49,9 @@ export function ScriptPanel({ editor, mode }: { editor: DocumentEditor; mode: 's
   return <section className="script-panel" aria-label={`${label}面板`}>
     <div className="script-code" ref={container} />
     {editor.strategy.mode === 'eggy' ? <div className="script-help">SE Lua 5.4 · 新页面继承 CUIView，在 BindControls 中通过 self.Root 查找控件，用 BindClick 绑定点击。</div> : editor.strategy.mode === 'mini'
-      ? <div className="script-help">Mini Lua 5.4 · {mode === 'source' ? '用 local root = ... 获取根节点，通过 button.Click:Connect 绑定点击。' : '用 local root, view = ... 获取根节点与交互脚本返回值。'} 脚本仅用于预览。</div>
+      ? <div className="script-help">Mini Lua 5.4 · {mode === 'source' ? 'View 继承 CUIView，通过 BindControls 绑定 Click，Render 更新展示。' : 'Preview 继承 View，提供模拟数据并处理动作，仅在编辑器运行。'}
+        <button disabled={editor.busy || !!editor.missingScripts.length || editor.document.name.toLowerCase() === 'mainui'} onClick={() => void editor.migrateMini()}>迁移旧界面</button>
+        <button disabled={editor.busy} onClick={() => { if (window.confirm('载入奖励示例将替换当前界面，可通过撤销恢复。')) editor.execute('载入 Mini 奖励示例', () => miniRewardExample()); }}>载入奖励示例</button></div>
       : <div className="script-help"><span>{mode === 'source' ? '交互类继承 FCUICompClass；使用 OnReady 绑定节点与事件，Render 更新展示。' : '接入类继承交互类；在 Ctor 中定义临时 Config、State，在动作处理中维护状态并 RefreshUI。'}</span><button disabled={editor.busy} onClick={() => { if (window.confirm('载入奖励示例将替换当前界面，可通过撤销恢复。')) editor.execute('载入奖励脚本示例', () => rewardExample()); }}>载入奖励示例</button></div>}
   </section>;
 }

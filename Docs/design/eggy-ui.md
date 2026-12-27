@@ -13,13 +13,15 @@
 | EUITextLabel、EUIRichTextLabel、EUISimpleRichTextLabel、EUIInputField | 共享 Text、FontSize、TextColor、描边和阴影，输入框另有 PlaceHolderText |
 | EUIClippingNode | ClippingImage、Inverted、AlphaThreshold，编辑器不提供翻转 |
 | EUIListView | 滚动容器，ScrollDirection、ScrollEnabled、ItemsMargin、BackgroundImage、BackgroundOpacity、ListviewGravity、BounceEnabled |
-| EUIListLayout、EUIGridLayout、EUITableLayout | 自动排列直接子节点，网格另有 CellSize、CellPadding，表格按两级结构组织 |
+| EUIListLayout、EUIGridLayout、EUITableLayout | 列表和网格支持 AutomaticSize，网格另有 CellSize、CellPadding，表格按两级结构组织 |
 | EUILoadingBar、EUIProgressTimer | Image、Color、Direction、Percent |
 | EUIEffect | Effect、LoopPlay |
 
 不在本次范围内的类型包括场景跟随 UI、摇杆、滑动条和三维视口。引擎 SDK 还包含这些类型，不能用编辑时可创建清单推断运行时的全部能力。
 
 ## 继承与父子关系
+
+- 列表和网格的 AutomaticSize 默认关闭，旧版 v3 缺省字段按 false 读取。设计态按可见子项自下而上测量，保留源文件设定的 Size，导出传递原生属性。Lua 预览将结果回写到运行副本，供父布局和滚动范围使用。空布局保留当前尺寸。增长方向和间距见[自动尺寸](../../ProjectTypes/Eggy/Docs/editor-api.md#自动尺寸)。
 
 - Unit 提供身份和父子关系。设计树用稳定 ID 区分同名节点。Name 存在节点上，Parent 从树中推导。
 - EUINodeBase 提供 Position、Size、Anchor、Scale、Rotation、Visible、Opacity、FlippedX/Y、LocalZOrder、LayoutOrder、适配约束、触摸属性和事件。每个实例独立持有属性值。父容器的变换和隐藏影响整个子树，不能把父级的触摸开关或层级数字复制给孩子。

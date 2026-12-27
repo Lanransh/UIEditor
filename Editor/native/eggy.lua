@@ -48,6 +48,63 @@ function methods:FindFirstChild(name, recursive)
 end
 function methods:RemoveFromParent() self.Parent = nil end
 
+local function invalidate(node)
+    while node and (node.AutomaticSize or meta[node].kind == "EUIGridLayout") do
+        meta[node].measure = true
+        node = node.Parent
+    end
+end
+
+-- Measure on demand so a script can read Size or scroll immediately after cloning.
+local function layout(node)
+    local m = meta[node]
+    assert(m.kind == "EUIGridLayout" or m.kind == "EUIListLayout", "需要列表或网格布局")
+    local grid = m.kind == "EUIGridLayout"
+    local main, cross = "x", "y"
+    if node.FillDirection == 1 then main, cross = cross, main end
+    local size, gap = m.state.Size, grid and node.CellPadding or node.Padding
+    local children, order = {}, {}
+    for i, child in ipairs(node:GetChildren()) do
+        if child.Visible then
+            children[#children + 1], order[child] = child, i
+        end
+    end
+    m.measure = false
+    if #children == 0 then return end
+    local key = node.SortOrder == 1 and "Name" or "LayoutOrder"
+    table.sort(children, function(a, b)
+        if a[key] == b[key] then return order[a] < order[b] end
+        return a[key] < b[key]
+    end)
+    local wraps = grid or node.Wraps
+    local limit = grid and node.FillDirectionMaxCells or 0
+    local cursor, offset, extent, count = 0, 0, 0, 0
+    local positions = {}
+    for _, child in ipairs(children) do
+        local cell = grid and node.CellSize or child.Size
+        if wraps and count > 0 and (limit > 0 and count >= limit or limit == 0 and cursor + cell[main] > size[main]) then
+            cursor, offset, extent, count = 0, offset + extent + gap[cross], 0, 0
+        end
+        if grid then meta[child].state.Size = vector(cell.x, cell.y) end
+        positions[child] = { [main] = cursor, [cross] = offset }
+        cursor, extent, count = cursor + cell[main] + gap[main], math.max(extent, cell[cross]), count + 1
+    end
+    if node.AutomaticSize then
+        size = vector(size.x, size.y)
+        size[wraps and cross or main] = math.max(0, wraps and offset + extent or cursor - gap[main])
+        m.state.Size = size
+    end
+    for child, pos in pairs(positions) do
+        meta[child].state.Position = vector(pos.x + child.Anchor.x * child.Size.x,
+            size.y - pos.y - (1 - child.Anchor.y) * child.Size.y)
+    end
+end
+
+function methods:ApplyLayout()
+    layout(self)
+    invalidate(self.Parent)
+end
+
 local scrolls = {}
 local function listRange(node, index)
     assert(meta[node].kind == "EUIListView", "需要 EUIListView")
@@ -66,7 +123,9 @@ local function listRange(node, index)
         if i == (index or -1) + 1 then offset = length end
         length = length + child.Size[axis]
     end
-    return math.max(0, length - node.Size[axis]), target and offset
+    local range = math.max(0, length - node.Size[axis])
+    meta[node].position = math.min(meta[node].position or 0, range)
+    return range, target and offset
 end
 
 local function scroll(node, position, time, attenuated)
@@ -131,7 +190,12 @@ local function create(kind, id, name, parent, props)
         state[event], fire[event] = signal()
     end
     local node = setmetatable({}, {
-        __index = function(_, key) return state[key] end,
+        __index = function(self, key)
+            if key == "Size" and state.AutoLayout and meta[self].measure then
+                layout(self)
+            end
+            return state[key]
+        end,
         __newindex = function(self, key, value)
             if key == "Parent" then
                 assert(self ~= root and (value == nil or meta[value]), "Invalid EUI parent")
@@ -145,7 +209,22 @@ local function create(kind, id, name, parent, props)
             else
                 assert(schema[key] ~= nil and type(value) == type(schema[key]), "Invalid EUI property: " .. tostring(key))
             end
+            if not initializing then
+                local old = state.Parent
+                if old and old.AutoLayout and old.AutomaticSize and meta[old].measure and
+                    (key == "Parent" or key == "Visible" and not value) then
+                    -- Preserve the last non-empty measurement when clearing a list.
+                    layout(old)
+                end
+                if key == "Parent" then invalidate(old) end
+            end
             state[key] = value
+            if not initializing then
+                invalidate(self)
+                if key == "Parent" or key == "Visible" or key == "Size" or key == "Name" or key == "LayoutOrder" then
+                    invalidate(state.Parent)
+                end
+            end
             if not initializing and (key == "Parent" or key == "Size" or key == "Anchor" or key:find("Adapt")) then
                 meta[self].dirty = true
             end
@@ -157,6 +236,7 @@ local function create(kind, id, name, parent, props)
     for key, value in pairs(props) do node[key] = value end
     initializing = false
     if kind ~= "EUIRootNode" then adapt(node) end
+    invalidate(state.Parent)
     return node
 end
 
@@ -375,7 +455,7 @@ function dispatch(data)
         assert(depth <= 64, "EUI nesting too deep")
         local m, props = meta[n], {}
         changed = changed or m.dirty
-        if changed then adapt(n); m.dirty = nil end
+        if changed then adapt(n); invalidate(n); m.dirty = nil end
         for k, default in pairs(defaults[m.kind]) do
             local v = n[k]
             if k == "GradientColors" then

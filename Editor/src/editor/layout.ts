@@ -1,6 +1,7 @@
 import type { UDim, UDim2, UINode, Vector2 } from '../shared/uiDocument';
 import type { PreviewRect } from './strategy';
 import { auxiliary, isObject, layoutComponent } from './roblox';
+import { arrangeList } from './miniList';
 
 export const pixels = (value: UDim, total: number) => value.scale * total + value.offset;
 export function canvasContentSize(node: UINode, width: number, height: number) {
@@ -22,7 +23,11 @@ export function constrainedSize(node: UINode, width: number, height: number) {
   }
   return { width: Math.max(0, width), height: Math.max(0, height) };
 }
-export function layoutChildren(parent: UINode, width: number, height: number): Map<string, PreviewRect> {
+export function miniMetrics(parent: UINode, width: number, height: number) {
+  const rects = layoutChildren(parent, width, height, true);
+  return arrangeList(parent, width, height, rects, parent.properties.CanvasPosition as Vector2 | undefined);
+}
+export function layoutChildren(parent: UINode, width: number, height: number, raw = false): Map<string, PreviewRect> {
   const padding = auxiliary(parent, 'UIPadding')?.properties;
   const left = padding ? pixels(padding.PaddingLeft as UDim, width) : 0;
   const right = padding ? pixels(padding.PaddingRight as UDim, width) : 0;
@@ -37,6 +42,7 @@ export function layoutChildren(parent: UINode, width: number, height: number): M
     const scale = (auxiliary(child, 'UIScale')?.properties.Scale as number | undefined) ?? 1;
     result.set(child.id, { ...actual, scale, x: left + pixels(position.x, innerWidth) - actual.width * scale * anchor.x, y: top + pixels(position.y, innerHeight) - actual.height * scale * anchor.y });
   }
+  if (parent.className === 'UIList' && !raw) arrangeList(parent, width, height, result, parent.properties.CanvasPosition as Vector2 | undefined);
   const layout = layoutComponent(parent);
   if (!layout) return result;
   const p = layout.properties;

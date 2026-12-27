@@ -1,5 +1,6 @@
 import { decorationSkin } from './decorationSkin';
 import { appearance } from './nodeAppearance';
+import { listLabels, nodePaths } from './miniList';
 import { miniHosts } from '../shared/skinBinding';
 import { Palette, TriangleAlert, Square, Sparkles, Timer, Gauge, EyeOff } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
@@ -284,10 +285,16 @@ function StringInput({ value, onChange, label, disabled, robux }: { robux?: bool
     }}>插入 Robux 图标</button>
   </div>;
 }
-function PropertyField({ name, definition, value, change, disabled, robux }: { robux: boolean; name: string; definition: PropertyDefinition; value: PropertyValue; change: (value: PropertyValue) => void; disabled: boolean }) {
+const autoSizeLabels: Record<string, string> = { IsAutoSize: '自动调整大小', NONE: '固定尺寸', BOTH: '自动宽高', HEIGHT: '自动高度', SHRINK: '缩小文字' };
+
+function PropertyField({ name, definition, value, change, disabled, robux, list }: { list?: boolean; robux: boolean; name: string; definition: PropertyDefinition; value: PropertyValue; change: (value: PropertyValue) => void; disabled: boolean }) {
+  const labels = list ? listLabels : name === 'IsAutoSize' ? autoSizeLabels : undefined;
   let input: ReactNode;
   if (definition.kind === 'boolean') input = <input type="checkbox" aria-label={name} checked={value as boolean} disabled={disabled} onChange={event => change(event.target.checked)} />;
-  else if (definition.kind === 'enum') input = <select aria-label={name} value={value as string} disabled={disabled} onChange={event => change(event.target.value)}>{definition.choices!.map(choice => <option key={choice}>{choice}</option>)}</select>;
+  else if (definition.kind === 'enum') input = <select aria-label={name} value={value as string} disabled={disabled} onChange={event => change(event.target.value)}>{definition.choices!.map(choice => <option key={choice} value={choice}>{labels?.[choice] ? labels[choice] + ' · ' : ''}{choice}</option>)}</select>;
+  else if (definition.kind === 'padding') input = <div className="property-parts">{['左','右','上','下'].map((side,i) =>
+    <label key={side}><span>{side}</span><NumberInput label={'Padding.' + side} definition={{kind:'number',value:0,min:0}}
+      value={(value as number[])[i]} disabled={disabled} onChange={next => change((value as number[]).map((v,j) => j === i ? next : v))}/></label>)}</div>;
   else if (definition.kind === 'number') input = <NumberInput label={name} value={value as number} definition={definition} disabled={disabled} onChange={change} />;
   else if (definition.kind === 'color') input = <input type="color" aria-label={name} value={value as string} disabled={disabled} onChange={event => change(event.target.value)} />;
   else if (definition.kind === 'colors') {
@@ -308,7 +315,41 @@ function PropertyField({ name, definition, value, change, disabled, robux }: { r
       }} /></label>;
     })}</div>;
   } else input = <StringInput robux={robux} label={name} value={value as string} disabled={disabled} onChange={change} />;
-  return <div className="property-field"><span>{name}</span>{input}</div>;
+  return <div className="property-field"><span title={name}>{labels?.[name] ?? name}</span>{input}</div>;
+}
+function ListTemplates({ editor }: { editor: DocumentEditor }) {
+  const node = editor.selected, root = editor.document.root, paths = nodePaths(root);
+  const ids = node.miniList?.templateNodeIds ?? [], counts = node.miniList?.previewCounts ?? {};
+  const candidates = allNodes(root).filter(n => n.properties.Size && !allNodes(node).includes(n) && !allNodes(n).some(c => c.className === 'UIList'));
+  function update(keys: string[], values = counts) {
+    editor.editNode(node.id, ({ miniList, ...current }) => keys.length ? { ...current, miniList: {
+      templateNodeIds: keys, previewCounts: Object.fromEntries(keys.map(k => [k,values[k] ?? 1])),
+    } } : current, '修改列表模板');
+  }
+  const options = candidates.filter(n => !ids.includes(n.id)).map(n => <option key={n.id} value={n.id}>{paths.get(n.id)}</option>);
+  return <fieldset disabled={editor.runtime.active}>
+    <legend>关联模板</legend>
+    {ids.map((id,i) => <div key={id}>
+      <select style={{maxWidth:'100%'}} value={id} aria-label={'模板 ' + (i+1)}
+        onChange={e => update(ids.map(k => k === id ? e.target.value : k))}>
+        <option value={id}>{paths.get(id) ?? id}</option>{options}
+      </select>
+      <div className="property-field"><span>预览数量</span><NumberInput label={'预览数量 ' + (i+1)} value={counts[id] ?? 1}
+        definition={{kind:'number',value:1,min:0,integer:true}} disabled={false} onChange={n => update(ids,{...counts,[id]:n})}/></div>
+      <button disabled={!i} onClick={() => { const keys = ids.slice(); keys.splice(i,1); keys.splice(i-1,0,id); update(keys); }}>上移</button>
+      <button onClick={() => update(ids.filter(k => k !== id))}>移除</button>
+    </div>)}
+    <select style={{maxWidth:'100%'}} aria-label="添加模板" value="" onChange={e => update([...ids,e.target.value])}>
+      <option value="" disabled>添加模板</option>{options}
+    </select>
+    <button disabled={!ids.length} onClick={() => update([])}>清空</button>
+    <button onClick={() => editor.editNode(node.id, current => {
+      const properties = { ...current.properties };
+      for (const [key,value] of Object.entries(editor.strategy.createNode('UIList').properties))
+        if (!Object.hasOwn(editor.strategy.nodes.Frame.properties,key)) properties[key] = value;
+      return { ...current, properties };
+    })}>恢复列表默认属性</button>
+  </fieldset>;
 }
 const adaptLabels = { Left: '左', Right: '右', Bottom: '下', Top: '上', AnchorX: '锚点 X', AnchorY: '锚点 Y' };
 function EggyTemplates({ editor }: { editor: DocumentEditor }) {
@@ -400,10 +441,16 @@ export function NodeProperties({ editor }: { editor: DocumentEditor }) {
     {canBind(editor, node) && <SkinPanel editor={editor} field={PropertyField} />}
     {parent && <div className="property-field"><span>父节点</span><select disabled={editor.runtime.active} aria-label="父节点" value={parent.id} onChange={event => editor.reparent(event.target.value)}>{parents.map(value => <option key={value.id} value={value.id}>{value.name} · {value.className}</option>)}</select></div>}
     {layout && editor.strategy.nodes[node.className].category === 'object' && <p className="property-note">位置由 {layout.className} 控制；网格同时控制尺寸。请调整 LayoutOrder 或父容器布局。</p>}
+    {node.properties.AutomaticSize === true && <p className="property-note">{node.properties.AutoLayout
+      ? '内容自动决定' + ((node.properties.FillDirection === 1) !== (node.className === 'EUIGridLayout' || !!node.properties.Wraps) ? '高度' : '宽度') + '，另一轴使用设定尺寸。'
+      : 'AutoLayout 已关闭，需在运行时调用 ApplyLayout()。'}</p>}
     {editor.strategy.mode === 'eggy' && parent && <p className="property-note">左下原点，Y 向上。TouchEnabled 接收触摸，TouchDragEnabled 允许拖动，SwallowTouchEnabled 阻止下层响应。透明节点仍可挡住操作。</p>}
     {node.className === 'EUIListView' && !editor.runtime.active && <EggyTemplates editor={editor} />}
     {editor.strategy.mode === 'eggy' && parent && !layout && <EggyConstraints editor={editor} />}
-    {Object.entries(editor.strategy.nodes[node.className].properties).filter(([name]) => !Object.hasOwn(adaptFields, name)).map(([name, definition]) => <PropertyField robux={editor.strategy.mode !== 'eggy'} key={name} name={name} definition={definition} value={node.properties[name] ?? definition.value} disabled={(name === 'Image' && !!node.imageAssetId) || (!!layout && editor.strategy.nodes[node.className].category === 'object' && (name === 'Position' || (name === 'Rotation' && editor.strategy.mode !== 'eggy') || (name === 'Size' && ['UIGridLayout', 'EUIGridLayout'].includes(layout.className))))} change={value => editor.editProperty(node.id, name, value)} />)}
+    {node.className === 'UIList' && <ListTemplates editor={editor} />}
+    {Object.entries(editor.strategy.nodes[node.className].properties).filter(([name]) => !Object.hasOwn(adaptFields, name)
+      && (node.className !== 'UIList' || (name !== 'ColumnCount' || ['FLOW_HORIZONTAL','PAGINATION'].includes(String(node.properties.ScrollType)))
+        && (name !== 'LineCount' || ['FLOW_VERTICAL','PAGINATION'].includes(String(node.properties.ScrollType))))).map(([name, definition]) => <PropertyField list={node.className === 'UIList'} robux={editor.strategy.mode !== 'eggy'} key={name} name={name} definition={definition} value={node.properties[name] ?? definition.value} disabled={(name === 'Image' && !!node.imageAssetId) || (!!layout && editor.strategy.nodes[node.className].category === 'object' && (name === 'Position' || (name === 'Rotation' && editor.strategy.mode !== 'eggy') || (name === 'Size' && ['UIGridLayout', 'EUIGridLayout'].includes(layout.className))))} change={value => editor.editProperty(node.id, name, value)} />)}
     {Object.entries(node.eggyImages ?? {}).map(([field, binding]) => {
       if (!binding.id) return null;
       const asset = editor.imageAssets.find(a => a.id === binding.id);

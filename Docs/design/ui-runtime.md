@@ -30,19 +30,11 @@ Roblox 使用 Luau，Mini 和蛋仔使用 Lua 5.4。宿主选择、节点语义�
 
 ## Mini Lua 预览
 
-Mini 沿用现有设计树和脚本文件名，内容按 Lua 5.4 文本执行。每次运行新建隔离的 VM，先运行交互脚本（参数为根节点），再运行模拟接入脚本（参数为根节点和交互脚本返回值）。两个脚本共享本次运行的环境。可用 `_G.FX.Loader:PlayerGui("界面名")` 取得根节点，按设计树名称逐级查找子节点。
+Mini 以隔离的 Lua 5.4 Worker 运行内置 CUIView、交互脚本和模拟接入脚本。View 继承 CUIView，Preview 继承 View。构造 Preview 前设置 View.ScreenGuiName。通过 self.Root 和 FX.Loader:Here 查找节点，BindControls 负责一次性绑定，Render(state) 负责刷新，EmitUIAction 把业务标识交给接入层，Dtor 清理资源。旧参数式脚本仅兼容预览。
 
-```lua
-local root = ...
-local label = root:WaitForChild("Count")
-local count = 0
-root:WaitForChild("Add").Click:Connect(function()
-    count = count + 1
-    label.Title = tostring(count)
-end)
-```
+在脚本页可载入四列在线奖励示例。Preview.Scenes 是场景名到初始化函数的映射，InitialScene 指定初始场景。切换场景复用当前实例，重设模拟状态并刷新。支持克隆、重新挂载、销毁、Click、显隐和按钮状态。普通列表与非循环虚拟列表共享几何布局和坐标命中。滚动只修改会话位置，越过拖动阈值会取消点击。
 
-支持查找、按钮点击与断开连接、可见性、文字、按钮启用状态和输出日志。预览改动仅更新运行副本。没有开放文件、网络、系统命令、模块加载和 JS 桥接。Lua 分配限制 64 MiB，单次请求的 Worker 超时为 2 秒。旧 Mini 界面中与当前名称完全匹配的未修改 Roblox 空模板按空脚本预览，保留原文件。自定义 Roblox FX 类脚本需要改写为 Lua 接口。预览脚本不会替换 [Mini 导出](mini-export.md) 自动生成的展示模块。
+每次运行新建 VM，禁止文件、网络、系统命令、任意模块加载和 JS 桥接。Lua 分配上限 64 MiB，单次请求限时 2 秒。View 和游戏业务的维护范围见 [Mini 导出](mini-export.md)。
 
 ## 文件组织
 

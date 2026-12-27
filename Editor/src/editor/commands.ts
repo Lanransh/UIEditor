@@ -28,7 +28,20 @@ export function deleteNode(document: UIDocument, id: string): UIDocument {
   return { ...document, root: updateNode(document.root, parent.id, value => ({ ...value, children: value.children.filter(child => child.id !== id) })) };
 }
 export function cloneNode(node: UINode): UINode {
-  return { ...structuredClone(node), id: crypto.randomUUID(), children: node.children.map(cloneNode) };
+  const copy = structuredClone(node), nodes = allNodes(copy);
+  const ids = new Map<string, string>();
+  for (const child of nodes) {
+    const id = crypto.randomUUID();
+    ids.set(child.id, id);
+    child.id = id;
+  }
+  const remap = (id: string) => ids.get(id) ?? id;
+  for (const { miniList } of nodes) if (miniList) {
+    miniList.templateNodeIds = miniList.templateNodeIds.map(remap);
+    if (miniList.previewCounts) miniList.previewCounts = Object.fromEntries(
+      Object.entries(miniList.previewCounts).map(([id, count]) => [remap(id), count]));
+  }
+  return copy;
 }
 export function duplicateNode(document: UIDocument, id: string, strategy: ProjectStrategy): UIDocument {
   const node = findNode(document.root, id);

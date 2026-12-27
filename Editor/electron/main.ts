@@ -8,7 +8,10 @@ import { pathToFileURL } from 'node:url';
 import { miniTree, miniFiles, nodeKeys } from './mini/nodes';
 import { writeMiniExport } from './mini/nodeIds';
 import { makePresentation } from './mini/presentation';
-import { allNodes, findNode, miniExportPresentation, type UIDocument, type UINode } from '../src/shared/uiDocument';
+import { allNodes, findNode, type UIDocument, type UINode } from '../src/shared/uiDocument';
+import { verifyMiniView } from './runtime/mini';
+import { repairMiniScripts } from './documents';
+import { migrateMini } from '../src/editor/miniMigration';
 import { createProject, describeError, openProject, RecentProjects } from './projects';
 import type { Project, Result, RecentProjectView } from '../src/shared/project';
 import { caseFile, readDocument, writeDocument, safeFileName, listDocumentAssets, openDocumentAsset, moveDocumentAsset, deleteDocumentAsset, listTemplateFolders, templateFolderPath, documentAssetDirectory, documentBundlePath, saveDocumentBundle, checkPermanentDocument } from './documents';
@@ -793,25 +796,35 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     });
     handle('eggy:receipts', target => skinReceipts(runtime, eggyWorkspace(), target as import('../src/shared/eggyExport').EggyTarget));
     handle('eggy:send', request => eggySend(eggyWorkspace(), imageStore(), request as import('../src/shared/eggyExport').EggyRequest, runtime));
+    handle('project:check-mini', async input => {
+      const project = requireProject(), value = input as { document: unknown; projectId: string };
+      if (project.manifest.mode !== 'mini' || project.manifest.id !== value.projectId) throw Error('Mini 工程已切换。');
+      const document = projectStrategy('mini').validate(value.document);
+      miniTree(document);
+      return verifyMiniView(runtimeDirectory,document);
+    });
     handle('project:export-mini', async input => {
       const project = requireProject();
       if (project.manifest.mode !== 'mini') throw new Error('此工程不支持 MiniStudio 导出。');
-      const value = input as { document: unknown; fontSizes: Record<string, number> };
+      const value = input as { document: unknown; fontSizes: Record<string, number>; projectId?: string };
+      if (value.projectId !== undefined && value.projectId !== project.manifest.id) throw Error('Mini 工程已切换。');
       const document = projectStrategy(requireProject().manifest.mode).validate(value.document);
       if (!value.fontSizes || !Object.values(value.fontSizes).every(size => Number.isFinite(size) && size > 0)) throw new Error('文字字号无效。');
       const warnings: string[] = [];
       const tree = miniTree(document, value.fontSizes, warnings);
-      const presentation = makePresentation(tree, miniExportPresentation(document));
+      if (tree.name.toLowerCase() === 'mainui') throw Error('MainUI 由游戏工程维护。');
+      const presentation = makePresentation(document,await verifyMiniView(runtimeDirectory,document));
       const assets = await imageStore().list();
       const images = new Map((await renderBindings(document, assets)).map(row => [row.node, row.png]));
+      const batch: SkinBatch = {};
       const path = await writeMiniExport(project.path, tree.name, document.id, nodeKeys(tree), ids => miniFiles(tree, ids, async config => {
         const skin = images.get(config.nodeId);
         if (skin) return Buffer.from(skin.split(',')[1], 'base64');
-        const png = await bakeScreenshot(document, config, assets);
+        const png = await bakeScreenshot(document, config, assets, batch);
         const pixels = nativeImage.createFromBuffer(png).toBitmap();
         for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) return png;
         return null;
-      }), presentation, async paths => (await dialog.showMessageBox(window, {
+      }).finally(() => closeBatch(batch)), presentation, async paths => (await dialog.showMessageBox(window, {
         type: 'question', title: '接入已有 Mini 界面', message: '允许本次导出更新下列已有文件或目录吗？',
         detail: [dirname(project.path), ...paths].join('\n'), buttons: ['接入', '取消'], defaultId: 1, cancelId: 1,
       })).response === 0);
@@ -896,7 +909,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       if (![value.width, value.height].every(dimension => Number.isInteger(dimension) && dimension >= 1 && dimension <= 4096)) throw new Error('图片分辨率必须是 1–4096 的整数。');
       const document = projectStrategy(requireProject().manifest.mode).validate(value.document);
       const node = findNode(document.root, value.nodeId);
-      if (!node || robloxStrategy.nodes[node.className].category !== 'object') throw new Error('请选择可显示的界面节点进行烘焙。');
+      if (!node || projectStrategy(requireProject().manifest.mode).nodes[node.className].category !== 'object') throw new Error('请选择可显示的界面节点进行烘焙。');
       const bound = allNodes(node).filter(n => n.skinBinding || n.miniAction);
       if (bound.length) throw Error('烘焙会丢失皮肤或按钮动作：' + bound.map(n => n.name).join('、'));
       const png = await bakeScreenshot(document, { nodeId: node.id, width: value.width, height: value.height });
@@ -950,20 +963,49 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       if (version) templateVersion = { path: documentPath, version };
       return { path: documentPath, document };
     });
+    handle('document:migrate-mini', async input => {
+      const project = requireProject();
+      if (project.manifest.mode !== 'mini') throw Error('请先打开 Mini 工程。');
+      const original = projectStrategy('mini').validate(input);
+      const {document,changes} = migrateMini(original);
+      if (!changes.length) throw Error('没有可自动迁移的旧列表或脚本。');
+      const backup = join(project.path,'migration-backups',randomUUID(),safeFileName(original.name)+'.json');
+      const answer = await dialog.showMessageBox(window,{
+        type:'question',title:'迁移 Mini 界面',message:'备份当前版本并迁移到可撤销的草稿？原文件不会自动保存。',
+        detail:[...changes,'备份位置',backup].join('\n'),buttons:['备份并迁移','取消'],defaultId:1,cancelId:1,
+      });
+      if (answer.response !== 0) return null;
+      if (requireProject() !== project) throw Error('当前工程已切换。');
+      await writeDocument(backup,original,undefined,'mini');
+      return document;
+    });
+    handle('document:repair-mini', async () => {
+      if (!documentPath || requireProject().manifest.mode !== 'mini') throw Error('请先打开 Mini 界面。');
+      const path = documentPath, missing:string[] = [];
+      await readDocument(path,'mini',missing);
+      if (missing.length && (await dialog.showMessageBox(window,{
+        type:'question', title:'修复 Mini 脚本', message:'为以下缺失文件创建标准骨架？已有脚本会保留。', detail:missing.join('\n'),
+        buttons:['补建','取消'], defaultId:1, cancelId:1,
+      })).response !== 0) return false;
+      if (path !== documentPath) throw Error('当前界面已切换。');
+      await repairMiniScripts(path,missing);
+      return true;
+    });
     handle('document:open', async assetPath => {
       stopRuntime();
       const project = requireProject();
+      const missingScripts:string[] = [];
       if (assetPath !== undefined) {
-        const file = await openDocumentAsset(project.path, assetPath, undefined, project.manifest.mode);
+        const file = await openDocumentAsset(project.path, assetPath, undefined, project.manifest.mode,missingScripts);
         bindFile(file);
-        return file;
+        return {...file,missingScripts};
       }
       const result = await dialog.showOpenDialog(window, { title: '打开界面', defaultPath: join(project.path, 'interfaces'), properties: ['openFile'], filters: [{ name: project.manifest.mode === 'eggy' ? 'Eggy UI' : 'Roblox UI', extensions: ['json'] }] });
       if (result.canceled || !result.filePaths[0]) return null;
       const path = result.filePaths[0], location = documentLocation(project.path, path);
       const file = location?.library === 'templates'
-        ? await openInterface(project.path, location.relativePath, 'templates', project.manifest.mode) : { path, document: await readDocument(path, project.manifest.mode) };
-      bindFile(file); return file;
+        ? await openInterface(project.path, location.relativePath, 'templates', project.manifest.mode) : { path, document: await readDocument(path, project.manifest.mode,missingScripts) };
+      bindFile(file); return {...file,missingScripts};
     });
     handle('document:save', async argument => {
       const project = requireProject();

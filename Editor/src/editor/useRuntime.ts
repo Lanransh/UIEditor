@@ -9,7 +9,7 @@ import type { UIDocument, PropertyValue } from '../shared/uiDocument';
 import { applyRuntimePatch, type RuntimeAPI, type RuntimeCommand, type RuntimeFrame, type RuntimeLog, type RuntimeInputMode } from '../shared/runtime';
 
 declare global { interface Window { runtime: RuntimeAPI } }
-export function useRuntime(document: UIDocument, strategy: ProjectStrategy) {
+export function useRuntime(document: UIDocument, strategy: ProjectStrategy, onActions?: (actions: NonNullable<RuntimeFrame['actions']>) => void) {
   const [active, setActive] = useState(false);
   const [inputMode, setInputMode] = useState<RuntimeInputMode>('pc');
   const [frame, setFrame] = useState<RuntimeFrame | null>(null);
@@ -29,7 +29,12 @@ export function useRuntime(document: UIDocument, strategy: ProjectStrategy) {
     const result = await command(input, syncPreview);
     if (!result?.ok) throw new Error(result?.error ?? '运行会话已变化。');
   }
-  if (!mouse.current) mouse.current = new RuntimeMouse(() => current.current.frame, sendInput, strategy);
+  if (!mouse.current) mouse.current = new RuntimeMouse(() => current.current.frame, sendInput, strategy, (id,delta) => {
+    const content = artboard.current?.querySelector<HTMLElement>('[data-list-content="'+CSS.escape(id)+'"]');
+    if (!content) return;
+    content.style.transition = delta ? '' : 'translate 160ms ease-out';
+    content.style.translate = delta ? delta.x+'px '+delta.y+'px' : '';
+  });
   function enqueue<T>(operation: () => Promise<T>) {
     pendingMove.current = null;
     wheelBuffer.current.seal();
@@ -45,11 +50,12 @@ export function useRuntime(document: UIDocument, strategy: ProjectStrategy) {
   }
   function frameChanged(value: RuntimeFrame | null, syncPreview = true) {
     current.current.frame = value;
+    if (value?.actions?.length) onActions?.(value.actions);
     if (!value) clearEggyGesture(artboard.current);
     if (value && mouse.current?.observeFrame()) void enqueue(() => mouse.current!.cancelInvalidDetector());
     ++current.current.sequence;
     // The next EUI automation step reads hit targets and scroll ranges directly from the DOM.
-    if (value && (syncPreview || value.scrolls?.length) && strategy.mode === 'eggy') flushSync(() => setFrame(value));
+    if (value && ((syncPreview && strategy.mode !== 'roblox') || (strategy.mode === 'eggy' && value.scrolls?.length))) flushSync(() => setFrame(value));
     else setFrame(value);
     if (value?.scrolls?.length) scrollEggyLists(artboard.current, value.scrolls);
   }
@@ -126,6 +132,25 @@ export function useRuntime(document: UIDocument, strategy: ProjectStrategy) {
     setActive(false); frameChanged(null);
     append([...(event.logs ?? []), { kind: 'error', message: event.error }]);
   }), []);
+  const animating = frame?.mini?.animating;
+  useEffect(() => {
+    if (!animating) return;
+    let previous = performance.now(), stopped = false;
+    let id = requestAnimationFrame(step);
+    async function step(now: number) {
+      const seconds = Math.max(0,(now - previous)/1000);
+      previous = now;
+      await enqueue(() => sendInput({type:'miniTick',seconds},false));
+      if (!stopped) id = requestAnimationFrame(step);
+    }
+    return () => { stopped = true; cancelAnimationFrame(id); };
+  }, [animating]);
+  function scene(name:string) {
+    return enqueue(async () => {
+      await mouse.current!.cancel();
+      await sendInput({type:'miniScene',name});
+    });
+  }
   function eggyTouch(action: 'down' | 'move' | 'up' | 'cancel', point: Point, hits: string[] = []) {
     return enqueue(async () => {
       await sendInput(touchCommand(action, point, hits), action !== 'move');
@@ -157,7 +182,7 @@ export function useRuntime(document: UIDocument, strategy: ProjectStrategy) {
       return await command(input);
     });
   }
-  return { configureEggy, active, artboard, eggyTouch, inputMode, setInputMode: (mode: RuntimeInputMode) => enqueue(async () => { await mouse.current!.setMode(mode); setInputMode(mode); }), ready: !!frame, frame, logs, start: (source = document) => start(source), stop, reset: () => start(snapshot.current ?? document), show: () => command({ type: 'show' }), hide: () => enqueue(async () => { clearEggyGesture(artboard.current); await mouse.current!.cancel(); return await command({ type: 'hide' }); }), activate: (node: string) => enqueue(async () => { const result = await command({ type: 'event', node }); if (!result?.ok) throw new Error(result?.error ?? '运行会话已变化。'); append([{ kind: 'input', message: `click ${node}` }]); return result; }), setProperty: (node: string, property: string, value: PropertyValue) => command({ type: 'set', node, property, value }), mouse: (input: MouseAction) => enqueue(async () => {
+  return { configureEggy, scene, active, artboard, eggyTouch, inputMode, setInputMode: (mode: RuntimeInputMode) => enqueue(async () => { await mouse.current!.setMode(mode); setInputMode(mode); }), ready: !!frame, frame, logs, start: (source = document) => start(source), stop, reset: () => start(snapshot.current ?? document), show: () => command({ type: 'show' }), hide: () => enqueue(async () => { clearEggyGesture(artboard.current); await mouse.current!.cancel(); return await command({ type: 'hide' }); }), activate: (node: string) => enqueue(async () => { const result = await command({ type: 'event', node }); if (!result?.ok) throw new Error(result?.error ?? '运行会话已变化。'); append([{ kind: 'input', message: `click ${node}` }]); return result; }), setProperty: (node: string, property: string, value: PropertyValue) => command({ type: 'set', node, property, value }), mouse: (input: MouseAction) => enqueue(async () => {
     const start = performance.now(), sequence = current.current.sequence;
     const result = strategy.mode === 'eggy'
       ? await performEggyInput(artboard.current!, input, sendInput)

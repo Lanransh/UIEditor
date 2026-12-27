@@ -1,12 +1,13 @@
 import { useEffect, useId, useState } from 'react';
 import { channels } from './appearance';
+import { withoutListSession } from './miniList';
 import { allNodes, type UIDocument } from '../shared/uiDocument';
 import type { SkinRender } from '../shared/skinBinding';
 import type { ImageAsset } from '../shared/imageAssets';
 import type { PreviewRect } from './strategy';
 import type { PointerEvent } from 'react';
 import type { UINode, Vector2 } from '../shared/uiDocument';
-import { eggyLayout, managed } from './eggy';
+import { eggyLayout, eggySize, managed } from './eggy';
 import studTile from '../assets/images/StudTile.png';
 
 interface Props {
@@ -23,23 +24,25 @@ interface Props {
 }
 
 export function useSkinImages(design?: UIDocument, assets?: ImageAsset[]) {
-  const [images, setImages] = useState<SkinRender[]>([]);
-  const [error, setError] = useState('');
+  const [ready, setReady] = useState<{ design: UIDocument; assets?: ImageAsset[]; images: SkinRender[]; error: string }>();
+  const bound = design && allNodes(design.root).some(n => n.skinBinding);
   useEffect(() => {
-    setImages([]); setError('');
-    if (!design || !allNodes(design.root).some(n => n.skinBinding)) return;
+    if (!design || !bound) { setReady(undefined); return; }
     let current = true;
-    const frame = requestAnimationFrame(() => void window.imageAssets.skinImages(design).then(result => {
-      if (current) result.ok ? setImages(result.value) : setError(result.error);
+    const frame = requestAnimationFrame(() => void window.imageAssets.skinImages(design.format === 'eggy-ui' ? design : withoutListSession(design)).then(result => {
+      if (current) setReady({ design, assets, images: result.ok ? result.value : [], error: result.ok ? '' : result.error });
     }));
     return () => { current = false; cancelAnimationFrame(frame); };
-  }, [design, assets]);
-  return { images, error };
+  }, [design, assets, bound]);
+  // Keep the last frame while refreshing, but screenshots must wait for the new one.
+  const pending = !!bound && (ready?.design !== design || ready?.assets !== assets);
+  const images = bound && ready?.design.id === design.id ? ready.images : [];
+  return { images, pending, error: bound && !pending ? ready?.error : undefined };
 }
 
 export function EggyPreview({ canvas, root, selected, running, onDown, onResize, design, assets, pressed, renderLayer }: Props) {
   const prefix = useId();
-  const { images, error } = useSkinImages(design, assets);
+  const { images, error, pending } = useSkinImages(design, assets);
   const [offsets, setOffsets] = useState<Record<string, number>>({});
   const sources = new Map(allNodes(root).map(n => [n.id, n]));
   function copies(list: UINode, width: number, height: number, owner: string): React.ReactNode {
@@ -50,7 +53,7 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
     const output: React.ReactNode[] = [];
     let cursor = 0;
     for (const child of list.children) {
-      const size = child.properties.Size as Vector2;
+      const size = eggySize(child);
       cursor += (vertical ? size.y : size.x) + gap;
     }
     for (const id of config.templateNodeIds) {
@@ -100,7 +103,8 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
       const hint = type === 'EUIEffect' ? '特效 · ' + (p.Effect || '未配置') : (!png && !studs && raw && raw !== 'official://image/11017') ? '资源占位' : '';
       const text = String(p.ButtonText || p.Text || p.PlaceHolderText || hint);
       const owner = copy + node.id;
-      const scroll = type === 'EUIListView' && (running ? p.ScrollEnabled : !!node.eggyList && !renderLayer);
+      const scroll = type === 'EUIListView' && (running ? p.ScrollEnabled :
+        !renderLayer && (!!node.eggyList || (p.ScrollEnabled && node.children.some(child => child.properties.AutomaticSize))));
       return <div key={owner} className="preview-node" data-node-id={copy ? undefined : node.id} data-template-source={copy ? node.id : undefined} data-class-name={type}
         onPointerDown={copy ? undefined : event => onDown?.(event, node)} style={{
           pointerEvents: copy ? 'none' : undefined,
@@ -157,7 +161,6 @@ export function EggyPreview({ canvas, root, selected, running, onDown, onResize,
       </div>;
     });
   }
-  const pending = design && !images.length && !error && allNodes(design.root).some(node => node.skinBinding);
   return <>{!!root.properties.Visible && children(root, canvas.width, canvas.height)}
     {pending && <span hidden data-skin-pending />}
     {error && <div role="alert" data-skin-error>{error}</div>}</>;

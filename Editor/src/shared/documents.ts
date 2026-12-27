@@ -1,7 +1,7 @@
 import type { Result } from './project';
 import type { UIDocument } from './uiDocument';
 
-export interface DocumentFile { document: UIDocument; path: string }
+export interface DocumentFile { document: UIDocument; path: string; missingScripts?: string[] }
 export interface DocumentAsset { name: string; path: string }
 export type DocumentLibrary = 'project' | 'templates' | 'permanent';
 export function documentLocation(projectPath: string, path: string | null) {
@@ -14,6 +14,8 @@ export function documentLocation(projectPath: string, path: string | null) {
   return null;
 }
 export interface DocumentAPI {
+  repairMini(): Promise<Result<boolean>>;
+  migrateMini(document: UIDocument): Promise<Result<UIDocument | null>>;
   newDocument(): Promise<Result<null>>;
   open(path?: string): Promise<Result<DocumentFile | null>>;
   reload(): Promise<Result<DocumentFile | null>>;

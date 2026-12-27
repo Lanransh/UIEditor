@@ -71,6 +71,19 @@ end)`;
 const directory = join(workspace, 'interfaces', doc.name);
 await mkdir(directory);
 await writeDocument(join(directory, 'Input.json'), doc);
+const probe = strategy.createDocument('Probe');
+const target = strategy.createNode('EUIButton');
+Object.assign(target.properties, { TouchEnabled: true, Position: { x: 640, y: 360 }, Size: { x: 300, y: 180 } });
+probe.root.children.push(target);
+probe.scripts.source = probe.scripts.source.replace('function CProbeView:BindControls()', `function CProbeView:OnUIAction() end
+function CProbeView:BindControls()
+    local b = self.Root:GetChildren()[1]
+    self:SetAnimationTarget(b)
+    self:BindClick(b, function() self:EmitUIAction("tap", {id=1}) end)
+    b.OnTouchBegan:Connect(function() self:EmitUIAction("begin", {id=1}) end)
+    b.OnTouchMoved:Connect(function() self:EmitUIAction("move", {id=1}) end)`);
+await mkdir(join(workspace, 'interfaces', probe.name));
+await writeDocument(join(workspace, 'interfaces', probe.name, 'Probe.json'), probe);
 const env: Record<string, string> = {
   ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
   UI_EDITOR_BACKGROUND: '1', UI_EDITOR_USER_DATA: runtime, UI_EDITOR_OPEN_WORKSPACE: workspace,
@@ -86,6 +99,17 @@ try {
     const { sessionId, revision } = await call('editor.get_state');
     return call(name, { sessionId, revision, ...args });
   };
+  await act('document.open', { relativePath: 'Probe/Probe.json' });
+  const steps = [{ action: 'click', id: target.id, dispatched: true },
+    { action: 'drag', id: target.id, from: { x: .2, y: .5 }, to: { x: .8, y: .5 }, steps: 3 }];
+  const expectedActions = ['tap', 'begin', 'move'].map(name => ({ name, payload: { id: 1 }, count: name === 'move' ? 3 : 1 }));
+  const saved = await act('runtime.control', { action: 'saveTests', base: 'missing', file: { version: 1,
+    cases: [{ name: 'gesture', steps, expectedActions }] } });
+  assert.ok(saved.result, saved.error);
+  const run = await act('runtime.control', { action: 'runTest', caseName: 'gesture' });
+  assert.ok(run.result, run.error);
+  assert.ok(run.result.success, JSON.stringify([run.result.results, run.result.counts]));
+  assert.deepEqual(run.result.actions.map((a: { name: string }) => a.name), ['tap', 'begin', 'move', 'move', 'move']);
   await act('document.open', { relativePath: 'Input/Input.json' });
   const templates = await act('code.execute', { language: 'luau',
     source: lists.map((n, i) => `ui.nodes.setTemplates("${n.id}", {"${template.id}"}, {["${template.id}"]=${i ? 2 : 4}})

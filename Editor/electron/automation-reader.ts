@@ -95,7 +95,7 @@ export class AutomationReader {
     }
     const entry = matches[0];
     if (entry.problem) throw Error(entry.problem);
-    const document = await readDocument(entry.path);
+    const document = await readDocument(entry.path, project.manifest.mode);
     if (document.id !== entry.documentId) throw Error('界面身份已变化。');
     return { project, document };
   }

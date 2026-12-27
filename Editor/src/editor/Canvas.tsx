@@ -1,10 +1,10 @@
 import { adaptedDocument, eggyCanvases, updateMargins } from './eggyAdapt';
 import { skinFrame } from './skinBake';
-import { allNodes } from '../shared/uiDocument';
 import { EggyPreview, useSkinImages } from './EggyPreview';
 import { beginListDrag, eggyHits, moveListDrag } from './eggyInput';
 import { localDelta, layoutOwner, parentDelta } from './eggy';
 import { runtimeGeometry, localMousePoint, movedPointer } from './runtimeMouse';
+import { miniDiagnostics } from './miniDiagnostics';
 import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { findNode, findParent, updateNode, type UIDocument, type UDim, type UDim2, type UINode, type Vector2 } from '../shared/uiDocument';
 import type { DocumentEditor } from './useDocumentEditor';
@@ -169,7 +169,7 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
     else void editor.runtime.pointer(cancel ? 'cancel' : 'up', nodeId(event.target), point(event), event.button, event.timeStamp);
     if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId);
     const releasedButton = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-class-name="TextButton"], [data-class-name="ImageButton"]')?.dataset.nodeId;
-    if (!cancel && !active.moved && !active.scroll && active.button === 0 && active.buttonId && active.buttonId === releasedButton) void editor.runtime.activate(active.buttonId);
+    if (editor.strategy.mode !== 'mini' && !cancel && !active.moved && !active.scroll && active.button === 0 && active.buttonId && active.buttonId === releasedButton) void editor.runtime.activate(active.buttonId);
   }
   function start(event: PointerEvent, kind: Gesture['kind'], node?: UINode) {
     if ((editor.busy && !editor.runtime.active) || editor.runtime.active || gesture.current || ![0, 1].includes(event.button)) return;
@@ -247,8 +247,12 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
     draftRef.current = null; setDraft(null);
     if (viewport.current?.hasPointerCapture(event.pointerId)) viewport.current.releasePointerCapture(event.pointerId);
   }
-  return <section className="canvas" aria-label={editor.strategy.mode === 'eggy' ? '蛋仔画布' : 'Roblox 画布'}>
+  return <section className="canvas" aria-label={eggy ? '蛋仔画布' : editor.strategy.mode === 'mini' ? 'Mini 画布' : 'Roblox 画布'}>
     <div className="canvas-heading"><span>{cw} × {ch} · {editor.document.name}</span><div className="canvas-tools">
+      {editor.strategy.mode === 'mini' && <button onClick={() => {
+        const issues = miniDiagnostics(shown,editor.runtime.artboard.current);
+        window.alert(issues.length ? issues.map(i => i.path+' · '+i.reason).join('\n') : '1280 × 720 未发现明显布局异常');
+      }}>检查布局</button>}
       {eggy && !!editor.runtime.frame?.scenes?.length && <select aria-label="模拟场景" value=""
         onChange={event => void editor.runtime.configureEggy({type:'scene', name:event.target.value})}>
         <option disabled value="">{editor.runtime.frame.scene ?? '选择场景'}</option>
@@ -295,12 +299,13 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
   </section>;
 }
 
-export function DocumentPreview({ document: shown, strategy, imageAssets, isolated, selected: selection, runtime, pressed, respectRootEnabled = runtime?.active, onNodePointerDown, onResize }: {
+export function DocumentPreview({ document: shown, strategy, imageAssets, isolated, previewLists = !isolated, selected: selection, runtime, pressed, respectRootEnabled = runtime?.active, onNodePointerDown, onResize }: {
   pressed?: string;
   document: UIDocument;
   strategy: ProjectStrategy;
   imageAssets?: ImageAsset[];
   isolated?: boolean;
+  previewLists?: boolean;
   selected?: UINode;
   runtime?: Pick<DocumentEditor['runtime'], 'active' | 'frame' | 'activate'>;
   respectRootEnabled?: boolean;
@@ -308,8 +313,7 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, isolat
   onResize?: (event: PointerEvent, node: UINode) => void;
 }) {
   const filterPrefix = useId();
-  const { images, error } = useSkinImages(strategy.mode === 'mini' && !isolated ? shown : undefined, imageAssets);
-  const pending = strategy.mode === 'mini' && !isolated && !images.length && !error && allNodes(shown.root).some(n => n.skinBinding);
+  const { images, error, pending } = useSkinImages(strategy.mode === 'mini' && !isolated ? shown : undefined, imageAssets);
   const [, fontsLoaded] = useState(0);
   useEffect(() => {
     let active = true;
@@ -319,12 +323,12 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, isolat
   if (shown.format === 'eggy-ui') return <EggyPreview pressed={pressed} design={runtime?.active ? undefined : shown} assets={imageAssets} canvas={shown.canvas} root={shown.root} selected={selection} running={runtime?.active} onDown={onNodePointerDown} onResize={onResize} />;
   if (strategy.mode === 'eggy') return null;
   const previewFor = imagePreviewResolver(imageAssets);
-  function renderNode(node: UINode, rect: PreviewRect) {
+  function renderNode(node: UINode, rect: PreviewRect, copy = false, sourceId = node.id) {
     if (!node.properties.Visible) return null;
     const p = node.properties;
     const previewImage = previewFor(node);
     const binding = node.skinBinding;
-    const png = binding && images.find(i => i.node === node.id)?.png;
+    const png = binding && images.find(i => i.node === sourceId)?.png;
     const source = isolated && binding ? shown.skinDrafts?.find(d => d.skin.id === binding.skinId)?.skin.images.find(i => i.id === binding.images[0].imageId) : undefined;
     const frame = source && skinFrame(source.root, Math.ceil(rect.width), Math.ceil(rect.height), imageAssets);
     const corner = binding ? undefined : auxiliary(node, 'UICorner')?.properties.CornerRadius as UDim | undefined;
@@ -332,7 +336,7 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, isolat
     const gradient = binding ? undefined : auxiliary(node, 'UIGradient')?.properties;
     const textNode = node.className.startsWith('Text');
     const selected = selection && (selection.id === node.id || (strategy.nodes[selection.className].category === 'component' && findParent(shown.root, selection.id)?.id === node.id));
-    const resizeLocked = layoutComponent(findParent(shown.root, node.id)!)?.className === 'UIGridLayout';
+    const resizeLocked = copy || layoutComponent(findParent(shown.root, node.id)!)?.className === 'UIGridLayout';
     const radius = corner ? Math.max(0, pixels(corner, Math.min(rect.width, rect.height))) : 0;
     const style: CSSProperties = {
       position: 'absolute', left: rect.x, top: rect.y, width: rect.width, height: rect.height,
@@ -348,11 +352,35 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, isolat
     const contentHeight = scroll ? Math.max(rect.height, pixels(canvas!.y, rect.height)) : rect.height;
     const scrollPosition = scroll ? p.CanvasPosition as Vector2 : { x: 0, y: 0 };
     const scrollbar = scrollGeometry(rect.width, rect.height, contentWidth, contentHeight, scroll ? p.ScrollBarThickness as number : 0, scrollPosition.x, scrollPosition.y, p.ScrollingDirection as string);
-    const childRects = strategy.layout(node, contentWidth, contentHeight);
+    const list = node.className === 'UIList';
+    const sources = new Map<string,string>();
+    const children = node.children.filter(isObject);
+    if (list && !runtime?.active && previewLists && node.miniList) {
+      for (const id of node.miniList.templateNodeIds) {
+        const source = findNode(shown.root, id);
+        if (!source) continue;
+        const count = node.miniList.previewCounts?.[id] ?? 1;
+        for (let i = 0; i < count && children.length < 5000; i++) {
+          const key = node.id + ':' + id + ':' + i;
+          sources.set(key,id);
+          children.push({ ...source, id: key, properties: { ...source.properties, Visible: true } });
+        }
+      }
+    }
+    const childRects = strategy.layout(sources.size ? { ...node, children } : node, contentWidth, contentHeight);
     const text = (p.Text as string) || (node.className === 'TextBox' ? p.PlaceholderText as string : '');
     const fontSize = textNode ? textFontSize(node, text, rect.width, rect.height) : undefined;
-    const contentStyle: CSSProperties = { position: 'absolute', inset: 0, overflow: scroll || p.ClipsDescendants || node.className === 'CanvasGroup' ? 'hidden' : 'visible' };
+    const clip = list ? p.OverflowType !== 'VISIBLE' : scroll || p.ClipsDescendants || node.className === 'CanvasGroup';
+    const contentStyle: CSSProperties = { position: 'absolute', inset: 0, overflow: clip ? 'hidden' : 'visible' };
     const textStyle: CSSProperties = { ...textFont(p.Font), fontSize, whiteSpace: p.TextWrapped || p.TextScaled ? 'pre-wrap' : 'pre', overflowWrap: 'anywhere', textAlign: String(p.TextXAlignment).toLowerCase() as CSSProperties['textAlign'], justifyContent: p.TextYAlignment === 'Top' ? 'flex-start' : p.TextYAlignment === 'Bottom' ? 'flex-end' : 'center' };
+    if (p.IsAutoSize === 'SHRINK') textStyle.whiteSpace = 'pre';
+    if (p.IsAutoSize === 'BOTH' || p.IsAutoSize === 'HEIGHT') {
+      const both = p.IsAutoSize === 'BOTH';
+      Object.assign(textStyle, {
+        inset: '50% auto auto 50%', transform: 'translate(-50%, -50%)',
+        width: both ? 'max-content' : '100%', height: 'max-content', whiteSpace: both ? 'pre' : 'pre-wrap',
+      });
+    }
     const tileSize = p.TileSize as UDim2 | undefined;
     const imageFilterId = `${filterPrefix}-image-${node.id}`;
     const tint = node.className.startsWith('Image') ? channels(p.ImageColor3 as string) : [1, 1, 1];
@@ -360,10 +388,10 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, isolat
     const scrollTexture = (length: number, horizontal = false) => <div style={{ position: 'absolute', width: thickness, height: length, top: horizontal ? thickness : 0, transform: horizontal ? 'rotate(-90deg)' : undefined, transformOrigin: '0 0', backgroundImage: `url("${scrollTop}"), url("${scrollBottom}"), url("${scrollMiddle}")`, backgroundSize: `100% ${thickness}px, 100% ${thickness}px, 100% ${Math.max(0, length - 2 * thickness)}px`, backgroundPosition: 'top, bottom, center', backgroundRepeat: 'no-repeat' }} />;
     const button = ['TextButton', 'ImageButton'].includes(node.className);
     const disabled = runtime?.frame?.disabled.includes(node.id);
-    return <div key={node.id} data-node-id={node.id} data-class-name={runtime ? node.className : undefined} className="preview-node" style={{ ...style, cursor: runtime?.active ? button ? disabled ? 'not-allowed' : 'pointer' : 'default' : undefined }}
+    return <div key={node.id} data-node-id={copy ? undefined : node.id} data-list-preview={copy || undefined} data-class-name={runtime ? node.className : undefined} className="preview-node" style={{ ...style, pointerEvents: copy ? 'none' : undefined, cursor: runtime?.active ? button ? disabled ? 'not-allowed' : 'pointer' : 'default' : undefined }}
       role={runtime?.active && button ? 'button' : undefined} aria-label={runtime?.active && button ? node.name : undefined} aria-disabled={runtime?.active && button ? disabled : undefined}
-      onPointerDown={event => onNodePointerDown?.(event, node)}>
-      <div style={contentStyle}>
+      onPointerDown={copy ? undefined : event => onNodePointerDown?.(event, node)}>
+      {binding && pending && !png ? <div className="preview-image-missing"><small>加载皮肤中…</small></div> : <div style={contentStyle}>
         {png && <div className="preview-image" style={{ backgroundImage: `url("${png}")`, backgroundSize: '100% 100%', pointerEvents: 'none' }} />}
         {frame && <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
           <DocumentPreview document={frame.document} strategy={strategy} imageAssets={frame.assets} isolated />
@@ -380,12 +408,12 @@ export function DocumentPreview({ document: shown, strategy, imageAssets, isolat
         </> : <div className="preview-image-missing" style={{ borderRadius: radius }}>▧<small>缺少预览图片</small></div>)}
         {scroll && scrollbar.vertical && <div data-scroll-axis="y" data-position={scrollbar.y} data-max={scrollbar.maxY} data-travel={scrollbar.windowHeight-scrollbar.thumbHeight} className="preview-scrollbar vertical" style={{ pointerEvents: runtime?.active ? 'auto' : undefined, zIndex: 10000, width: thickness, height: scrollbar.thumbHeight, top: scrollbar.top }}>{scrollTexture(scrollbar.thumbHeight)}</div>}
         {scroll && scrollbar.horizontal && <div data-scroll-axis="x" data-position={scrollbar.x} data-max={scrollbar.maxX} data-travel={scrollbar.windowWidth-scrollbar.thumbWidth} className="preview-scrollbar horizontal" style={{ pointerEvents: runtime?.active ? 'auto' : undefined, zIndex: 10000, height: thickness, width: scrollbar.thumbWidth, left: scrollbar.left }}>{scrollTexture(scrollbar.thumbWidth, true)}</div>}
-        <div style={{ position: 'absolute', width: contentWidth, height: contentHeight, left: scroll ? -scrollbar.x : 0, top: scroll ? -scrollbar.y : 0 }}>
-          {node.children.filter(isObject).map(child => renderNode(child, childRects.get(child.id)!))}
+        <div data-list-content={list ? node.id : undefined} style={{ position: 'absolute', width: contentWidth, height: contentHeight, left: scroll ? -scrollbar.x : 0, top: scroll ? -scrollbar.y : 0 }}>
+          {children.map(child => renderNode(child, childRects.get(child.id)!, copy || sources.has(child.id), sources.get(child.id)))}
         </div>
         {node.className === 'CanvasGroup' && p.GroupColor3 !== '#ffffff' && <div style={{ position: 'absolute', inset: 0, backgroundColor: p.GroupColor3 as string, mixBlendMode: 'multiply', pointerEvents: 'none' }} />}
-      </div>
-      {selected && <div className="node-selection">{!resizeLocked && <button className="node-resize" aria-label="拖动调整尺寸" onPointerDown={event => onResize?.(event, node)} />}</div>}
+      </div>}
+      {!copy && selected && <div className="node-selection">{!resizeLocked && <button className="node-resize" aria-label="拖动调整尺寸" onPointerDown={event => onResize?.(event, node)} />}</div>}
     </div>;
   }
   const rectangles = strategy.layout(shown.root, 1280, 720);

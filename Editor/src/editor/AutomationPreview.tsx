@@ -6,22 +6,26 @@ import { StyleArt } from './StyleArt';
 import { robloxStrategy } from './roblox';
 import { imagePreviewResolver, type ImageAsset, type BakePreviewConfig } from '../shared/imageAssets';
 
+// Only mutate the IPC snapshot, including subsequent frames of a Mini export.
+function revealTarget(document: UIDocument, config: BakePreviewConfig | null) {
+  if (!config?.mini) return;
+  const id = config.nodeId;
+  function reveal(node: UINode): boolean {
+    if (node.id !== id && !node.children.some(reveal)) return false;
+    if ('Visible' in node.properties) node.properties.Visible = true;
+    return true;
+  }
+  reveal(document.root);
+  document.root.properties.Enabled = true;
+}
+
 // Static saved-design rendering only: no editor, runtime or interaction scripts.
 export function AutomationPreview() {
   const [document, setDocument] = useState<UIDocument | null>(null);
   const [assets, setAssets] = useState<ImageAsset[]>([]);
   const [bake, setBake] = useState<BakePreviewConfig | null>(null);
   useEffect(() => { void Promise.all([window.automation.invoke('preview:document'), window.automation.invoke('preview:config'), window.automation.invoke('preview:assets')]).then(([document, config, assets]) => {
-    // This IPC snapshot belongs to the isolated bake window.
-    if (config?.mini) {
-      function reveal(node: UINode): boolean {
-        if (node.id !== config!.nodeId && !node.children.some(reveal)) return false;
-        if ('Visible' in node.properties) node.properties.Visible = true;
-        return true;
-      }
-      reveal(document.root);
-      document.root.properties.Enabled = true;
-    }
+    revealTarget(document, config);
     setAssets(assets); setBake(config); setDocument(document);
   }); }, []);
   useEffect(() => {
@@ -77,6 +81,7 @@ export function AutomationPreview() {
       if (alive && next) {
         viewport?.remove();
         window.document.getElementById('root')!.style.visibility = '';
+        revealTarget(next.document, next.bake);
         setAssets(next.assets); setBake(next.bake); setDocument(next.document);
       }
     })().catch(error => { if (alive) void window.automation.invoke('preview:error', error instanceof Error ? error.message : String(error)); });
@@ -86,6 +91,6 @@ export function AutomationPreview() {
     {document?.format === 'eggy-ui' ? <div style={{ ...document.canvas, transformOrigin: 'top left',
       transform: `scale(${Math.min(1280 / document.canvas.width, 720 / document.canvas.height)})` }}>
       <StyleArt document={document} assets={assets} skins={document.skinDrafts?.map(entry => entry.skin)} />
-    </div> : document && <DocumentPreview isolated document={document} imageAssets={assets} strategy={robloxStrategy} respectRootEnabled={!!bake} />}
+    </div> : document && <DocumentPreview isolated previewLists={!bake} document={document} imageAssets={assets} strategy={robloxStrategy} respectRootEnabled={!!bake} />}
   </div>;
 }
