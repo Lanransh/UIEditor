@@ -4,7 +4,7 @@
 
 工具目录公开 `uie.execute`、`uie.docs.read`、`uie.docs.search`。完整参数见[统一脚本设计](../implementation/MCP改造设计.md)，可执行示例见[脚本 API 技能](../../ai-docs/skills/ui-script-api/SKILL.md)。首次执行可传 `{"source":"return editor.state()"}`。冷启动时第一条实际调用必须为 `editor.project.open(path)`。Lua 自动化、Luau 制作片段与平台运行脚本各自隔离。
 
-工作台底栏显示 AI 操作和当前视图，展开可查看主界面尺寸及后台对象。后台默认只读，重新连接需复用客户端身份。界面图片在根节点按英文 Key 统一登记，普通图片和程序贴图跨类型重名拒绝，同类可以更新。用 `node:setImage(nil,field)` 解绑，`ui:removeImage(key)` 删除未被静态引用的登记，原始素材保留。
+工作台底栏显示 AI 操作和当前视图，展开可查看主界面尺寸及后台对象。后台默认只读，项目模板用 `library="templates"` 打开，只读运行和重载始终使用模板库。重新连接需复用客户端身份。界面图片在根节点按英文 Key 统一登记，普通图片和程序贴图跨类型重名拒绝，同类可以更新。用 `node:setImage(nil,field)` 解绑，`ui:removeImage(key)` 删除未被静态引用的登记，原始素材保留。`editor.skins.list()` 通过 `errors` 报告异常文件，其他皮肤仍可用。保存时仍校验实际引用，扫描不完整时禁止删除。
 
 ## 兼容调用与内部实现
 

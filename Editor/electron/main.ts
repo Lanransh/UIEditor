@@ -284,7 +284,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       const assets = await new ImageAssetStore(runtime, project.path, permanentImages, mode === 'eggy' ? { project: id, stud } : undefined).list(true);
       const document = adaptedDocument(resolveImageAssets(projectStrategy(mode).validate(saved), assets));
       const skins = mode !== 'roblox' ? await renderBindings(document, assets, project.path, mode) : [];
-      return { project, document, assets, skins, relativePath, version };
+      const library = options.library === 'templates' ? 'templates' : 'project';
+      return { project, document, assets, skins, relativePath, version, library };
     });
     window.once('closed', () => play.close());
     const dispatch = async (request: import('../src/shared/automation').AutomationRequest & { playOwner?: string }): Promise<any> => {
@@ -297,8 +298,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         const project=await reader.project(a.projectId,a.projectPath);
         const mode=project.manifest.mode;
         if(mode==='roblox') throw Error('该工程不支持皮肤。');
-        const {entries}=await skinLibrary(project.path,[],false,undefined,mode);
-        if(!a.preview) return entries;
+        const {entries,errors}=await skinLibrary(project.path,[],false,undefined,mode);
+        if(!a.preview) return {entries,errors};
         const skin=entries.find(e=>e.skin.id===a.skinId)?.skin;
         if(!skin) throw Error('皮肤 ID 不存在。');
         const assets=await new ImageAssetStore(runtime,project.path,permanentImages,mode==='eggy'?{project:project.manifest.id,stud}:undefined).list(true);

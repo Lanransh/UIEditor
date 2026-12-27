@@ -8,7 +8,7 @@ import type { ImageAsset } from '../src/shared/imageAssets';
 import { references, type SkinRender } from '../src/shared/skinBinding';
 import { RuntimeManager } from './runtime/manager';
 import { encodeScreenshot } from './screenshot';
-import { resources, ScriptSession, type Slot } from './script-session';
+import { resources, scrollDelta, ScriptSession, type Slot } from './script-session';
 import type { AutomationRequest } from '../src/shared/automation';
 import { nodeTree } from '../src/shared/automation';
 import { fileVersion, interfacePath, saveInterface } from './automation-files';
@@ -18,7 +18,7 @@ import { readStyles } from './project-styles';
 import { documentAssetDirectory } from './documents';
 import { allNodes, findNode, findParent } from '../src/shared/uiDocument';
 
-type Snapshot = { relativePath?:string; version?:string; project: Project; document: UIDocument; assets: ImageAsset[]; skins: SkinRender[] };
+type Snapshot = { library?: 'project'|'templates'; relativePath?:string; version?:string; project: Project; document: UIDocument; assets: ImageAsset[]; skins: SkinRender[] };
 type Call = { method: string; handle?: string; args: any[] };
 type Instance = {
   running?: boolean;
@@ -147,7 +147,7 @@ export class PlayManager {
       if (method === 'lookup') return instance.handle;
       if (method === 'destroy') { this.dispose(instance); return true; }
       if (method === 'reload') {
-        await this.open(owner, name, { project: snapshot.project.path, documentId: snapshot.document.id }, signal, instance);
+        await this.open(owner, name, { project: snapshot.project.path, library:snapshot.library, documentId: snapshot.document.id }, signal, instance);
         return true;
       }
       if (method === 'scripts') return snapshot.document.scripts;
@@ -190,11 +190,12 @@ export class PlayManager {
       if (op === 'open' || op==='new') {
         if(op==='new' && (!slot.writable || typeof a!=='string'||!a.trim())) throw Error('新建需要可写对象和有效名称。');
         const target = typeof a === 'string' ? {name:a} : a;
-        const mode=op==='new'?'edit':b?.mode??(slot.writable?'edit':'read');
+        const library=target.library??'project';
+        const mode=op==='new'?'edit':b?.mode??(slot.writable && library==='project'?'edit':'read');
         if(!['read','edit','copy'].includes(mode)||(!slot.writable&&mode!=='read')) throw Error('后台打开模式无效或未授权写入。');
-        if(target.library && target.library!=='project') throw Error('后台打开仅支持项目界面。');
+        if(library==='templates' && mode!=='read') throw Error('后台模板仅支持只读预览。');
         const project = target.project ?? target.projectId ?? slot.project ?? (await editor!({name:'uie.editor.get_state',arguments:{}})).projectId;
-        const opts = { ...(/^[0-9a-f-]{36}$/i.test(project) ? {projectId:project} : {project}),
+        const opts = { library, ...(/^[0-9a-f-]{36}$/i.test(project) ? {projectId:project} : {project}),
           ...(op==='new'?{createName:a}:target.documentId ? {documentId:target.documentId} : {interface:target.name}) };
         if (!current && this.instances.size >= 8) throw Error('最多 8 个后台实例。');
         const loaded=await this.load(opts);
@@ -298,7 +299,7 @@ export class PlayManager {
         const child=sessions.get(name)!;
         return child.call(op==='node'?['node',a,b,c,d]:['ui',name,op,a,b,c]);
       }
-      const ref = {projectId:snapshot.project.manifest.id,documentId:snapshot.document.id,library:'project'};
+      const ref = {projectId:snapshot.project.manifest.id,documentId:snapshot.document.id,library:snapshot.library??'project'};
       if (op==='resolution') return snapshot.document.canvas;
       if (op==='skinUses') {
         const {project,document,assets}=snapshot;
@@ -374,7 +375,10 @@ export class PlayManager {
       }
       if(op==='click') return a?.x!==undefined?run('click',a.x,a.y):run('click',id(a));
       if(op==='hover') return a?run('hover',a.x!==undefined?a:id(a)):run('hover');
-      if(op==='scroll') return run(op,id(a),b?.dx??0,b?.dy??b);
+      if(op==='scroll') {
+        const {x,y}=scrollDelta(b);
+        return run(op,id(a),x,y);
+      }
       if(op==='down'||op==='move') return run(op,a.x,a.y);
       if(op==='up') {if(a)await run('move',a.x,a.y);return run('up');}
       if(op==='drag') {

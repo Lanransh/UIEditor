@@ -93,7 +93,9 @@ export class AutomationReader {
     const project = typeof options.project === 'string' ? await openProject(options.project) : await this.project(options.projectId);
     if (typeof options.createName==='string') return {project, document:projectStrategy(project.manifest.mode).createDocument(options.createName)};
     const reader = new AutomationReader(this.runtime, this.recent, () => project, this.permanentImages);
-    const storage = await reader.storage(undefined);
+    if (options.library !== undefined && options.library !== 'project' && options.library !== 'templates')
+      throw Error('后台仅支持项目界面和模板。');
+    const storage = await reader.storage(undefined, options.library);
     const entries = await reader.documents(storage);
     const matches = entries.filter(entry => options.documentId !== undefined
       ? entry.documentId === options.documentId : entry.name === options.interface);
@@ -104,7 +106,7 @@ export class AutomationReader {
     const entry = matches[0];
     if (entry.problem) throw Error(entry.problem);
     const version = await fileVersion(entry.path);
-    const document = await readDocument(entry.path);
+    const document = await readDocument(entry.path, project.manifest.mode);
     if (document.id !== entry.documentId) throw Error('界面身份已变化。');
     if (version !== await fileVersion(entry.path)) throw Error('读取期间存档发生变化。');
     return { project, document, relativePath:relative(storage.directory,entry.path), version };

@@ -19,7 +19,7 @@
 
 [小型窗口](../template-references/小型窗口.json) 975×570、[中型窗口](../template-references/中型窗口.json) 1170×675、[大型窗口](../template-references/大型窗口.json) 1230×780 共用主面板、标题和关闭皮肤。标题高 105，关闭符号保留为原生文字。只取需要的组件，不重复加标题和关闭按钮。
 
-名称均以“多彩棋格 ”开头。下表列出初始稳定 ID，单张图片均为 `normal`（底图）。通过 `ui.skins.list` 查名称，再用 `ui.skins.get` 核对工程当前图片。绑定用实际 ID。
+名称均以“多彩棋格 ”开头。下表列出初始稳定 ID，单张图片均为 `normal`（底图）。通过 `editor.skins.list()` 查名称，再用 `editor.skins.get(id)` 核对工程当前图片。绑定用实际 ID。
 
 | 名称后缀 | 皮肤 ID | 用途与模板 |
 | --- | --- | --- |
@@ -39,9 +39,9 @@
 ## 复用与脚本
 
 - 外观一致直接绑定，文字、图标和动作各自独立。尺寸变化先按目标尺寸预览圆角、边框、棋格密度、高光和裁切。不同尺寸共用源，上传回执按同工程成图内容复用。
-- 局部变化用 `ui.skins.duplicate`，按返回的图片 ID 映射重绑。造型不适用时通过 `ui.skins.create`、`skin.nodes.create`、`skin.setSource` 新建。仅统一改动时先用 `ui.skins.getBindings` 查全共享范围，再改源并列出待重导界面。
-- 清空对应直接图片后用 `ui.skins.bind`。EUIImage.Image 读取“底图”，EUIButton.NormalImage 读取“正常图片”。View 初始化时用 GetAttribute 读取真实绑定键。普通按钮只需一张图片，按下或禁用外观不同才加图，禁用逻辑独立保留。
-- 进度轨道为 790×90，内部 EUILoadingBar 控制 780×80 红色填充。用 Percent 和原生 Value 显示业务进度。需要填充贴图时可在 Track 绑定无 field 的额外键，脚本从 Track 取图赋给 Fill.Image，不把数值烘焙进图片。
+- 独立新造型用 `u:setImage(key,build,size)` 制作。修改共享源前用 `u:skinUses(skinId)` 核对完整引用并列出待重导界面。
+- 在 `uie.execute` 中取 `local u = editor.ui`，用 `u:setImage(key,{skinId=s,imageId=i},size)` 登记英文键。静态图用 `node:setImage(key,"Image")`，按钮用 `button:setImage(key,"NormalImage")`。按下或禁用外观不同时再加图，保留禁用逻辑。
+- 进度轨道为 790×90，内部 EUILoadingBar 控制 780×80 红色填充。用 Percent 和原生 Value 显示业务进度。需要填充贴图时可在 UI Root 登记额外键，脚本从 self.Root:GetAttribute(key) 取图赋给 Fill.Image，不把数值烘焙进图片。
 - 按[制作与自检](references/style-check.md)复查并保存副本，未经授权不改模板原件。
 
 ## 内容区布局与颜色建议

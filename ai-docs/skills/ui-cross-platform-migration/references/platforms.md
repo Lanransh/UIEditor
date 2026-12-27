@@ -1,6 +1,6 @@
 # 按来源解读，按目标实现
 
-同一平台跨工程也要重新解析目标资源和节点 ID。以下规则按当前能力选择。源端查实际保存脚本和运行结果，目标端以当前 AGENTS.PROJECT.md 和 get_capabilities 为准。
+同一平台跨工程也要重新解析目标资源和节点 ID。以下规则按当前能力选择。源端查实际保存脚本和运行结果，目标端以当前 AGENTS.PROJECT.md 和 `editor.project.capabilities()` 为准。
 
 ## Roblox
 
@@ -10,13 +10,13 @@
 ## 蛋仔派对 SE
 
 - 读取设计画布、EUILayout、适配边距、触摸穿透、列表模板、按钮状态图及 GetAttribute 取图键。检查图来自原图还是皮肤。
-- 目标按 Docs/ui-authoring.md、Docs/presentation-contract.md 和 Docs/runtime-api.md 实现，沿用生成的生命周期和事件签名。普通原图用 ui.assets.bind，组合装饰用 ui.skins.bind，核对字段和键冲突。长宽比变化后复查裁剪与触控范围。
+- 目标按 Docs/ui-authoring.md、Docs/presentation-contract.md 和 Docs/runtime-api.md 实现，沿用生成的生命周期和事件签名。在 UI Root 用 `u:setImage(key, assetId)` 或 `u:setImage(key, {skinId=s, imageId=i}, size)` 登记原图或皮肤。静态字段用 `node:setImage(key, field)`，动态切换用 `self.Root:GetAttribute(key)`。长宽比变化后复查裁剪与触控范围。
 
 ## 迷你世界 Mini
 
 - 从实际树和运行脚本核对控件、Title 等文字字段、Click 及底图。识别运行时创建的节点和脚本修改的属性，不能由保存格式推断运行语义。
 - 目标从 Mini 空白工程或已有目标界面开始。制作命令用 Luau，预览脚本按 Lua 5.4 骨架，普通按钮连接 Click。按当前能力核对每个属性，不套用 Roblox 或蛋仔模板。
-- Frame、ImageLabel、ImageButton、TextButton 每个宿主只绑一张底图。查询目标皮肤和图片后用 ui.skins.bind(id, skin.id, {{key="base", imageId=imageId}})，不传 field。图标用途用 ui.skins.setRole(id, "icon")。保留动态文本、业务动作和子节点，不能将整个交互区域烘焙为图片。
+- Frame、ImageLabel、ImageButton、TextButton 每个宿主只绑一张底图。用 `u:setImage(key,{skinId=s,imageId=i})` 登记，`node:setImage(key,"base")` 绑定。保留动态文本、业务动作和子节点，不能将整个交互区域烘焙为图片。
 - editor.assets.copy 只支持 Roblox → 蛋仔。迁入 Mini 时优先复用目标皮肤，或从有授权的原图按目标能力导入。多态按钮用单底图、Enabled 和可见子节点表达，无法复现的按压效果单列。
 - 需要导出原生列表时用带 UIListLayout 或 UIGridLayout 的 ScrollingFrame，装饰放在外层。预览脚本不支持克隆时用预建槽位，按业务 ID 刷新 Visible、Title、Enabled 和点击参数，说明容量限制。
 - Play 按节点 ID 激活 TextButton 或 ImageButton，坐标、拖动等不可验证项单列。先看皮肤预览再看整屏。导出时保留 mini-node-batches.json 和业务组件，编辑器预览不能证明客户端效果。

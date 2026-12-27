@@ -36,6 +36,10 @@ test('UUID reads default to current project, support other projects/global libra
     assert.equal(listing.interfaces[0].documentId, f.document.id);
     assert.equal(listing.interfaces[0].relativePath, '奖励/Reward.json');
     assert.equal((await f.reader.read({ library: 'templates', documentId: f.document.id })).document.name, 'Reward');
+    const template = {project:f.first.path,library:'templates',interface:'Reward'};
+    assert.equal((await f.reader.playSource(template)).document.id, f.document.id);
+    await assert.rejects(f.reader.playSource({...template,library:'permanent'}), /后台/);
+    await assert.rejects(f.reader.playSource({...template,library:'project'}), /不存在/);
     assert.equal((await f.reader.read({ projectId: f.second.manifest.id.toUpperCase(), documentId: f.document.id })).document.name, 'Other');
     const renamed = join(f.first.path, 'styles', 'templates', '奖励', 'Renamed.json');
     const oldFiles = documentFiles(path, f.document), newFiles = documentFiles(renamed, f.document);

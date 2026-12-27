@@ -23,6 +23,6 @@ return errors
 | `ui:hover(target)` | Roblox 按节点或画布坐标移入，传 nil 移出 |
 | `ui:down(point)` / `ui:move(point)` / `ui:up(point?)` | 按 Point 按下、移动、释放，up 省略终点时在最后位置释放。单一指针状态跨调用保留，停止或重置时清除 |
 | `ui:drag(options)` | from、to 可为 Point 或 NodeRef，节点取可用布局矩形中心。holdMs 为移动前按住的非负毫秒数，默认 0，duration 为可选非负秒数，steps 为可选插值步数 1–32，省略使用平台默认手势 |
-| `ui:scroll(target, delta)` | 在 NodeRef 处滚动。delta 为垂直像素增量或 {dx,dy}，正值向右、向下 |
+| `ui:scroll(target, delta)` | 在 NodeRef 处滚动。delta 为垂直像素增量或 `{dx,dy}`，至少给一个有限数值，省略的轴按零处理，例如 `u:scroll(list,{dy=120})`。正值向右、向下 |
 | `ui:logs(cursor?)` / `ui:errors(cursor?)` | 获取日志或仅错误，传上次返回的游标增量读取，默认从最早保留记录开始，返回记录、下一游标和截断标记 |
 | `ui:screenshot(label?, format?)` | label 为截图说明。format 默认 auto，可选 png、jpg、jpeg。等待资源和绘制完成，返回索引、标签、视图、实际图片宽高及缩放，图片随 MCP 返回 |

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { _electron as electron } from 'playwright';
 import { createProject } from '../electron/projects';
 import { writeDocument } from '../electron/documents';
 import { callTool, scriptTools } from '../mcp/server';
 import { rewardExample } from '../src/editor/scriptExample';
+import { projectStrategy } from '../src/editor/roblox';
 
 await mkdir('test-results',{recursive:true});
 const dir=await mkdtemp(resolve('test-results/scripts-'));
@@ -14,6 +15,8 @@ for(const folder of ['source','target']) await mkdir(join(dir,folder));
 const source=(await createProject(join(dir,'source'),undefined,undefined,'roblox')).project;
 const target=(await createProject(join(dir,'target'),undefined,undefined,'eggy')).project;
 await writeDocument(join(source.path,'interfaces','Reward.json'),rewardExample());
+const template=projectStrategy('eggy').createDocument('RewardUI');
+await writeDocument(join(target.path,'styles','templates','RewardUI','RewardUI.json'),template,undefined,'eggy');
 const env={...process.env,UI_EDITOR_USER_DATA:runtime,UI_EDITOR_BACKGROUND:'1',UI_EDITOR_OPEN_WORKSPACE:target.path};
 const app=await electron.launch({args:['.'],env});
 async function run(source:string,error?:RegExp) {
@@ -30,14 +33,25 @@ try {
   const first=await run(`assert(not io and not os and not require)
     assert(editor.help("UI.open").reference:find("ui:open"))
     assert(editor.project.capabilities().imageFields.EUIImage[1]=="Image")
+    local defaults=editor.project.capabilities({className="EUIButton"}).nodes.EUIButton.properties
+    assert(defaults.ButtonText.value=="" and defaults.ButtonNormalColor.value=="#ffffff")
     local u=editor.ui
     u:new("RewardUI")
     u:edit("add panel",function()
-      local p=u:create("EUIImage",{name="Icon",Color="#ffffff",Position={x=300,y=300}})
+      local p=u:create("EUIImage",{name="Icon",Position={x=300,y=300}})
       assert(type(p.setImage)=="function")
     end)
     return u:state()`);
   assert.equal(first.result.nodeCount,2);
+  await run(`local u=editor.ui
+    assert(u:find("Icon"):get("Color")=="#ffffff")
+    u:edit("defaults",function()
+      local b=u:create("EUIButton",{name="Blank"})
+      assert(b:get("ButtonText")=="" and b:get("ButtonNormalColor")=="#ffffff")
+      assert(b:get("ButtonPressColor")=="#ffffff" and b:get("ButtonDisableColor")=="#ffffff")
+      local custom=u:create("EUIButton",{name="Custom",ButtonText="领取",ButtonNormalColor="#123456"})
+      assert(custom:get("ButtonText")=="领取" and custom:get("ButtonNormalColor")=="#123456")
+    end,{dryRun=true})`);
   await run('editor.ui:create("EUIImage",{name="Lost"}) error("rollback")',/rollback/);
   await run('local u=editor.ui assert(not u:find("Lost")) assert(u:undo()) assert(not u:find("Icon")) assert(u:redo())');
   const bg=await run(`local ref=editor.createUI("ref")
@@ -61,6 +75,15 @@ try {
     u:screenshot("green","png")
     return u:save()`);
   assert.ok(result.result.documentId);
+  await run('editor.createUI("tpl",{writable=true}):open({library="templates",name="RewardUI"},{mode="edit"})',/只读/);
+  await run(`local r=editor.getUI("tpl")
+    r:open({library="templates",name="RewardUI"})
+    assert(r:document().library=="templates" and not r:state().writable)
+    r:reload()
+    assert(r:state().document.documentId=="${template.id}")
+    r:run()
+    r:stop()
+    r:destroy()`);
   const preview=await run(`local project=editor.project.current().projectId
     local key=editor.ui:getImage("ButtonBG")
     local opts={project=project}
@@ -118,6 +141,27 @@ try {
   await run('editor.styles.save("IconStyle",editor.ui:find("Portrait"))');
   assert.equal((await run('editor.styles.preview("IconStyle")')).screenshots.length,1);
   await run('editor.ui:root():insertStyle("IconStyle") assert(#editor.ui:findAll({name="Portrait"})==2) editor.ui:undo()');
+  await writeFile(join(target.path,'skins','broken.json'),'{');
+  await run(`local u=editor.ui
+    for _,opts in ipairs({{}, {project=editor.project.current().projectId}}) do
+      local lib=editor.skins.list(opts)
+      assert(#lib.items>0 and lib.errors[1]:find("broken.json"))
+    end
+    local list=u:create("EUIListView",{name="List",Size={x=200,y=100},ScrollEnabled=true,ScrollDirection=1})
+    list:create("EUILayout",{Size={x=200,y=500}})
+    u:save()
+    local r=editor.createUI("scroll")
+    r:open("Parallel")
+    for _,v in ipairs({u,r}) do
+      v:run()
+      local l=v:find("List")
+      local y=v:scroll(l,{dy=70}).position.y
+      assert(math.abs(y-70)<1,tostring(y))
+      assert(math.abs(v:scroll(l,{dx=10}).position.y-y)<1)
+      assert(math.abs(v:scroll(l,-20).position.y-50)<1)
+      v:stop()
+    end
+    r:destroy()`);
   console.log('script smoke passed');
 } finally {
   // A failed assertion can leave a dirty draft behind a hidden confirmation dialog.

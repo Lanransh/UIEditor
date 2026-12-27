@@ -1,6 +1,6 @@
 # 工程与存档
 
-工程用 UUID 或已登记工作区的绝对路径。存档引用含 projectId、library、documentId，项目库为 project，模板库为 templates。列表按 offset=0、limit=50 起步，最多 200 条，返回 items、total、nextOffset。前台模板明确选择 edit 或 copy。后台打开项目库，默认只读。指定 writable=true 后才可新建或编辑，后台不提供平台导出。被后台占用的存档改名或删除前先关闭对应对象。
+工程用 UUID 或已登记工作区的绝对路径。存档引用含 projectId、library、documentId，项目库为 project，模板库为 templates。列表按 offset=0、limit=50 起步，最多 200 条，返回 items、total、nextOffset。前台模板明确选择 edit 或 copy。后台默认只读打开项目界面。后台项目模板用 `ref:open({project=path,library="templates",name="标题栏"})`，支持运行、截图、停止和重载。即使对象可写，模板也仅允许 read，不支持后台编辑或另存模板。指定 writable=true 后才可新建或编辑，后台不提供平台导出。被后台占用的存档改名或删除前先关闭对应对象。
 
 ```lua
 local u=editor.ui

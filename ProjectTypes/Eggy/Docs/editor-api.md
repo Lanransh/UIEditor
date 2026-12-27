@@ -18,7 +18,9 @@
 
 若预检返回 `task.candidates`，先按界面 UUID 展示同名画布 ID。让用户选择接管目标，使用原预检参数加 `canvasIds` 再次预检，例如 `{"operation":"plan","canvasIds":{"<界面 UUID>":"<所选 ID>"}}`。多个候选不能默认选择第一项。若返回 `missingId` 且唯一选项是 `rebuild-<旧 ID>`，表示原画布找不到，确认重建会产生新 ID。只使用 Kit 返回的选项。核对 `task.plan.adoptions`、属性差异和图片绑定变化，得到接管或重建授权后再提交。
 
-## 在 UIEditor 中绘制
+## 维护已有 Luau 制作片段
+
+以下绘制、工程皮肤和批量制作示例仅供 `u:author` 维护存量节点绑定。新界面用[脚本 API](../skills/ui-script-api/SKILL.md)和下方「导入本地图片」的根节点登记方式。
 
 1. 用 `editor.project.current()` 核实工作区、`projectType: eggy` 和未保存状态。调用 `editor.project.capabilities({detail="full"})` 查看制作接口，按 className 查询属性与子节点限制。若 luauAuthor.api 为空，检查正在运行的版本。
 2. 用 `editor.ui:new(name)` 新建或 `editor.ui:open(ref)` 打开。
@@ -88,31 +90,36 @@ end
 ## 读取已保存的界面与图片
 
 1. 项目 UI 从 interfaces/ 打开，模板从 styles/templates/ 查看。核对目录、节点树和脚本，不凭展示名称或缩略图定位。
-2. 内容图只用项目自有图片，禁止新增 `official://`。旧引用和业务节点上的 Stud 会阻断新协议导出，报告路径和字段。独立图片缺少原图时保留本工程可复用的有效地址并说明缺口。
+2. 内容图只用项目自有图片，禁止新增 `official://`。旧引用和业务节点上的 Stud 会阻断新协议导出，报告路径和字段。缺少原图时记录缺口，不将旧地址当作原图。
 
 ## 导入本地图片
 
 从已登记的 Roblox 工程迁移时，用 `editor.assets.copy(sourceAssetId,{project=path})` 复制原图，path 取自 editor.project.list()。使用返回的 assetId。复制立即落盘，节点绑定随界面保存，两者都不上传。
 
-普通原图与皮肤统一通过扩展属性取图。以下是 `editor.ui:author` 的 Luau 制作代码，先用目标工程图片库里的 ID 替换示例变量。
+以下为 `uie.execute` 的 Lua 代码，假设 Coin、Buy 已存在，goldId、gemId 为目标库原图 ID，skinId、imageId 为已核对的皮肤及输出图 ID。
 
 ```lua
-ui.assets.bind(icon.id, goldId, {key="金币图标", field="Image"})
-ui.assets.bind(icon.id, gemId, {key="钻石图标"})
-ui.assets.bind(button.id, normalId, {key="正常图片", field="NormalImage"})
+local u = editor.ui
+local icon = assert(u:find("Coin"))
+local button = assert(u:find("Buy"))
+u:setImage("CoinIcon", goldId)
+icon:setImage("CoinIcon", "Image")
+u:setImage("GemIcon", gemId)
+u:setImage("BuySurface", {skinId=skinId, imageId=imageId}, {width=300,height=80})
+button:setImage("BuySurface", "NormalImage")
 ```
 
-`key` 在同一节点内唯一，皮肤和原图共用键名。可选的 `field` 指定设计预览及导出默认字段，支持 EUIImage 的 Image 和 EUIButton 的 NormalImage、PressImage、DisableImage。无 field 的图也会随界面导出。一个字段只能有一个来源，先解除冲突绑定。用 `editor.ui:resources()` 查看引用，用 `ui.assets.unbind(icon.id,"金币图标")` 按键解除后可重新绑定。皮肤内部仍用 `skin.assets.apply`。
+英文键在同一 UI Root 内唯一。用 `u:getImages()` 查登记，`u:resources()` 查引用，`icon:setImage(nil,"Image")` 解除字段绑定。确认无动态依赖后才用 `u:removeImage(key)` 移除登记。
 
-以下是 View 代码。初始化和每次复用列表条目时显式赋值，按业务标识选择已绑定的键。
+静态图片无需初始化脚本。以下 View 代码按业务状态动态切图。
 
 ```lua
-local key = isGem and "钻石图标" or "金币图标"
-icon.Image = assert(icon:GetAttribute(key), "缺少图片 " .. key)
-button.NormalImage = assert(button:GetAttribute("正常图片"))
+local key = isGem and "GemIcon" or "CoinIcon"
+icon.Image = assert(self.Root:GetAttribute(key), "缺少图片 " .. key)
+
 ```
 
-蛋仔只允许通过扩展属性取图。制作使用 `ui.assets.bind` 或 `ui.skins.bind`，不提供 `ui.assets.apply`。设计节点的图片字段保持空串，不可直接填入 Base64、平台地址、路径或旧 `eggyImages`。脚本用 `GetAttribute` 获取图片，也可赋空串清图。其他控件（例如进度条）可在运行时从已绑定的图片或按钮节点取图。
+节点静态绑定使用 Image、NormalImage、PressImage 或 DisableImage。不要把 Base64、Custom 地址、路径或旧 eggyImages 写进字段。需要清空动态图片时赋空串。
 
 编辑器会话使用本地引用，导出时 Kit 按内容复用或上传 PNG 并写入自有图片地址。不要保存会话引用或把地址写到脚本里。缺少原图时先记录缺口，恢复原图或重新绑定后再交付。Stud 仅在皮肤内部小图平铺。制作与预览不上传、不写地图。
 

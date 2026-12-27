@@ -21,6 +21,7 @@ export async function skinLibrary(workspace: string, drafts: SkinDraft[] = [], s
   const dir = await directory(workspace);
   const files = await readdir(dir, { withFileTypes: true }).catch(error => { if (error.code !== 'ENOENT') throw error; return []; });
   const entries = new Map<string, SkinDraft>();
+  const errors: string[] = [];
   for (const file of files) {
     if (!file.name.toLowerCase().endsWith('.json')) continue;
     try {
@@ -29,7 +30,7 @@ export async function skinLibrary(workspace: string, drafts: SkinDraft[] = [], s
       const skin = validateSkin(JSON.parse(raw));
       if (file.name !== skin.id + '.json' || entries.has(skin.id)) throw Error('皮肤 ID 重复或文件名与 ID 不符。');
       entries.set(skin.id, { skin, base: hash(raw) });
-    } catch (error) { throw Error(`skins/${file.name}：${error}`); }
+    } catch (error) { errors.push(`skins/${file.name}：${error}`); }
   }
   const seen = new Set<string>();
   const removed = new Map<string, Set<string> | null>();
@@ -50,7 +51,7 @@ export async function skinLibrary(workspace: string, drafts: SkinDraft[] = [], s
     if (lost?.length) removed.set(skin.id, new Set(lost.map(i => i.id)));
     entries.set(skin.id, { skin, base: draft.base });
   }
-  const result: SkinLibrary = { entries: [...entries.values()], uses: [], errors: [] };
+  const result: SkinLibrary = { entries: [...entries.values()], uses: [], errors };
   if (scan || removed.size) for (const library of ['project', 'templates'] as const) {
     for (const { path } of await listDocumentAssets(workspace, library)) {
       try { result.uses.push(...references(await readDocument(path, mode), relative(workspace, path))); }

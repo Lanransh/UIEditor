@@ -47,7 +47,7 @@ Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路�
 复制失败清理本次创建内容，目标已有文件不会被覆盖。
 
 在 Codex 中以项目 `UIEditorWorkspace/` 为 AI 工作目录，
-启用 `ui-editor` MCP 后，可由 AI 调用 `uie.project.open` 打开该项目，无需人工先启动工作区。
+启用 `ui-editor` MCP 后，可由 AI 通过 `uie.execute` 调用 `editor.project.open(path)` 打开该项目，无需人工先启动工作区。
 首次使用 MCP、切换工程或开始在工作区工作时，先调用 `uie.docs.read({files:["AGENTS.PROJECT.md"]})` 读取平台规范、指南与技能摘要，
 从返回的 `documents` 数组按需取文档。read 仅接受非空 `files` 数组（不接受 `file`），
 可一次读取多个已知路径；按输入顺序保留重复，任一文件无效整次失败。read/search 可并发且不等待慢 App 操作，其他业务仍串行。
@@ -70,7 +70,7 @@ Roblox 交互脚本返回继承 CUIEditorUICompClass 的 FX 类，负责通用�
 
 ## 开发与验证
 
-Hub 右上角“设置”提供 Codex MCP 配置以启用 `ui-editor`。 新版 App 运行一次后，AI 可通过 `uie.project.open({path:"工作区绝对路径",minimized:true})` 自主启动并打开已有 UIEditorWorkspace；默认最小化，传 false 正常显示。重复打开同工程复用会话；无法安全切换时明确要求人工保存并关闭，不自动丢弃修改。`uie.editor.get_state` 返回当前 workspacePath，Hub 时为 null。AI 在当前打开的工程内通过节点查询和代码事务制作界面，可用文件工具直接修改同名 `.view.luau` 交互代码与 `.example.luau` 模拟接入代码，再运行、模拟点击、读取日志和截图。执行结果可在 App 内撤销重做，MCP 不提供 undo/redo。所有新工程从项目 `UIEditorWorkspace` 根目录开始；MCP 随包文档提供公共技能，风格提供视觉规范和专项技能。运行、保存或重开界面时重新读取磁盘；同一文件两侧修改冲突时提示处理。工作区启动不迁移旧结构。接口与边界见 [MCP 自动化](Docs/design/mcp-automation.md)。
+Hub 右上角“设置”提供 Codex MCP 配置以启用 `ui-editor`。 新版 App 运行一次后，AI 可通过 `uie.execute` 执行 `editor.project.open("工作区绝对路径")` 自主启动并打开已有 UIEditorWorkspace；默认最小化。重复打开同工程复用会话；无法安全切换时明确要求人工保存并关闭，不自动丢弃修改。用 `editor.state()` 查看连接状态，打开工程后用 `editor.project.current()` 核对 workspacePath。AI 在当前打开的工程内通过节点查询和代码事务制作界面，可用文件工具直接修改同名 `.view.luau` 交互代码与 `.example.luau` 模拟接入代码，再运行、模拟点击、读取日志和截图。执行结果可在 App 内撤销重做，脚本可用 `editor.ui:undo()` 和 `editor.ui:redo()` 检查历史。所有新工程从项目 `UIEditorWorkspace` 根目录开始；MCP 随包文档提供公共技能，风格提供视觉规范和专项技能。运行、保存或重开界面时重新读取磁盘；同一文件两侧修改冲突时提示处理。工作区启动不迁移旧结构。接口与边界见 [MCP 自动化](Docs/design/mcp-automation.md)。
 
 ```powershell
 cd Editor

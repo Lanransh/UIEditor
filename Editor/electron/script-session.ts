@@ -38,6 +38,17 @@ function unique(nodes: UINode[], name: string) {
   if (matches.length > 1) throw Error('节点重名，请按 ID 选择：' + matches.map(n => n.id).join(','));
   return matches[0];
 }
+export function scrollDelta(value: any) {
+  const delta = typeof value === 'number' ? {dy:value} : value;
+  if (!delta || (delta.dx === undefined && delta.dy === undefined)
+    || Object.keys(delta).some(k => !['dx','dy'].includes(k) || !Number.isFinite(delta[k])))
+    throw Error('滚动需要有限数字或包含 dx、dy 至少一项的表。');
+  return { x:delta.dx ?? 0, y:delta.dy ?? 0 };
+}
+const scriptDefaults: Record<string, Record<string,string>> = {
+  EUIImage: { Color: '#ffffff' },
+  EUIButton: { ButtonText: '', ButtonNormalColor: '#ffffff', ButtonPressColor: '#ffffff', ButtonDisableColor: '#ffffff' },
+};
 function newNode(strategy: ReturnType<typeof projectStrategy>, type: string, init: any = {}, layer = false) {
   const node = strategy.createNode(type);
   const { name, imageAssetId, ...properties } = init;
@@ -46,7 +57,7 @@ function newNode(strategy: ReturnType<typeof projectStrategy>, type: string, ini
     if (!layer || type !== 'ImageLabel') throw Error('页面图片请使用 setImage。');
     node.imageAssetId = imageAssetId;
   }
-  node.properties = { ...node.properties, ...properties };
+  node.properties = { ...node.properties, ...scriptDefaults[type], ...properties };
   return node;
 }
 function refFor(s: Snapshot) {
@@ -368,11 +379,17 @@ export class ScriptSession {
           : await this.invoke('uie.editor.get_capabilities',{detail:options.className?'full':'summary',...options});
         const types=caps.nodeTypes??Object.keys(caps.nodes);
         const {authoring,projectStyles,imageAssets,skins,runtime,...rest}=caps;
+        if (rest.nodeDetails) rest.nodeDetails = 'Use editor.project.capabilities({className=type}) for properties and allowed children.';
+        if (rest.nodes && caps.projectType === 'eggy') {
+          rest.nodes = structuredClone(rest.nodes);
+          for (const type of types) for (const [key,value] of Object.entries(scriptDefaults[type] ?? {}))
+            rest.nodes[type].properties[key].value = value;
+        }
         return {...rest,authoring:{language:'lua',version:'5.4',entry:'uie.execute',guide:'skills/ui-script-api/SKILL.md'},
           runtime:{...runtime,mouseTools:runtime.mouseTools?.map((v:string)=>v.replace('uie.runtime.','ui:'))},
           luauAuthor:authoring,projectStyles:'editor.styles.list(), parent:insertStyle(name), editor.styles.save(name,node)',
           imageAssets:{tools:imageAssets.tools.map((v:string)=>v.replace('uie.','editor.')),bind:'ui:setImage(key,source); node:setImage(key,field)'},
-          ...(skins && {skins:{nodeTypes:skins.nodeTypes,nodes:skins.nodes,size:skins.size,preview:'editor.skins.preview'}}),
+          ...(skins && {skins:{format:skins.format,version:skins.version,nodeTypes:skins.nodeTypes,nodes:skins.nodes,size:skins.size,preview:'editor.skins.preview'}}),
           imageFields:Object.fromEntries(types.map((t:string)=>[t,imageFields(t,caps.projectType)]))};
       }
     }
@@ -414,7 +431,7 @@ export class ScriptSession {
       const opts=op==='list'?a:b;
       const from=opts?.project ? await this.scope({project:opts.project}) : undefined;
       if(op==='list'||op==='get') {
-        const entries:SkinLibrary['entries']=from?await this.invoke('script.sourceSkins',from):(await this.librarySkins()).entries;
+        const {entries,errors}:Pick<SkinLibrary,'entries'|'errors'>=from?await this.invoke('script.sourceSkins',from):await this.librarySkins();
         const available=entries.filter(e=>!e.removed);
         if(op==='get') return available.find(e=>e.skin.id===a)?.skin;
         const {query='',offset=0,limit=50}=opts??{};
@@ -423,7 +440,7 @@ export class ScriptSession {
         const matches=available.filter(e=>e.skin.name.toLowerCase().includes(query.toLowerCase()));
         const items=matches.slice(offset,offset+limit).map(({skin})=>({id:skin.id,name:skin.name,size:skin.size,
           draft:drafts.some(d=>d.skin.id===skin.id),images:skin.images.map(({id,name})=>({id,name}))}));
-        return {items,total:matches.length,nextOffset:offset+limit<matches.length?offset+limit:null};
+        return {items,errors,total:matches.length,nextOffset:offset+limit<matches.length?offset+limit:null};
       }
       if(op==='preview') {
         if((b?.width===undefined)!==(b?.height===undefined)) throw Error('请同时提供宽高。');
@@ -589,7 +606,7 @@ export class ScriptSession {
       await this.refresh();
       return result;
     }
-    if(op==='scroll') args={id:id(a),delta:typeof b==='number'?{y:b}:{x:b.dx,y:b.dy}};
+    if(op==='scroll') args={id:id(a),delta:scrollDelta(b)};
     else if(op==='hover'||op==='click') args={id:a==null?null:id(a)};
     else throw Error('当前前台不支持 '+op);
     const result=await this.invoke('uie.runtime.'+op,{...stamp,...args});

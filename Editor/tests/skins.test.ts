@@ -53,8 +53,26 @@ test('Mini 底图从布局取整，允许隐藏模板，拒绝跨平台字段和
   const old = JSON.stringify({ ...skin, format: 'eggy-skin' });
   const path = join(dir, 'skins', 'green.json');
   await writeFile(path, old);
-  await assert.rejects(skinLibrary(dir), /green.json.*eggy-skin.*ui-skin/);
+  const invalid = await skinLibrary(dir, [], false, undefined, 'mini');
+  assert.equal(invalid.entries.length, 0);
+  assert.match(invalid.errors[0], /green.json.*eggy-skin.*ui-skin/);
+  await assert.rejects(saveSkins(dir, await readDocument(file, 'mini'), []), /green/);
   assert.equal(await readFile(path, 'utf8'), old);
+});
+
+test('损坏皮肤单独报告，不阻断无关界面保存，不覆盖原文件', async () => {
+  await mkdir('test-results', { recursive: true });
+  const dir = await mkdtemp(resolve('test-results/skin-isolation-'));
+  const { skin, doc } = fixture();
+  await mkdir(join(dir, 'skins'));
+  const bad = join(dir, 'skins', 'broken.json');
+  await writeFile(bad, '{');
+  await saveSkins(dir, { ...doc, skinDrafts: [{skin, base:null}] }, []);
+  const lib = await skinLibrary(dir);
+  assert.deepEqual(lib.entries.map(e => e.skin.id), ['green']);
+  assert.match(lib.errors[0], /broken.json/);
+  await assert.rejects(saveSkins(dir, { ...doc, skinDrafts: [{skin:{...skin,id:'broken'},base:null}] }, []));
+  assert.equal(await readFile(bad, 'utf8'), '{');
 });
 
 test('Mini 可见外描边越界时只能复制装饰组', () => {

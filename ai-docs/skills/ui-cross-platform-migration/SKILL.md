@@ -11,7 +11,7 @@ description: 跨 UIEditor 工程参考、批量迁移、续做或对比界面，
 
 - 用 uie.docs.read 读 AGENTS.PROJECT.md，核对 editor.project.current() 和 editor.ui:state() 的 workspacePath、projectId、projectType、documentId、dirty、mode。切换工程后重读规范。前台留给目标，来源用 editor.createUI(name) 只读加载已保存版本。不要为查看源端切换工程。
 - 对照工具清单和目标 editor.project.capabilities()，记录制作语言、脚本入口、节点与属性、事件、素材导入和预览限制。用 uie.docs.read 按需读取下列参考，文件路径前缀为 skills/ui-cross-platform-migration/。先读 [平台规则](references/platforms.md) 中对应的源端和目标端。仅 Roblox → 蛋仔另读 [具体转换](references/roblox-to-eggy.md)。其他方向按两端能力独立映射，不倒推专用接口。
-- 先用 editor.project.list() 核对工程路径。按 projectId 分页调用 editor.documents.list({project=path,offset=offset})，直到 nextOffset 为空。同一 UUID 多个位置时使用绝对路径（取返回的 path 字段），后台 UI 用 project 绝对路径。未登记来源按用户给出的目录只读清点，再用 后台 UI 核对。不要改 UUID 或按顺序选第一个。
+- 先用 editor.project.list() 核对工程路径。按绝对路径分页调用 editor.documents.list({project=path,offset=offset})，直到 nextOffset 为空。同一 UUID 多个位置时使用绝对路径（取返回的 path 字段），后台 UI 用 project 绝对路径。未登记来源按用户给出的目录只读清点，再用后台 UI 核对。不要改 UUID 或按顺序选第一个。
 - 缺必要接口时记录受影响项，继续不依赖它的取证和制作。不要偷偷改用过时的图片写法，不重启有草稿的 App。优先用 MCP 的树、脚本、日志和分页查询，避免反复扫描源码和整份 JSON。
 
 ## 2. 建清单并从中断处续做
@@ -47,11 +47,11 @@ return {state=ref:state(), tree=tree}
 
 - 两端以等价数据和操作取同一状态的截图。至少比较设计、运行初态、关键变化后画面。核对完整画布、相对布局、对齐、文字溢出、遮挡、色彩、按钮各态和真实图像。用实际授权素材触发切图，假路径只能测分支。
 - 按用例验证成功、取消、禁用、失败、重复进入等可达分支。检查派发结果、业务参数、状态和日志。出错时核对已执行的操作，避免重复领取。不能以点击成功推断业务成功。
-- 停止前台运行，保存并重开，复查脚本、引用、皮肤、真实图片和关键交互。已有 后台 UI 对象先 reload 再 run，reset 不读盘。按实例销毁本任务创建的对象。
+- 停止前台运行，保存并重开，复查脚本、引用、皮肤、真实图片和关键交互。已有后台 UI 对象先 reload 再 run，reset 不读盘。按实例销毁本任务创建的对象。
 - 区分已通过、未验证、平台差异和阻塞。若要求逐界面提交，只在该界面通过后核对 Git 分支、工作区和暂存 diff，提交该界面及必要依赖，记录提交号。受阻时保留进度并继续独立项。编辑器验证与真实客户端验证分别报告。
 
 ## 常见恢复操作
 
 - 连接中断先 `return editor.listUIs()`，按工程路径、文档 ID 和运行状态找回对象。未确认来源前不要复用同名实例。
 - 调用 `editor.ui:stop()` 后编辑。`reset()` 重启模拟，`reload()` 才重读存档。脚本自动管理版本，冲突时重查状态和文件。
-- 优先查 `editor.styles.list()`、`editor.skins.list()`。皮肤草稿随 UI 保存。试跑的临时 ID 不可用于正式绑定。
+- 优先查 `editor.styles.list()`、`editor.skins.list()`。检查返回的 `errors`，异常皮肤会被跳过。核对目标引用，缺图时单独修复，不修改无关文件或跳过验收。皮肤草稿随 UI 保存。试跑的临时 ID 不可用于正式绑定。

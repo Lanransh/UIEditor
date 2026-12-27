@@ -1,5 +1,7 @@
 # 图片、样式与皮肤
 
+蛋仔中通过脚本新建 EUIImage 时 Color 默认为白色，新建 EUIButton 时三态染色默认为白色，ButtonText 为空。显式属性优先，已有节点绑定图片时保留原属性。
+
 同一 UI 内 Key 唯一，使用英文，按大小写匹配。普通图片与程序贴图不能使用相同 Key，同类型可以更新。node:setImage(key,field?) 在可显示图片的节点上设置静态字段，nil 解除。蛋仔按钮可用 NormalImage、PressImage、DisableImage。可用 ui:resources({view="runtime"}) 读取运行时图片字段。素材、模板和皮肤列表按 offset、limit 分页。图片路径相对当前项目图片库，永久库用 ID。复制目前支持已登记 Roblox 工程到蛋仔。导入适用于 Roblox 和 Mini。
 
 ```lua
@@ -31,7 +33,7 @@ return {keys=u:getImages(),uses=u:resources(),assets=editor.assets.list({folder=
 | `editor.styles.list(options?)` | options.project 可选，返回项目样式名称、根节点名和类型 |
 | `editor.styles.get(name, options?)` / `editor.styles.preview(name, options?)` | 按样式名和可选 project 返回可复用子树快照或预览图 |
 | `editor.styles.save(name, node)` | 用当前工程的节点句柄保存命名子树。重名拒绝，引用的皮肤草稿需先保存。返回样式摘要 |
-| `editor.skins.list(options?)` | `{project?,query?,offset?,limit?}`，按关键词分页查询程序贴图，区分草稿和已保存版本 |
+| `editor.skins.list(options?)` | `{project?,query?,offset?,limit?}`，按关键词分页查询程序贴图，区分草稿和已保存版本。检查返回的 errors，损坏或不支持的文件会单独报告，不影响其余条目 |
 | `editor.skins.get(id, options?)` | 按皮肤 ID 和可选 project 返回样式定义、设计尺寸及输出图片清单 |
 | `editor.skins.preview(id, options?)` | 可传 project、imageId、width、height。默认按设计尺寸预览全部输出，指定尺寸时成对提供正整数像素。返回 PNG 预览 |
 | `ui:skinUses(skinId)` | 按所属工程的皮肤 ID 查询共享范围，返回 uses、complete、errors。uses 列出存档、根节点资源键和输出图 ID，当前界面以未保存设计为准。扫描不完整时不能断定没有其他引用 |

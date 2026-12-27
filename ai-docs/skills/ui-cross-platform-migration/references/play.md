@@ -12,7 +12,7 @@ return {state=src:state(),canvas=src:resolution(),tree=src:tree({depth=4,maxNode
         images=src:getImages(),target=editor.ui:state()}
 ```
 
-同名时改传 documentId。用 `src:getScript("source")` 和 `src:getScript("integration")` 分开读两份脚本。查清数据、动作和素材后再在前台制作。不可向来源传 writable。命名对象跨调用存在，局部变量每次重新获取。
+对照项目模板时用 `src:open({project=path,library="templates",name="标题栏"})`，支持只读运行、截图、停止和重载。模板与同名项目界面分库查找。同名时改传 documentId。用 `src:getScript("source")` 和 `src:getScript("integration")` 分开读两份脚本。查清数据、动作和素材后再在前台制作。不可向来源传 writable。命名对象跨调用存在，局部变量每次重新获取。
 
 ## 对比同一状态
 
