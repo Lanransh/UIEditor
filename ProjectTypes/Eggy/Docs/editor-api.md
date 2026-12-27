@@ -58,6 +58,8 @@ print(button.id, skin.id, imageId)
 
 通过 `ui.skins.list({name,offset,limit}).skins` 查找。用 `ui.skins.getBinding(nodeId)` 反查，`ui.skins.getBindings(skinId)` 返回 uses、complete 和 errors。修改前确认共享范围，使用 `ui.skins.get(skinId).getSource(imageId).nodes` 的 find、get 和 setProperties 精确定位。只改一个节点时，`local copy, ids = ui.skins.duplicate(skinId,newName)`，用 `ids[原图片ID]` 逐项重绑，保留 key 和 field。解除绑定用 `ui.skins.unbind(nodeId)`。保存解除引用后才可用 `skin.removeSource(imageId)` 或 `ui.skins.remove(skinId)`。修改随界面保存。
 
+每条引用仅在 `sizeAvailable` 为真时提供像素尺寸 `size.x`、`size.y`。脚本修改界面节点属性或层级后，工作副本尺寸暂不可用，提交后重新查询。
+
 在已有 View 初始化处合并 `button.NormalImage = assert(button:GetAttribute("正常图片"), "领取按钮缺少正常图片")`。动态按钮从指定模板读取。三态及已领取图分别绑定后再使用，列表复用时每次刷新都重设 DisableImage。保留原返回值和事件清理。导出不会自动注入初始化代码。
 
 ## 批量制作

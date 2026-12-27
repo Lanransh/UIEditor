@@ -1,3 +1,11 @@
+import { references, workingReferences } from '../src/shared/skinBinding';
+import { rebaseSkins } from '../src/editor/skinSaveHistory';
+import { documentCommand } from '../src/editor/commands';
+import { CommandHistory } from '../src/history/CommandHistory';
+import { decorationSkin } from '../src/editor/decorationSkin';
+import { appearance } from '../src/editor/nodeAppearance';
+import { dim2 } from '../src/shared/uiDocument';
+import { getCapabilities } from '../src/editor/automationCapabilities';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -14,11 +22,112 @@ import { studId, type ImageAsset } from '../src/shared/imageAssets';
 import { executeCode, getCodeAdapter } from '../electron/code-executor';
 import type { Skin } from '../src/shared/uiDocument';
 
+const mini = projectStrategy('mini');
+
+test('Mini 底图从布局取整，允许隐藏模板，拒绝跨平台字段和旧格式', async () => {
+  const { skin } = fixture();
+  const doc = mini.createDocument('Gift');
+  const node = mini.createNode('TextButton');
+  node.name = 'CloseBtn';
+  node.properties.Visible = false;
+  node.properties.Size = { x: { scale: .123, offset: 0 }, y: { scale: 0, offset: 60 } };
+  node.miniAction = 'claim';
+  node.skinBinding = { skinId: skin.id, images: [{ key: 'base', imageId: 'normal' }] };
+  doc.root.children.push(node);
+  assert.deepEqual(references(mini.validate(doc), null)[0].size, { x: 158, y: 60 });
+  assert.equal(appearance(node).icon, 'TextButton');
+  assert.throws(() => robloxStrategy.validate(doc));
+  const dir = await mkdtemp(resolve('test-results/mini-source-'));
+  const saved = await saveSkins(dir, { ...doc, skinDrafts: [{ skin, base: null }] }, []);
+  const file = join(dir, 'interfaces', 'Gift.json');
+  await writeDocument(file, saved, undefined, 'mini');
+  assert.deepEqual((await readDocument(file, 'mini')).root, doc.root);
+  const library = await skinLibrary(dir, [], true, undefined, 'mini');
+  assert.equal(library.uses.length, 1);
+  assert.equal(library.entries[0].skin.format, 'ui-skin');
+  for (const images of [[{ key: 'base', imageId: 'normal', field: 'Image' }], [{ key: 'wrong', imageId: 'normal' }],
+    [...node.skinBinding.images, ...node.skinBinding.images]]) {
+    node.skinBinding.images = images;
+    assert.throws(() => mini.validate(doc));
+  }
+  const old = JSON.stringify({ ...skin, format: 'eggy-skin' });
+  const path = join(dir, 'skins', 'green.json');
+  await writeFile(path, old);
+  await assert.rejects(skinLibrary(dir), /green.json.*eggy-skin.*ui-skin/);
+  assert.equal(await readFile(path, 'utf8'), old);
+});
+
+test('Mini 可见外描边越界时只能复制装饰组', () => {
+  const doc = mini.createDocument();
+  const frame = mini.createNode('Frame');
+  const stroke = mini.createNode('UIStroke');
+  doc.root.children.push(frame);
+  frame.children.push(stroke);
+  const plan = decorationSkin(doc, frame, []);
+  assert.throws(() => plan.apply(true), /外溢/);
+  assert.equal(plan.apply(false).root, doc.root);
+  stroke.properties.Transparency = 1;
+  assert.deepEqual(decorationSkin(doc, frame, []).risks, []);
+  stroke.properties.Transparency = 0;
+  const child = mini.createNode('Frame');
+  child.properties.Size = dim2(10, 10);
+  child.children.push(stroke);
+  frame.children = [child];
+  assert.throws(() => decorationSkin(doc, frame, []).apply(true), /外溢/);
+  child.properties.Position = dim2(5, 5);
+  assert.deepEqual(decorationSkin(doc, frame, []).risks, []);
+});
+
+test('Mini 装饰组新建独立图层并保留宿主，拒绝交互和文本', () => {
+  const doc = mini.createDocument('Gifts');
+  const gift = mini.createNode('Frame');
+  gift.properties.Position = dim2(100, 40);
+  gift.properties.Rotation = 45;
+  const bow = mini.createNode('Frame');
+  bow.properties.Size = dim2(12, 10);
+  gift.children.push(bow, mini.createNode('UICorner'), mini.createNode('UIScale'));
+  doc.root.children.push(gift);
+  const plan = decorationSkin(doc, gift, []);
+  assert.deepEqual(plan.apply(false).root, doc.root);
+  const result = mini.validate(plan.apply(true));
+  const host = result.root.children[0], source = result.skinDrafts![0].skin.images[0].root;
+  assert.equal(host.editorRole, 'icon');
+  assert.equal(host.id, gift.id);
+  assert.equal(host.children[0].className, 'UIScale');
+  assert.equal(source.properties.Rotation, 0);
+  assert.equal(host.properties.Rotation, 45);
+  assert.notEqual(source.children[0].id, bow.id);
+  for (const type of ['ImageButton', 'TextLabel', 'UIDragDetector']) {
+    gift.children.push(mini.createNode(type));
+    assert.throws(() => decorationSkin(doc, gift, []), /动态内容/);
+    gift.children.pop();
+  }
+});
+
+test('Mini 制作脚本提供单底图与用途，Roblox 保持隔离', async () => {
+  assert.ok(!('skins' in getCapabilities(robloxStrategy)));
+  assert.ok('skins' in getCapabilities(mini));
+  const doc = mini.createDocument();
+  const source = `local img = ui.nodes.create("ImageLabel",{parentId=ui.root.id})
+    ui.skins.setRole(img.id, "icon")
+    local s=ui.skins.create({name="Gift",width=100,height=80})
+    local root=s.nodes.create("Frame",{})
+    ui.skins.bind(img.id,s.id,{{key="base",imageId=s.setSource("底图",root.id)}})`;
+  const run = (code: string) => executeCode(getCodeAdapter('mini'), resolve('native-bin'), doc, 'luau', code);
+  const result = await run(source + `
+    local row = ui.skins.getBindings(s.id).uses[1]
+    assert(row.sizeAvailable == false and row.size == nil)`);
+  assert.equal(result.document.root.children[0].editorRole, 'icon');
+  assert.equal(result.document.skinDrafts![0].skin.format, 'ui-skin');
+  await assert.rejects(run(source.replace('key="base"', 'key="normal"')));
+  assert.equal(doc.root.children.length, 0);
+});
+
 const strategy = projectStrategy('eggy');
 function fixture() {
   const root = robloxStrategy.createNode('Frame');
   root.children.push(robloxStrategy.createNode('UICorner'));
-  const skin: Skin = { format: 'eggy-skin', version: 1, id: 'green', name: '绿色', size: { width: 300, height: 80 },
+  const skin: Skin = { format: 'ui-skin', version: 1, id: 'green', name: '绿色', size: { width: 300, height: 80 },
     images: [{ id: 'normal', name: '底板', root }] };
   const doc = strategy.createDocument('Reward');
   const button = strategy.createNode('EUIButton');
@@ -41,6 +150,40 @@ test('原图属性与皮肤共享键和字段约束，拒绝非法引用及跨�
   const rbx = robloxStrategy.createDocument();
   rbx.root.assetBindings = button.assetBindings;
   assert.throws(() => robloxStrategy.validate(rbx));
+});
+
+test('带皮肤草稿另存后撤销重做都沿用副本 ID', () => {
+  const { doc, skin } = fixture();
+  const history = new CommandHistory<typeof doc>();
+  history.execute(documentCommand('编辑', ui => ({ ...ui, name: 'Edited', skinDrafts: [{ skin, base: null }] }), strategy), doc);
+  const copy = { ...doc, id: crypto.randomUUID(), name: 'Edited' };
+  history.mapSnapshots(rebaseSkins([], [{ skin, base: 'saved' }], copy.id));
+  const previous = history.undo(copy);
+  assert.equal(previous.id, copy.id);
+  assert.equal(previous.name, doc.name);
+  const next = history.redo(previous);
+  assert.equal(next.id, copy.id);
+  assert.equal(next.name, copy.name);
+  assert.equal(next.skinDrafts, undefined);
+});
+
+test('同 ID 模板按文件替换引用，脚本改尺寸后标记工作副本尺寸不可用', async () => {
+  const { doc, skin } = fixture();
+  const saved = { skin, base: 'saved' };
+  const boundFile = 'interfaces/Reward.json';
+  const template = 'styles/templates/Reward.json';
+  const library = { entries: [saved], errors: [], boundFile,
+    uses: [...references(doc, boundFile), ...references(doc, template)] };
+  assert.deepEqual(workingReferences(doc, library).map(r => r.file), [template, null]);
+  assert.equal(workingReferences(doc, { ...library, boundFile: undefined }).length, 3);
+  await executeCode(getCodeAdapter('eggy'), resolve('native-bin'), doc, 'luau', `
+    local rows = ui.skins.getBindings("green").uses
+    assert(#rows == 2 and rows[1].file == "${template}" and rows[2].working)
+    assert(rows[1].sizeAvailable and rows[2].sizeAvailable and type(rows[2].size.x) == "number")
+    ui.nodes.setProperties(rows[2].nodeId, {Size=Vector2.new(140,80)})
+    rows = ui.skins.getBindings("green").uses
+    assert(rows[1].sizeAvailable and rows[2].sizeAvailable == false and rows[2].size == nil)
+  `, [], library);
 });
 
 test('皮肤拒绝非法层级、重复 ID、缺图、脚本、跨平台绑定和直接图片冲突', () => {

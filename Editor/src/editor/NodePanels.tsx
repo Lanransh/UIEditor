@@ -1,3 +1,7 @@
+import { decorationSkin } from './decorationSkin';
+import { appearance } from './nodeAppearance';
+import { miniHosts } from '../shared/skinBinding';
+import { Palette, TriangleAlert, Square, Sparkles, Timer, Gauge, EyeOff } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Layers3, Move } from 'lucide-react';
 import { allNodes, findParent, type PropertyValue, type UDim, type UDim2, type UINode, type Vector2 } from '../shared/uiDocument';
@@ -14,30 +18,69 @@ import { SkinPanel } from './SkinPanel';
 const nodeIcons = import.meta.glob<string>('../assets/roblox-node-icons/*.png', { eager: true, query: '?url', import: 'default' });
 
 function NodeIcon({ name }: { name: string }) {
-  if (name.startsWith('EUI')) return <Layers3 className="node-icon" size={16} aria-hidden="true" />;
+  const [failed, setFailed] = useState(false);
+  const Glyph = ({ EUIEffect: Sparkles, EUIProgressTimer: Timer, EUILoadingBar: Gauge, Square } as Record<string, typeof Square>)[name];
+  if (Glyph || failed) {
+    const Icon = Glyph ?? Square;
+    return <Icon className="node-icon" size={16} aria-hidden />;
+  }
   if (name === 'UIDragDetector') return <Move className="node-icon" size={16} aria-hidden="true" />;
-  return <img className="node-icon" src={nodeIcons[`../assets/roblox-node-icons/${name}.png`]} width={16} height={16} alt="" draggable={false} />;
+  if (!nodeIcons[`../assets/roblox-node-icons/${name}.png`]) { console.warn('缺少节点图标', name); return <Square size={16} />; }
+  return <img onError={() => { console.warn('节点图标加载失败', name); setFailed(true); }} className="node-icon" src={nodeIcons[`../assets/roblox-node-icons/${name}.png`]} width={16} height={16} alt="" draggable={false} />;
 }
 
 export function NodeTree({ editor }: { editor: DocumentEditor }) {
+  const shared = editor.strategy.mode !== 'roblox';
+  const tree = useRef<HTMLDivElement>(null);
+  const scroll = useRef<number | null>(null);
+  const [filter, setFilter] = useState('');
+  const library = editor.skinLibrary;
+  function info(node: UINode) {
+    const binding = node.skinBinding;
+    const skin = library?.entries.find(e => e.skin.id === binding?.skinId)?.skin;
+    const missing = !!library && !!binding && binding.images.some(i => {
+      const image = skin?.images.find(s => s.id === i.imageId);
+      return !image || (!editor.assetsLoading && allNodes(image.root).some(n => n.imageAssetId && !editor.imageAssets.some(a => a.id === n.imageAssetId)));
+    });
+    const count = binding && library?.uses.filter(u => u.binding.skinId === binding.skinId).length;
+    return { skin, missing, count };
+  }
+  function openSkin(node: UINode) {
+    if (editor.select(node.id) && !editor.runtime.active) editor.setSkinTarget(node.id);
+    setMenu(null);
+  }
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   const visible = useMemo(() => {
-    if (!query) return null;
+    if (!query && !filter) return null;
     const ids = new Set<string>();
     function visit(node: UINode): boolean {
       const childMatches = node.children.map(visit).some(Boolean);
-      const matches = node.name.toLowerCase().includes(query) || childMatches;
+      const matches = childMatches || ((!filter || (filter === 'bound' ? !!node.skinBinding : info(node).missing))
+        && (node.name.toLowerCase().includes(query) || (shared && appearance(node).label.includes(query))));
       if (matches) ids.add(node.id);
       return matches;
     }
     visit(editor.inspectionDocument.root);
     return ids;
-  }, [query, editor.inspectionDocument.root]);
+  }, [query, filter, library, shared, editor.inspectionDocument.root, editor.assetsLoading, editor.imageAssets]);
   useEffect(() => {
-    if (visible) setCollapsed(previous => new Set([...previous].filter(id => !visible.has(id))));
+    if (!shared && visible) setCollapsed(previous => new Set([...previous].filter(id => !visible.has(id))));
   }, [visible]);
+  function rememberScroll() {
+    if (shared && !visible) scroll.current = tree.current?.closest('aside')?.scrollTop ?? 0;
+  }
+  useEffect(() => {
+    const panel = tree.current?.closest('aside');
+    if (!shared || !panel) return;
+    if (visible && scroll.current === null) scroll.current = panel.scrollTop;
+    if (!visible && scroll.current !== null) {
+      panel.scrollTop = scroll.current;
+      scroll.current = null;
+    }
+  }, [visible, shared]);
+  const [conversion, setConversion] = useState<ReturnType<typeof decorationSkin>>();
   const [baking, setBaking] = useState<UINode | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; original: string; value: string } | null>(null);
   const [menu, setMenu] = useState<{ parent: UINode; x: number; y: number; context?: boolean } | null>(null);
@@ -104,12 +147,16 @@ export function NodeTree({ editor }: { editor: DocumentEditor }) {
       return next;
     });
   }, [editor.selected.id, editor.inspectionDocument.root]);
-  function branch(node: UINode, depth: number): ReactNode {
+  function branch(node: UINode, depth: number, path = node.name): ReactNode {
     if (visible && !visible.has(node.id)) return null;
-    const closed = collapsed.has(node.id);
+    const closed = !(shared && visible) && collapsed.has(node.id);
+    const { label, color, icon } = appearance(node);
+    const { skin, missing, count } = info(node);
+    const dirty = editor.document.skinDrafts?.some(d => d.skin.id === node.skinBinding?.skinId);
+    const title = [path, label, node.className, node.skinBinding && (missing ? '缺失 ' + node.skinBinding.skinId : '已绑定 ' + (skin?.name ?? '') + '，共 ' + (count ?? '…') + ' 处引用')].filter(Boolean).join(' · ');
     const position = dropTarget?.id === node.id ? dropTarget.position : null;
-    return <div key={node.id} role="treeitem" aria-selected={editor.selected.id === node.id} aria-expanded={node.children.length ? !closed : undefined}>
-      <div className={`node-row${editor.selected.id === node.id ? ' selected' : ''}${position ? ` drop-${position}` : ''}`} style={{ paddingLeft: 6 + depth * 18 }} title={`${node.name} · ${node.className}`}
+    return <div key={node.id} role="treeitem" aria-label={shared ? title : undefined} aria-selected={editor.selected.id === node.id} aria-expanded={node.children.length ? !closed : undefined}>
+      <div className={`node-row${editor.selected.id === node.id ? ' selected' : ''}${position ? ` drop-${position}` : ''}`} style={shared ? { '--depth': depth, backgroundColor: color } as React.CSSProperties : { paddingLeft: 6 + depth * 18 }} title={shared ? title : `${node.name} · ${node.className}`}
         draggable={!editor.busy && node.id !== editor.document.root.id && renaming?.id !== node.id}
         onContextMenu={event => {
           event.preventDefault(); event.stopPropagation();
@@ -136,20 +183,25 @@ export function NodeTree({ editor }: { editor: DocumentEditor }) {
         }}>
         <button className="node-expand" disabled={!node.children.length} aria-label={`${closed ? '展开' : '折叠'} ${node.name}`} onClick={() => setCollapsed(previous => { const next = new Set(previous); if (closed) next.delete(node.id); else next.add(node.id); return next; })}>{node.children.length ? closed ? '▸' : '▾' : ''}</button>
         {renaming?.id === node.id
-          ? <div className="node-select node-renaming"><NodeIcon name={node.className} /><input ref={renameInput} aria-label={`重命名节点 ${node.name}`} value={renaming.value} onChange={event => setRenaming({ ...renaming, value: event.target.value })} onBlur={() => {
+          ? <div className="node-select node-renaming"><NodeIcon name={shared ? icon : node.className} /><input ref={renameInput} aria-label={`重命名节点 ${node.name}`} value={renaming.value} onChange={event => setRenaming({ ...renaming, value: event.target.value })} onBlur={() => {
             if (renameCancelled.current) { renameCancelled.current = false; return; }
             commitRename();
           }} onKeyDown={event => {
             if (event.key === 'Enter') event.currentTarget.blur();
             else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); renameCancelled.current = true; setRenaming(null); }
           }} /></div>
-          : <button className="node-select" aria-label={`选择节点 ${node.name}`} onClick={() => editor.select(node.id)} onDoubleClick={() => beginRename(node)}><NodeIcon name={node.className} /><span>{node.name}</span></button>}
+          : <button className="node-select" aria-label={`选择节点 ${node.name}`} onClick={() => editor.select(node.id)} onDoubleClick={() => beginRename(node)}><NodeIcon name={shared ? icon : node.className} /><span style={shared && node.properties.Visible === false ? { opacity: .55 } : undefined}>{node.name}</span></button>}
+        {shared && node.properties.Visible === false && <EyeOff size={12} />}
+        {shared && node.editorRole && <small>◇图标</small>}
+        {shared && node.skinBinding && <button className={'skin-badge' + (missing ? ' missing' : '')} aria-label={title}
+          onPointerDown={event => event.stopPropagation()} onMouseDown={event => event.preventDefault()} onDragStart={event => event.preventDefault()} onClick={() => openSkin(node)}>
+          {missing ? <TriangleAlert size={14} /> : <Palette size={14} />}<span>{missing ? '缺失' : '皮肤'}</span>{dirty && '•'}</button>}
         {editor.strategy.nodes[node.className].category !== 'component' && <button disabled={editor.busy} className="node-add-child" aria-label={`为 ${node.name} 添加子节点`} title="添加子节点" aria-haspopup="menu" aria-expanded={menu?.parent.id === node.id} onClick={event => {
           const bounds = event.currentTarget.getBoundingClientRect();
           setMenu({ parent: node, x: Math.max(8, Math.min(bounds.right, window.innerWidth - 208)), y: Math.max(8, Math.min(bounds.bottom, window.innerHeight - 288)) });
         }}>+</button>}
       </div>
-      {!closed && node.children.length > 0 && <div role="group">{node.children.map(child => branch(child, depth + 1))}</div>}
+      {!closed && node.children.length > 0 && <div role="group">{node.children.map(child => branch(child, depth + 1, path + ' / ' + child.name))}</div>}
     </div>;
   }
   const addableNodes = menu ? Object.keys(editor.strategy.nodes).filter(name => editor.strategy.canParent(menu.parent, editor.strategy.createNode(name))) : [];
@@ -165,13 +217,33 @@ export function NodeTree({ editor }: { editor: DocumentEditor }) {
     setMenu(null);
   }
   return <>
-    <h2><Layers3 size={16} />节点树<input className="node-tree-search" type="search" aria-label="搜索节点名称" placeholder="搜索节点名称" value={search} onChange={event => { setSearch(event.target.value); setMenu(null); }} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setSearch(''); } }} /></h2>
+    {conversion && <dialog className="skin-dialog" ref={el => { if (el && !el.open) el.showModal(); }} onCancel={() => setConversion(undefined)}>
+      <h3>将装饰组制为皮肤 · {conversion.skin.name}</h3>
+      <p>{conversion.skin.size.width} × {conversion.skin.size.height} · 替换后仅保留一个 ImageLabel 图标宿主。</p>
+      <p>以下图层将移入皮肤，脚本路径可能失效。请确认没有动态图片、动作或外部引用。</p>
+      {conversion.paths.map((p, i) => <div key={i}>{p}</div>)}
+      {!!conversion.risks.length && <p>可能外溢，仅可创建副本：{conversion.risks.join('、')}</p>}
+      <button autoFocus onClick={() => { editor.execute('创建装饰皮肤', () => conversion.apply(false)); setConversion(undefined); }}>只创建副本</button>
+      <button disabled={!!conversion.risks.length} onClick={() => { editor.execute('装饰组转为皮肤', () => conversion.apply(true)); setConversion(undefined); }}>确认替换并绑定</button>
+      <button onClick={() => setConversion(undefined)}>取消</button>
+    </dialog>}
+    <h2><Layers3 size={16} />节点树<input className="node-tree-search" type="search" aria-label="搜索节点名称" placeholder={shared ? '名称或类型' : '搜索节点名称'} value={search} onChange={event => { rememberScroll(); setSearch(event.target.value); setMenu(null); }} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setSearch(''); } }} /></h2>
     <fieldset className="editor-fields" disabled={editor.inspectionBusy}>
-      <div role="tree" aria-label={editor.strategy.mode === 'eggy' ? '蛋仔节点' : 'Roblox 节点'}>{branch(editor.inspectionDocument.root, 0)}</div>
+      {shared && <select className="skin-filter" aria-label="筛选皮肤" value={filter} onChange={e => { rememberScroll(); setFilter(e.target.value); }}>
+        <option value="">全部节点</option><option value="bound">已绑皮肤</option><option value="missing">引用异常</option>
+      </select>}
+      <div ref={tree} className={shared ? 'semantic-tree' : undefined} role="tree" aria-label={editor.strategy.mode === 'eggy' ? '蛋仔节点' : shared ? 'Mini 节点' : 'Roblox 节点'}>{branch(editor.inspectionDocument.root, 0)}</div>
       {visible?.size === 0 && <p role="status">没有匹配的节点</p>}
       {menu && <div ref={menuElement} className="node-add-menu" role="menu" aria-label={menu.context ? '节点操作' : '添加子节点'} style={{ left: menu.x, top: menu.y }}
         onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setMenu(null); } }}
         onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMenu(null); }}>
+        {menu.context && editor.strategy.mode === 'mini' && ['Frame', 'ImageLabel'].includes(menu.parent.className) && <button role="menuitem" onClick={() => {
+          try { setConversion(decorationSkin(editor.document, menu.parent, editor.imageAssets)); }
+          catch (error) { window.alert(String(error)); }
+          setMenu(null);
+        }}>将装饰组制为皮肤…</button>}
+        {menu.context && canBind(editor, menu.parent) && <button role="menuitem" onClick={() => openSkin(menu.parent)}>工程皮肤…</button>}
+        {menu.context && shared && ['ImageLabel', 'EUIImage'].includes(menu.parent.className) && <button role="menuitem" onClick={() => toggleRole(editor, menu.parent)}>设为{menu.parent.editorRole ? '普通图片' : '图标'}</button>}
         {menu.context && editor.strategy.mode !== 'eggy' && editor.strategy.nodes[menu.parent.className].category === 'object' && <button role="menuitem" autoFocus onClick={() => { setBaking(menu.parent); setMenu(null); }}>烘焙为图片…</button>}
         {menu.context && menu.parent.children.length > 0 && <>
           <button role="menuitem" onClick={() => setBranchExpanded(menu.parent, true, true)}>展开子节点(递归)</button>
@@ -278,6 +350,14 @@ function EggyConstraints({ editor }: { editor: DocumentEditor }) {
   </details>;
 }
 
+function canBind(editor: DocumentEditor, node: UINode) {
+  return editor.strategy.mode === 'mini' ? miniHosts.includes(node.className) :
+    editor.strategy.mode === 'eggy' && ['EUIButton', 'EUIImage'].includes(node.className);
+}
+function toggleRole(editor: DocumentEditor, node: UINode) {
+  editor.editNode(node.id, ({ editorRole, ...rest }) => editorRole ? rest : { ...rest, editorRole: 'icon' }, '图片用途');
+}
+
 export function NodeProperties({ editor }: { editor: DocumentEditor }) {
   const node = editor.selected, parent = findParent(editor.inspectionDocument.root, node.id);
   const layout = parent && (editor.strategy.mode === 'eggy' ? layoutOwner(editor.inspectionDocument.root, parent) : layoutComponent(parent));
@@ -288,7 +368,9 @@ export function NodeProperties({ editor }: { editor: DocumentEditor }) {
     <div className="property-field"><span>界面名称</span><StringInput disabled={editor.runtime.active} label="界面名称" value={editor.document.name} onChange={name => editor.execute('修改界面名称', document => ({ ...document, name }))} /></div>
     <div className="property-field"><span>节点名称</span><StringInput label="节点名称" value={node.name} onChange={name => editor.editProperty(node.id, 'Name', name)} /></div>
     <p className="property-note">{node.className} · <span title={node.id}>{node.id.slice(0, 8)}</span></p>
-    {!editor.runtime.active && ['EUIButton', 'EUIImage'].includes(node.className) && <SkinPanel editor={editor} field={PropertyField} />}
+    {editor.strategy.mode !== 'roblox' && ['ImageLabel', 'EUIImage'].includes(node.className) && <label className="property-field">用途<select disabled={editor.runtime.active} value={node.editorRole ?? ''} onChange={() => toggleRole(editor, node)}>
+      <option value="">普通图片</option><option value="icon">图标</option></select></label>}
+    {canBind(editor, node) && <SkinPanel editor={editor} field={PropertyField} />}
     {parent && <div className="property-field"><span>父节点</span><select disabled={editor.runtime.active} aria-label="父节点" value={parent.id} onChange={event => editor.reparent(event.target.value)}>{parents.map(value => <option key={value.id} value={value.id}>{value.name} · {value.className}</option>)}</select></div>}
     {layout && editor.strategy.nodes[node.className].category === 'object' && <p className="property-note">位置由 {layout.className} 控制；网格同时控制尺寸。请调整 LayoutOrder 或父容器布局。</p>}
     {editor.strategy.mode === 'eggy' && parent && <p className="property-note">左下原点，Y 向上。TouchEnabled 接收触摸，TouchDragEnabled 允许拖动，SwallowTouchEnabled 阻止下层响应。透明节点仍可挡住操作。</p>}

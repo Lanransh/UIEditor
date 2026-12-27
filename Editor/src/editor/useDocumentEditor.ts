@@ -1,3 +1,5 @@
+import { skinSaveHistory } from './skinSaveHistory';
+import { workingReferences, type SkinLibrary } from '../shared/skinBinding';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Project } from '../shared/project';
 import { documentLocation, type DocumentAPI, type DocumentLibrary } from '../shared/documents';
@@ -21,6 +23,8 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
   const [initial] = useState(() => strategy.createDocument());
   const history = useEditorHistory(initial);
   const [hasDocument, setHasDocument] = useState(false);
+  const [skinTarget, setSkinTarget] = useState<string | null>(null);
+  const [library, setLibrary] = useState<SkinLibrary>();
   const [selectedId, setSelectedId] = useState(initial.root.id);
   const [inspectedAssetId, setInspectedAssetId] = useState<string | null>(null);
   const [assetConfigurationDirty, setAssetConfigurationDirty] = useState(false);
@@ -55,6 +59,15 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
     else setDocumentAssetRevision(value => value + 1);
   }), [project.path]);
   const document = useMemo(() => resolveImageAssets(history.state, imageAssets), [history.state, imageAssets]);
+  useEffect(() => {
+    if (!hasDocument || strategy.mode === 'roblox') return;
+    let current = true;
+    void window.imageAssets.skins(document.skinDrafts).then(result => {
+      if (current) setLibrary(result.ok ? result.value : { entries: [], uses: [], errors: [result.error] });
+    });
+    return () => { current = false; };
+  }, [project.path, path, hasDocument, document.id, history.state.skinDrafts, documentAssetRevision, saved]);
+  const skinLibrary = useMemo(() => library && ({ ...library, uses: workingReferences(document, library) }), [library, document]);
   useEffect(() => {
     let cancelled = false;
     void window.imageAssets.list().then(result => {
@@ -98,6 +111,13 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
         setError('');
         void runtime.setProperty(id, property, value);
       } catch (cause) { setError(cause instanceof Error ? cause.message : '编辑失败'); }
+    } else if (strategy.mode === 'mini' && value && selected.id === id && selected.skinBinding?.images.some(i => (i.field ?? (strategy.mode === 'mini' ? 'Image' : undefined)) === property)) {
+      if (!window.confirm('使用直接图片替换 ' + property + ' 的皮肤绑定？')) return;
+      editNode(id, ({ skinBinding, ...node }) => {
+        const images = skinBinding!.images.filter(i => (i.field ?? (strategy.mode === 'mini' ? 'Image' : undefined)) !== property);
+        return { ...node, ...(images.length && { skinBinding: { ...skinBinding!, images } }),
+          properties: { ...node.properties, [property]: value } };
+      }, '替换皮肤图片');
     } else if (strategy.mode === 'eggy' && (property === 'Position' || property === 'Size')) {
       const current = findNode(preview.root, id)!;
       editNode(id, node => ({ ...node, properties: updateMargins(preview, { ...current, properties: { ...current.properties, [property]: value } }).properties }));
@@ -106,10 +126,12 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
   async function save(saveAs = false, projectUI = false): Promise<boolean> {
     if (!hasDocument) return false;
     const document = await refreshSavedDocument();
+    const committed = await skinSaveHistory(document, history);
     const result = await window.documents.save(document, saveAs, projectUI);
     if (!result.ok) { setError(result.error); return false; }
     if (!result.value) return false;
-    if (JSON.stringify(result.value.document) !== JSON.stringify(document)) history.reset(result.value.document);
+    if (committed) committed(result.value.document);
+    else if (JSON.stringify(result.value.document) !== JSON.stringify(document)) history.reset(result.value.document);
     fileState.current = { path: result.value.path, saved: JSON.stringify(result.value.document) };
     setPath(result.value.path); setSaved(JSON.stringify(result.value.document)); setError('');
     return true;
@@ -179,11 +201,12 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
   const saveTemplate = (folder?: string) => run(async () => {
     if (!hasDocument) return;
     const document = await refreshSavedDocument();
+    const committed = await skinSaveHistory(document, history);
     const result = await window.documents.saveTemplate(document, folder);
     if (!result.ok) { setError(result.error); return; }
     if (result.value) {
       // A template copy commits shared skins without saving the original UI.
-      if (document.skinDrafts) history.reset(result.value.document);
+      committed?.(result.value.document);
       if (result.value.path === fileState.current.path) {
         fileState.current = { path: result.value.path, saved: JSON.stringify(result.value.document) };
         setSaved(fileState.current.saved);
@@ -299,7 +322,16 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
       const node = applyImageAsset(strategy.createNode(strategy.mode === 'eggy' ? 'EUIImage' : 'ImageLabel'), asset);
       const parent = strategy.canParent(selected, node) ? selected : document.root;
       execute('插入图片资产', value => insertNode(value, parent.id, node, strategy)); select(node.id);
-    } else editNode(selected.id, node => applyImageAsset(node, asset, true, field), '应用图片资产');
+    } else {
+      const target = field ?? (selected.className === 'EUIButton' ? 'NormalImage' : 'Image');
+      const binding = selected.skinBinding;
+      const images = binding?.images.filter(i => (i.field ?? (strategy.mode === 'mini' ? 'Image' : undefined)) !== target);
+      if (binding && images && images.length !== binding.images.length) {
+        if (!window.confirm('替换 ' + target + ' 的皮肤绑定为直接图片？')) return;
+        editNode(selected.id, ({ skinBinding, ...node }) => applyImageAsset(images.length
+          ? { ...node, skinBinding: { ...binding, images } } : node, asset, true, field), '替换皮肤图片');
+      } else editNode(selected.id, node => applyImageAsset(node, asset, true, field), '应用图片资产');
+    }
   }
   async function bakeImage(id: string, name: string, width: number, height: number, className: BakedNodeClass) {
     if (!hasDocument || operating.current || runtime.active) throw new Error('请停止运行后烘焙图片。');
@@ -333,7 +365,7 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
     setMiniExport(result.value);
     return result.value;
   }
-  const editor = { projectId: project.manifest.id, projectName: project.name, projectPath: project.path, strategy, document, preview, changeResolution, inspectionDocument, inspectionBusy: busy || assetsLoading || (runtime.active && !runtime.ready), hasDocument, history, selected, select, editNode, editProperty, execute, add, reparent,
+  const editor = { skinTarget, setSkinTarget, skinLibrary, projectId: project.manifest.id, projectName: project.name, projectPath: project.path, strategy, document, preview, changeResolution, inspectionDocument, inspectionBusy: busy || assetsLoading || (runtime.active && !runtime.ready), hasDocument, history, selected, select, editNode, editProperty, execute, add, reparent,
     inspectedAssetId, inspectAsset, clearAssetInspection, setAssetConfigurationDirty, assetConfigurationDirty,
     imageAssetRevision, documentAssetRevision, imageAssets, inspectImages: () => liveImageAssets.current, assetsLoading, refreshImages, configureImage, configureImageRobloxId, importImage, useImage, bakeImage,
     miniExport, writeMiniExport, exportMini: () => run(async () => { await writeMiniExport(document); }),

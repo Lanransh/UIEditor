@@ -97,6 +97,7 @@ export async function prepareEggy(document: UIDocument, _assets: ImageAsset[], _
   const native = new Map<string, Record<string, string>>();
   const hashes = new Map<string, Promise<string>>();
   async function visit(node: UINode, path: string) {
+    delete node.editorRole;
     checkEggyImageFields(node, path);
     if (node.skinBinding || node.assetBindings) {
       const bindings = [...(node.skinBinding?.images ?? []), ...(node.assetBindings ?? [])];

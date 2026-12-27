@@ -45,7 +45,7 @@ export function AutomationPreview() {
     }
     void (async () => {
       collect((bake && findNode(document.root, bake.nodeId)) || document.root);
-      for (const entry of document.skinDrafts ?? []) for (const image of entry.skin.images) collect(image.root);
+      if (!bake?.mini) for (const entry of document.skinDrafts ?? []) for (const image of entry.skin.images) collect(image.root);
       await Promise.all([...images].map(source => new Promise<void>((resolve, reject) => { const image = new Image(); image.onload = () => resolve(); image.onerror = () => bake ? reject(new Error('预览图片无法加载，无法烘焙。')) : resolve(); image.src = source; })));
       await window.document.fonts.ready;
       await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
@@ -90,6 +90,6 @@ export function AutomationPreview() {
     {document?.format === 'eggy-ui' ? <div style={{ ...document.canvas, transformOrigin: 'top left',
       transform: `scale(${Math.min(1280 / document.canvas.width, 720 / document.canvas.height)})` }}>
       <StyleArt document={document} assets={assets} skins={document.skinDrafts?.map(entry => entry.skin)} />
-    </div> : document && <DocumentPreview document={document} imageAssets={assets} strategy={robloxStrategy} respectRootEnabled={!!bake} />}
+    </div> : document && <DocumentPreview isolated document={document} imageAssets={assets} strategy={robloxStrategy} respectRootEnabled={!!bake} />}
   </div>;
 }

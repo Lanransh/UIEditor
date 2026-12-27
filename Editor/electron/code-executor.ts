@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { skinClasses, validateSkin } from '../src/editor/skinBake';
-import { checkReferences, type SkinLibrary } from '../src/shared/skinBinding';
+import { hostSizes, checkReferences, type SkinLibrary } from '../src/shared/skinBinding';
 import type { Skin, SkinDraft } from '../src/shared/uiDocument';
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
@@ -23,10 +23,10 @@ export const robloxCodeAdapter: CodeAdapter = {
     if (typeof source !== 'string' || Buffer.byteLength(source) > 256 * 1024) throw new Error('制作代码最多 256 KiB。');
     const [bootstrap, editor] = await Promise.all(['bootstrap.luau', 'editor.luau'].map(name => readFile(join(directory, name), 'utf8')));
     const input = { type: 'edit', projectType: this.strategy.mode, capabilities: this.strategy.automation, bootstrap: bootstrap.slice(0, bootstrap.indexOf('local Base = {}')) + editor, document: resolveImageAssets(document, assets), assets: assets.map(({ previewImage: _, ...asset }) => asset), definitions: this.strategy.nodes, ids: Array.from({ length: 5000 }, () => randomUUID()), source };
-    if (this.strategy.mode === 'eggy') {
+    if (this.strategy.mode !== 'roblox') {
       const { skinDrafts: _, ...ui } = input.document;
-      Object.assign(input, { document: ui, skins: library.entries.map(e => e.skin), uses: library.uses, errors: library.errors,
-        skinDefinitions: Object.fromEntries(skinClasses.map(c => [c, robloxStrategy.nodes[c]])) });
+      Object.assign(input, { document: ui, sizes: Object.fromEntries(hostSizes(document)), skins: library.entries.map(e => e.skin), uses: library.uses, errors: library.errors,
+        boundFile: library.boundFile, skinDefinitions: Object.fromEntries(skinClasses.map(c => [c, robloxStrategy.nodes[c]])) });
     }
     const line = JSON.stringify(input);
     if (Buffer.byteLength(line) > 8 * 1024 * 1024) throw new Error('执行消息超过 8 MiB。');
@@ -51,7 +51,7 @@ export const robloxCodeAdapter: CodeAdapter = {
     normalize(result.value.document.root);
     try {
       const next = this.strategy.validate(resolveImageAssets(result.value.document, assets));
-      if (this.strategy.mode === 'eggy') {
+      if (this.strategy.mode !== 'roblox') {
         const drafts: SkinDraft[] = document.skinDrafts?.filter(d => d.removed) ?? [];
         const skins = (result.value.skins as Skin[]).map(skin => {
           if (!Array.isArray(skin.images) && !Object.keys(skin.images).length) skin.images = [];
@@ -59,7 +59,10 @@ export const robloxCodeAdapter: CodeAdapter = {
           const entry = library.entries.find(e => e.skin.id === skin.id);
           if (entry && isDeepStrictEqual(entry.skin, skin)) {
             if (document.skinDrafts?.some(d => d.skin.id === skin.id)) drafts.push(entry);
-          } else drafts.push({ skin: validateSkin(skin, assets), base: entry?.base ?? null });
+          } else {
+            if (entry?.base && library.errors.length) throw Error('引用扫描不完整，请复制为独立皮肤。');
+            drafts.push({ skin: validateSkin(skin, assets), base: entry?.base ?? null });
+          }
           return skin;
         });
         for (const entry of library.entries) {

@@ -19,6 +19,7 @@ try {
   await app.evaluate(({ dialog }, dir) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] }); }, path);
   await button('创建工程').click();
   await page.getByLabel('工程类型').selectOption({ label: '蛋仔派对' });
+  assert.equal(await page.getByLabel('工程类型').inputValue(), 'eggy');
   await page.getByRole('radio', { name: /多彩棋格风格/ }).click();
   await button('下一步').click();
   await button('文件').waitFor();
@@ -232,8 +233,11 @@ world:CreateUnit("EUIButton", {
   await mutate('uie.runtime.control', { action: 'stop' });
   assert.equal((await state()).root.children[0].properties.NormalImage, '');
   await button('选择节点 ClaimButton').click();
+  await page.screenshot({ path: join(path, 'eggy-card.png') });
   await page.getByRole('button', { name: /编辑皮肤 ·/ }).click();
   await page.getByRole('img', { name: '皮肤预览' }).waitFor();
+  await button('带文案').click();
+  await page.locator('.skin-stage [data-eui-hit]').first().waitFor();
   await page.getByRole('dialog', { name: '工程皮肤' }).screenshot({ path: join(path, 'skin-editor.png') });
   await button('复制皮肤，仅改此节点').click();
   await button('应用并返回').click();

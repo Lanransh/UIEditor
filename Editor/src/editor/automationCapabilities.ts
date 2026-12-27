@@ -1,3 +1,4 @@
+import { miniHosts } from '../shared/skinBinding';
 import { skinClasses } from './skinBake';
 import { nodeDefinitions } from './roblox';
 import { dragEvents, mouseEvents } from '../shared/runtime';
@@ -38,9 +39,12 @@ export function getCapabilities(strategy: ProjectStrategy, args: Record<string, 
   } : { platform: 'roblox', tools: ['uie.assets.search', 'uie.assets.get', 'uie.assets.configure', 'uie.assets.import'], apply: 'ui.assets.apply(nodeId,assetId)', resolution: 'asset Roblox ID; missing catalog entry uses document snapshot' };
   const base = { projectType: strategy.mode, ...strategy.automation, imageAssets,
     projectStyles: '制作前先用 uie.styles.list 查项目样式，匹配时用 uie.styles.insert 插入。除非用户明确要求重做，已有关闭按钮必须复用。用 uie.styles.save 保存指定控件。',
-    ...(strategy.mode === 'eggy' && {
+    ...(strategy.mode !== 'roblox' && {
     skins: { nodeTypes: skinClasses, preview: 'uie.skins.preview', assets: ['uie.assets.search', 'uie.assets.get'],
-      workflow: [
+      format: 'ui-skin', version: 1, size: [1, 4096],
+      hosts: strategy.mode === 'mini' ? Object.fromEntries(miniHosts.map(name => [name, ['base']]))
+        : { EUIButton: ['NormalImage', 'PressImage', 'DisableImage', 'Attribute'], EUIImage: ['Image', 'Attribute'] },
+      workflow: strategy.mode === 'mini' ? ['每个宿主只绑定一张底图，key 为 base，省略 field。保留按钮、文字、动作及业务子节点。'] : [
         '先查项目样式和同类界面，按 Docs/ui-authoring.md 选择流程。局部改色先查状态染色、脚本和 ui.skins.getBindings。仅改一个引用时可用 ui.skins.duplicate 派生重绑。',
         '新页面按风格自主设计。装饰默认用可编辑皮肤，复用或新建，builtin:eggy:stud 只在皮肤内平铺。内容图用自有图片，禁止新增官方图片。',
         '同批创建、设置与绑定合并到一段 uie.code.execute，预演后正式执行。用 uie.runtime.batch 分场景验证。',

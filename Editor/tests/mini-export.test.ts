@@ -1,3 +1,4 @@
+import { makePresentation } from '../electron/mini/presentation';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
@@ -8,6 +9,43 @@ import { uiDirectory } from '../electron/mini/client';
 import { miniTree } from '../electron/mini/nodes';
 import { projectStrategy } from '../src/editor/roblox';
 import { dim, dim2 } from '../src/shared/uiDocument';
+
+test('OnlineRewardUI preserves reward paths, one ClaimTxt, and independent decorations under skinned buttons', () => {
+  const strategy = projectStrategy('mini');
+  const doc = strategy.createDocument('OnlineRewardUI');
+  function add(parent: typeof doc.root, name: string, type = 'Frame') {
+    const child = strategy.createNode(type);
+    child.name = name;
+    parent.children.push(child);
+    return child;
+  }
+  const panel = add(doc.root, 'PopupPanelImg');
+  const close = add(panel, 'CloseBtn', 'ImageButton');
+  add(close, 'Cross');
+  const content = add(panel, 'ContentImg');
+  add(content, 'RewardList', 'ScrollingFrame');
+  add(add(content, 'OnlineStatusImg'), 'OnlineTimeValueTxt', 'TextLabel');
+  const template = add(content, 'RewardItemTemplate');
+  template.properties.Visible = false;
+  add(template, 'MilestoneTxt', 'TextLabel');
+  add(template, 'RewardAmountTxt', 'TextLabel');
+  add(template, 'RewardIconImg', 'ImageLabel').editorRole = 'icon';
+  const claim = add(template, 'ClaimBtn', 'TextButton');
+  claim.miniAction = 'claim';
+  for (const stage of ['plain', 'bound', 'label']) {
+    if (stage === 'bound') claim.skinBinding = close.skinBinding = { skinId: 'green', images: [{ key: 'base', imageId: 'normal' }] };
+    if (stage === 'label') add(claim, 'ClaimTxt', 'TextLabel');
+    const root = miniTree(strategy.validate(doc));
+    const view = makePresentation(root, 'onlineReward');
+    assert.match(view.source, /WaitForChild\("CloseBtn"\)/);
+    assert.match(view.source, /WaitForChild\("ClaimBtn"\):WaitForChild\("ClaimTxt"\)/);
+    const tree = JSON.stringify(root);
+    assert.equal(tree.match(/"name":"ClaimTxt"/g)?.length, 1);
+    assert.match(tree, /"name":"Cross"/);
+    assert.match(tree, /"action":"claim"/);
+    assert.doesNotMatch(tree, /editorRole|skinBinding|merged/);
+  }
+});
 
 test('Mini uses canvas layout for anchors, rotation, scale and sibling order', () => {
   const strategy = projectStrategy('mini');

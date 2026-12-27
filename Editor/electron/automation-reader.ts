@@ -60,7 +60,7 @@ export class AutomationReader {
     const entries: { name: string; path: string; documentId?: string; problem?: string }[] = [];
     for (const asset of await listDocumentAssets(storage.root, storage.library)) {
       try {
-        const documentId = (await readDocument(asset.path)).id;
+        const documentId = (await readDocument(asset.path, storage.project?.manifest.mode)).id;
         validateUUID(documentId);
         entries.push({ ...asset, documentId });
       }
@@ -108,7 +108,7 @@ export class AutomationReader {
     for (const id of ids) {
       const entry = entries.find(item => item.documentId?.toLowerCase() === id.toLowerCase());
       if (!entry || entry.problem) throw Error(id + ' / ' + (entry?.problem ?? '当前项目未找到界面'));
-      const document = await readDocument(entry.path);
+      const document = await readDocument(entry.path, storage.project?.manifest.mode);
       if (document.id.toLowerCase() !== id.toLowerCase() || document.format !== 'eggy-ui')
         throw Error(id + ' / 界面身份或平台已变化，请重新查询。');
       documents.push(document);
@@ -123,7 +123,7 @@ export class AutomationReader {
     if (entries.length > 1) throw new Error('界面 UUID 重复，无法按 ID 定位。');
     if (!entries.length) throw new Error('指定库中找不到此界面 UUID。');
     // Recheck the UUID after reading, in case a saved file was replaced during lookup.
-    const document = await readDocument(entries[0].path);
+    const document = await readDocument(entries[0].path, storage.project?.manifest.mode);
     if (document.id.toLowerCase() !== value.documentId.toLowerCase()) throw new Error('界面身份已变化，请重新列出界面。');
     const assets = await new ImageAssetStore(this.runtime, storage.project?.path, this.permanentImages).list();
     return { assets, relativePath: relative(storage.directory, entries[0].path).replaceAll('\\', '/'), document: resolveImageAssets(document, assets.filter(asset => storage.project || asset.library === 'permanent')),

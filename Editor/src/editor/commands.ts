@@ -14,6 +14,7 @@ export function documentCommand(label: string, edit: (document: UIDocument) => U
       return after;
     },
     undo: () => before,
+    mapSnapshots(map) { before = map(before); after = map(after); },
   };
 }
 export function insertNode(document: UIDocument, parentId: string, node: UINode, strategy: ProjectStrategy): UIDocument {
