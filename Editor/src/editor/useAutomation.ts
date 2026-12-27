@@ -14,6 +14,8 @@ import { resolveImageAssets } from '../shared/imageAssets';
 import { executeRuntimeBatch } from '../shared/runtime-batch';
 import { findUnconfiguredRobloxImages } from '../shared/robloxImport';
 
+import { eggyCanvases } from './eggyAdapt';
+import { eggyLayoutDiagnostics } from './eggyDiagnostics';
 interface Files { reset(document: UIDocument, path: string | null): void; clear(): void; saved(): string; markSaved(document: UIDocument, path: string): void; path(): string | null; busy(value: boolean): void }
 export function useAutomation(editor: DocumentEditor, files: Files) {
   const sessionId = useRef(crypto.randomUUID());
@@ -203,10 +205,22 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
           }
           case 'uie.runtime.control': {
             verify(); let result;
+            if (e.strategy.mode === 'eggy' && ['readTests','saveTests','runTest'].includes(String(a.action))) {
+              if (a.action === 'saveTests') writable();
+              const result = await window.automation.invoke('file:eggy-tests',{...a,documentId:e.document.id});
+              verify();
+              return {...stamp(),result};
+            }
             if (a.action === 'stop') { result = await e.runtime.stop(); }
             else if (a.action === 'run') { writable(); result = await e.startRuntime(); }
             else if (a.action === 'reset') { if (!e.runtime.inspect().sessionId) throw new Error('没有运行会话。'); result = await e.runtime.reset(); }
-            else throw new Error('不支持的运行操作。');
+            else if (e.strategy.mode === 'eggy' && e.runtime.inspect().sessionId && a.action === 'viewport') {
+              const size = eggyCanvases.find(c => c.width === a.width && c.height === a.height);
+              if (!size) throw Error('不支持的蛋仔预览尺寸');
+              result = await e.changeResolution(size);
+            } else if (e.strategy.mode === 'eggy' && a.action === 'scene' && typeof a.scene === 'string') {
+              result = await e.runtime.configureEggy({type:'scene', name:a.scene});
+            } else throw new Error('不支持的运行操作。');
             return { ...state(), result, runtimeSessionId: e.runtime.inspect().sessionId, frameSequence: e.runtime.inspect().sequence };
           }
           case 'uie.runtime.hover': case 'uie.runtime.scroll': case 'uie.runtime.drag': {
@@ -221,7 +235,7 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
             const id = String(a.id), node = findNode(runtime.frame.document.root, id);
             if (!node || !e.strategy.automation.runtime.clickableNodeTypes.includes(node.className)) throw new Error('目标不是支持的按钮。');
             const visible = (node: import('../shared/uiDocument').UINode, shown: boolean): boolean => { const enabled = shown && (node.className === 'ScreenGui' ? !!node.properties.Enabled : node.properties.Visible !== false); return node.id === id ? enabled : node.children.some(child => visible(child, enabled)); };
-            const disabled = runtime.frame.disabled.includes(id) || (e.strategy.mode === 'eggy' && !node.properties.TouchEnabled);
+            const disabled = !!runtime.frame.animation || runtime.frame.disabled.includes(id) || (e.strategy.mode === 'eggy' && !node.properties.TouchEnabled);
             const reason = !visible(runtime.frame.document.root, true) ? 'hidden' : disabled ? 'disabled' : null;
             const result = reason ? { ok: true, logs: [] } : await e.runtime.activate(id);
             return { ...stamp(), dispatched: !reason && !!result?.ok, reason, result, runtimeSessionId: e.runtime.inspect().sessionId, frameSequence: e.runtime.inspect().sequence };
@@ -232,7 +246,11 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
             if (e.strategy.mode !== 'eggy' || !e.hasDocument) return diagnostics;
             const doc = resolved();
             const library = allNodes(doc.root).some(n => n.skinBinding) ? await window.imageAssets.skins(doc.skinDrafts) : undefined;
-            return { ...diagnostics, authoringIssues: eggyAuthoringIssues(doc, e.inspectImages(), e.projectId,
+            const current = e.runtime.inspect();
+            if (current.sessionId !== runtime.sessionId || current.sequence !== runtime.sequence) throw Error('诊断期间运行帧已变化，请重新读取。');
+            return { ...diagnostics, runtimeSessionId:runtime.sessionId, frameSequence:runtime.sequence,
+              layout: eggyLayoutDiagnostics(e.runtime.artboard.current, runtime.frame?.document ?? e.preview),
+              authoringIssues: eggyAuthoringIssues(doc, e.inspectImages(), e.projectId,
               library?.ok ? library.value.entries.map(entry => entry.skin) : [], library && !library.ok ? library.error : undefined) };
           }
           case 'uie.debug.screenshot': {

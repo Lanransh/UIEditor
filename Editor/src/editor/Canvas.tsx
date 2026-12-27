@@ -85,7 +85,7 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
       setPan(current => ({ x: width / 2 + (current.x - old.width / 2) * scale / oldScale, y: height / 2 + (current.y - old.height / 2) * scale / oldScale }));
     });
     const preventWheelDefault = (event: WheelEvent) => {
-      if (editor.strategy.mode === 'eggy' && editor.runtime.active && (event.target as HTMLElement).closest('[data-class-name="EUIListView"]')) return;
+      if (editor.strategy.mode === 'eggy' && (event.target as HTMLElement).closest('[data-eui-scroll]')) return;
       event.preventDefault();
     };
     area.addEventListener('wheel', preventWheelDefault, { passive: false });
@@ -249,11 +249,16 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
   }
   return <section className="canvas" aria-label={editor.strategy.mode === 'eggy' ? '蛋仔画布' : 'Roblox 画布'}>
     <div className="canvas-heading"><span>{cw} × {ch} · {editor.document.name}</span><div className="canvas-tools">
-      {eggy && <select aria-label="蛋仔预览分辨率" title={editor.runtime.active ? '切换分辨率将重新运行脚本' : '预览尺寸不写入设计文件'}
+      {eggy && !!editor.runtime.frame?.scenes?.length && <select aria-label="模拟场景" value=""
+        onChange={event => void editor.runtime.configureEggy({type:'scene', name:event.target.value})}>
+        <option disabled value="">{editor.runtime.frame.scene ?? '选择场景'}</option>
+        {editor.runtime.frame.scenes.map(name => <option key={name} value={name}>{name}</option>)}
+      </select>}
+      {eggy && <select aria-label="蛋仔预览分辨率" title="预览尺寸不写入设计文件"
         disabled={!editor.hasDocument || (editor.runtime.active ? !editor.runtime.ready : editor.busy)}
         value={eggyCanvases.findIndex(c => c.width === cw && c.height === ch)}
         onChange={event => editor.changeResolution(eggyCanvases[Number(event.target.value)])}>
-        {eggyCanvases.map((c, i) => <option key={i} value={i}>{c.width} × {c.height}{c.width === editor.document.canvas.width && c.height === editor.document.canvas.height ? ' · 设计' : ''}{editor.runtime.active ? ' · 重启预览' : ''}</option>)}
+        {eggyCanvases.map((c, i) => <option key={i} value={i}>{c.width} × {c.height}{c.width === editor.document.canvas.width && c.height === editor.document.canvas.height ? ' · 设计' : ''}</option>)}
       </select>}
       <button disabled={editor.busy || editor.runtime.active} onClick={fit}>适应窗口</button><select aria-label="画布缩放" disabled={editor.busy || editor.runtime.active} value={zoomLevel} onChange={event => {
       const next = Number(event.target.value), area = viewport.current!;

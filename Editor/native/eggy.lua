@@ -1,5 +1,5 @@
 local items, byId, meta, logs = {}, {}, {}, {}
-local root, defaults, player
+local root, defaults, player, instancePrefix
 local function vector(x, y) return { x = x, y = y } end
 local function output(...)
     local fields = {}
@@ -47,6 +47,47 @@ function methods:FindFirstChild(name, recursive)
     end
 end
 function methods:RemoveFromParent() self.Parent = nil end
+
+local scrolls = {}
+local function listRange(node, index)
+    assert(meta[node].kind == "EUIListView", "需要 EUIListView")
+    local axis = node.ScrollDirection == 1 and "y" or "x"
+    local length, offset, target = 0, 0, nil
+    local children = node:GetChildren()
+    if index then target = children[index + 1] end
+    local order = {}
+    for i, child in ipairs(children) do order[child] = i end
+    table.sort(children, function(a, b)
+        if a.LayoutOrder == b.LayoutOrder then return order[a] < order[b] end
+        return a.LayoutOrder < b.LayoutOrder
+    end)
+    for i, child in ipairs(children) do
+        if i > 1 then length = length + node.ItemsMargin end
+        if i == (index or -1) + 1 then offset = length end
+        length = length + child.Size[axis]
+    end
+    return math.max(0, length - node.Size[axis]), target and offset
+end
+
+local function scroll(node, position, time, attenuated)
+    assert(type(time) == "number" and time >= 0 and time < math.huge, "无效滚动时长")
+    local m = meta[node]
+    m.position = position
+    scrolls[m.id] = {id = m.id, position = position, time = time, attenuated = attenuated}
+end
+function methods:GetScrollPercent()
+    local range = listRange(self)
+    return range > 0 and math.min(100, (meta[self].position or 0) / range * 100) or 0
+end
+function methods:ScrollToItem(index, time)
+    assert(type(index) == "number" and index >= 0 and index % 1 == 0, "无效列表索引")
+    local range, offset = listRange(self, index)
+    if offset then scroll(self, math.max(0, math.min(offset, range)), time, true) end
+end
+function methods:ScrollToPercent(percent, time, attenuated)
+    assert(type(percent) == "number" and percent >= 0 and percent <= 100 and type(attenuated) == "boolean", "无效滚动参数")
+    scroll(self, listRange(self) * percent / 100, time, attenuated)
+end
 
 local canvas
 local function adapt(n)
@@ -122,7 +163,7 @@ end
 function methods:Clone(deep, parent)
     local m, props = meta[self], {}
     for key in pairs(defaults[m.kind]) do props[key] = self[key] end
-    local node = create(m.kind, "eggy-runtime-" .. (#items + 1), self.Name, parent or self.Parent, props)
+    local node = create(m.kind, instancePrefix .. (#items + 1), self.Name, parent or self.Parent, props)
     meta[node].attributes = m.attributes
     if deep ~= false then
         for _, child in ipairs(self:GetChildren()) do child:Clone(true, node) end
@@ -130,9 +171,30 @@ function methods:Clone(deep, parent)
     return node
 end
 
-local preview
+local navigation, onReturn, actions, businessIds = nil, nil, {}, {}
+local animation, generation, deferred = nil, 0, nil
+local function animate(panel, time, callback, open)
+    assert(meta[panel] and not animation, "动画目标无效或忙碌")
+    generation = generation + 1
+    animation = { event = { node = meta[panel].id, time = time, open = open, token = generation }, finish = callback }
+end
+local preview, scene, scenarios = nil, nil, {}
+local function copyData(value, path)
+    local kind = type(value)
+    if kind == "string" or kind == "boolean" or kind == "number" and math.abs(value) < math.huge then return value end
+    assert(kind == "table" and not path[value], "场景只能使用无环数据")
+    path[value] = true
+    local result = {}
+    for k, v in pairs(value) do
+        assert(type(k) == "string" or type(k) == "number", "无效场景键")
+        result[k] = copyData(v, path)
+    end
+    path[value] = nil
+    return result
+end
 local function start(data)
     defaults = data.defaults
+    instancePrefix = data.modal and data.name .. "-eggy-runtime-" or "eggy-runtime-"
     canvas = vector(data.canvas.width, data.canvas.height)
     for i, item in ipairs(data.nodes) do
         local node = create(item.className, item.id, item.name, items[item.parent], item.properties)
@@ -144,7 +206,7 @@ local function start(data)
     function manager:GetDeviceResolution() return vector(canvas.x, canvas.y) end
     player = { PlayerGui = { EuiManager = manager } }
     function world:CreateUnit(kind, descriptor)
-        return create(kind, "eggy-runtime-" .. (#items + 1), kind, nil, descriptor)
+        return create(kind, instancePrefix .. (#items + 1), kind, nil, descriptor)
     end
     local input = {}
     function input:ConvertUIToScreenPosition(p) return vector(p.x, canvas.y - p.y) end
@@ -152,7 +214,8 @@ local function start(data)
     local services = { World = world, Players = { LocalPlayer = player }, UserInputService = input }
     function game:GetService(name) return assert(services[name], "Unsupported service: " .. name) end
     local env = {
-        Enums = { EUIAdaptMode = { None = 0, Absolute = 1, Percent = 2 }, EUIAnchorAdaptMode = { None = 0, Percent = 1 } },
+        Enums = { EUIListviewGravity = { Left=0, Right=1, HorizontalCenter=2, Top=3, Bottom=4, VerticalCenter=5 },
+            EUIAdaptMode = { None = 0, Absolute = 1, Percent = 2 }, EUIAnchorAdaptMode = { None = 0, Percent = 1 } },
         game = game, Vector2 = { New = vector },
         Color = { New = function(r, g, b, a)
             assert(a == nil or a == 255, "Use Opacity for alpha in EUI preview")
@@ -187,12 +250,31 @@ local function start(data)
         for _, connection in ipairs(self._connections) do connection:Disconnect() end
         self._connections, self._owner = {}, nil
     end
-    local modules = { ["common.Framework.FShared"] = FX, ["client.Framework.Client.Player.FCUICompClass"] = parent }
+    local anim = {}
+    function anim:Show1(panel, time, callback) animate(panel, time, callback, true) end
+    function anim:Close1(panel, callback, time) animate(panel, time, callback, false) end
+    FX.Task = { Defer = function(_, callback) deferred = callback end }
+    local modules = { ["client.Framework.Client.FClient"] = { UIAnim = anim }, ["common.Framework.FShared"] = FX, ["client.Framework.Client.Player.FCUICompClass"] = parent }
     function env.require(path) return assert(modules[path], "预览不支持该模块 " .. tostring(path)) end
     modules["client.UI.Generated.CUIView"] = assert(load([==[
 -- UIEDITOR_SHARED_BASE
 ]==], "@CUIView", "t", setmetatable({ pcall = pcall }, { __index = env })))()
-    if not data.source:find("client.UI.Generated.CUIView", 1, true) then env.require = nil end
+    if not data.source:find("client.UI.Generated.CUIView", 1, true) then
+        env.require = nil
+    else
+        function world:CreateUnit()
+            error(data.name .. " 禁止 CreateUnit，请使用隐藏模板 template:Clone(true, parent)", 2)
+        end
+    end
+    local base = modules["client.UI.Generated.CUIView"]
+    local emit = base.EmitUIAction
+    function base:EmitUIAction(name, payload)
+        if self._shown and not self._disposed then
+            assert(#actions < 500, "单帧动作数量超限")
+            actions[#actions+1] = {name=name, payload=copyData(payload or {}, {})}
+        end
+        return emit(self, name, payload)
+    end
     local view = assert(load(data.source, "@interface", "t", env))(root)
     local owner
     if type(view) == "table" and view.Super == modules["client.UI.Generated.CUIView"] then
@@ -200,16 +282,73 @@ local function start(data)
         root.Name = data.name
         local screen = { GetChildren = function() return { root } end }
         function manager:GetRootNode() return screen end
-        owner = { GetPlayerNode = function() return player end }
+        owner = { GetPlayerNode = function() return player end, Params = data.params or {} }
+        function owner:SetItemId(node, id)
+            assert(meta[node] and (type(id) == "string" or type(id) == "number" or id == nil), "无效列表业务 ID")
+            businessIds[meta[node].id] = id
+        end
+        function owner:OpenPage(name, params, callback)
+            assert(type(name) == "string" and name:match("^[%w_]+$") and type(callback) == "function", "无效模拟页面请求")
+            assert(not navigation and not onReturn, "已有待处理弹窗")
+            if data.preflight then output("模拟导航", data.name, name); return end
+            navigation = { name = name, params = copyData(params or {}, {}) }
+            onReturn = callback
+        end
+        function owner:ReturnResult(value)
+            assert(data.modal and not navigation, "没有调用页面或已经返回")
+            navigation = { closed = true, value = copyData(value or {}, {}) }
+        end
     end
     local result = assert(load(data.integration, "@integration", "t", env))(root, view, owner)
-    if owner then preview = result end
+    if data.preflight then
+        assert(owner and type(result) == "table" and result._ready and result._fresh and not result._disposed,
+            "模拟接入必须返回已初始化并完成首次刷新的 CUIView")
+    end
+    if owner then
+        preview = result
+        if preview and preview.Scenarios ~= nil then
+            assert(type(preview.Scenarios) == "table", data.name .. " Scenarios 无效")
+            for name, value in pairs(preview.Scenarios) do
+                assert(type(name) == "string" and name:match("%S") and type(value) == "table"
+                    and type(value.Config) == "table" and type(value.State) == "table", data.name .. " 场景无效 " .. tostring(name))
+                scenarios[name] = copyData(value, {})
+            end
+        end
+    end
 end
 
 local events = { InputBegan = "OnTouchBegan", InputChanged = "OnTouchMoved", InputEnded = "OnTouchEnded" }
 function dispatch(data)
-    logs = {}
+    logs, scrolls, navigation, actions = {}, {}, nil, {}
+    for _, item in ipairs(data.listOffsets or {}) do
+        local node = byId[item.id]
+        if node and meta[node].kind == "EUIListView" then meta[node].position = item.position end
+    end
     if data.type == "start" then start(data)
+    elseif data.type == "pageResult" then
+        local callback = onReturn
+        onReturn = nil
+        if callback and not data.failed and preview and preview._shown and not preview._disposed then
+            callback(data.value)
+        end
+    elseif data.type == "animationEnd" then
+        if animation and animation.event.token == data.token then
+            local finish = animation.finish
+            animation = nil
+            finish()
+            if deferred then
+                local callback = deferred
+                deferred = nil
+                callback()
+            end
+        end
+    elseif data.type == "viewport" then
+        canvas = vector(data.width, data.height)
+        meta[root].dirty = true
+    elseif data.type == "scene" then
+        local value = copyData(assert(scenarios[data.name], "未知场景"), {})
+        preview.Config, preview.State, scene = value.Config, value.State, data.name
+        preview:RefreshUI()
     elseif data.type == "show" or data.type == "hide" then
         if not preview then root.Visible = data.type == "show"
         elseif data.type == "show" then preview:Show() else preview:Hide() end
@@ -258,5 +397,10 @@ function dispatch(data)
         for _, child in ipairs(children[n] or {}) do visit(child, index, depth + 1, changed) end
     end
     visit(root, 0, 0)
-    return { nodes = nodes, logs = logs }
+    local names = {}
+    for name in pairs(scenarios) do names[#names + 1] = name end
+    table.sort(names)
+    if preview and preview._disposed then animation = nil end
+    return { nodes = nodes, logs = logs, scenes = names, scene = scene, scrolls = scrolls,
+        animation = animation and animation.event, navigation = navigation, actions = actions, businessIds = businessIds }
 end

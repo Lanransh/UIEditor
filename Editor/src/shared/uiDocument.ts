@@ -10,6 +10,7 @@ export interface Skin {
 export interface SkinBinding { skinId: string; images: { imageId: string; key: string; field?: string }[] }
 export interface SkinDraft { skin: Skin; base: string | null; removed?: true }
 export interface UINode {
+  eggyList?: { templateNodeIds: string[]; previewCounts?: Record<string, number> };
   editorRole?: 'icon';
   skinBinding?: SkinBinding;
   id: string;

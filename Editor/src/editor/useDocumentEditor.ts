@@ -83,8 +83,8 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
   const preview = useMemo(() => adaptedDocument(document, resolution), [document, resolution]);
   const inspectionDocument = runtime.frame?.document ?? preview;
   function changeResolution(next: UIDocument['canvas']) {
+    if (runtime.active) return runtime.configureEggy({type:'viewport', ...next});
     setResolution(next);
-    if (runtime.active) void runtime.start(adaptedDocument(document, next));
   }
   const selected = findNode(inspectionDocument.root, selectedId) ?? inspectionDocument.root;
   useEffect(() => { window.documents.setDirty(dirty || assetConfigurationDirty); }, [dirty, assetConfigurationDirty]);

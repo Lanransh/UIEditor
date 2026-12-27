@@ -102,6 +102,19 @@ export class PlayManager {
     finally { signal.removeEventListener('abort', cancel); }
   }
 
+  async runCase(projectId: string, documentId:string, entry:import('../src/shared/eggyCases').EggyCase) {
+    const owner = randomUUID();
+    const handle = await this.open(owner, entry.name, {projectId, documentId}, new AbortController().signal);
+    const instance = [...this.instances.values()].find(i => i.owner === owner && i.handle === handle)!;
+    try {
+      await this.request(instance,'run',[]);
+      const result = await this.request(instance,'runCase',[entry]);
+      await this.request(instance,'screenshot',[]);
+      const shot = await instance.window.webContents.capturePage(undefined, {stayHidden:true,stayAwake:true});
+      return { ...result, screenshot:shot.toPNG().toString('base64') };
+    } finally { this.dispose(instance); }
+  }
+
   async execute(owner: string | undefined, source: unknown) {
     if (!owner || typeof owner !== 'string' || typeof source !== 'string' || !source.trim() || source.length > 65536)
       throw Error('Play 需要有效的客户端和 1–65536 字符的 Lua 脚本。');

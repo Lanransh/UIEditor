@@ -45,7 +45,7 @@ export function validateRuntimeBatchSteps(value: unknown): asserts value is Runt
   }
 }
 
-function equal(actual: unknown, expected: unknown): boolean {
+export function equal(actual: unknown, expected: unknown): boolean {
   if (actual === expected) return true;
   if (!actual || !expected || typeof actual !== 'object' || typeof expected !== 'object' || Array.isArray(actual) !== Array.isArray(expected)) return false;
   const a = actual as Record<string, unknown>, b = expected as Record<string, unknown>;
@@ -59,6 +59,7 @@ export async function executeRuntimeBatch(
   inspect: () => RuntimeFrame | null,
   verify: (revision?: unknown) => void,
   interaction: () => { hoveredId: string | null; pressedId: string | null } = () => ({ hoveredId: null, pressedId: null }),
+  resolveId?: (index:number) => string | undefined,
 ) {
   validateRuntimeBatchSteps(args.steps);
   let revision = args.revision;
@@ -66,10 +67,12 @@ export async function executeRuntimeBatch(
   const startedAt = Date.now();
   const metadata = new Set(['sessionId', 'revision', 'projectId', 'projectName', 'documentId', 'projectType', 'state', 'dirty', 'relativePath', 'library', 'mode']);
   const results: { index: number; action: string; success: boolean; result?: unknown; error?: string }[] = [];
-  for (const [index, step] of args.steps.entries()) {
+  for (const [index, original] of args.steps.entries()) {
     let result: any;
+    const step = { ...original };
     try {
       verify(revision);
+      if (resolveId) step.id = resolveId(index) ?? step.id;
       if (Date.now() - startedAt >= 8000) throw new Error('批量验证超过 8 秒预算，请拆成较小批次。');
       if (step.action === 'assert') {
         const frame = inspect();

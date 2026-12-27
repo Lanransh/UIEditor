@@ -4,6 +4,7 @@ import { checkBinding } from '../shared/skinBinding';
 import { validateEggyImages } from '../shared/imageAssets';
 import type { NodeDefinition, PreviewRect, ProjectStrategy, PropertyDefinition } from './strategy';
 import { adaptFields, eggyCanvases } from './eggyAdapt';
+import { checkEggyLists } from './eggyList';
 import { eggyNodes, eggyLayout } from './eggy';
 import { eggyScripts } from '../shared/eggyView';
 import { layoutChildren } from './layout';
@@ -92,12 +93,13 @@ class DocumentStrategy implements ProjectStrategy {
   get automation() {
     if (this.mode !== 'roblox') return {
       authoring: { ...robloxAutomation.authoring, api: [...robloxAutomation.authoring.api,
+        ...(this.mode === 'eggy' ? ['ui.nodes.setTemplates(id, templateIds, previewCounts?)', 'ui.nodes.getList(id)'] : []),
         'ui.skins.setRole(nodeId,"icon"|nil)', 'ui.skins.list({name,offset,limit})', 'ui.skins.get(id)', 'ui.skins.create({name,width,height})',
         'skin.nodes.create(className,options)', 'skin.assets.apply(id,assetId)', 'skin.setSource(name,rootId)',
         'skin.getSource(imageId)', 'skin.images()', 'skin.rename(name)', 'skin.removeSource(imageId)', 'ui.skins.remove(id)', 'ui.skins.getBinding(nodeId)',
         'ui.skins.getBindings(skinId)', 'ui.skins.bind(nodeId,skinId,images)', 'ui.skins.unbind(nodeId)', 'ui.skins.duplicate(id,name)'] },
-      runtime: this.mode === 'mini' ? miniAutomation.runtime : { ...miniAutomation.runtime, event: 'OnClicked', clickableNodeTypes: Object.keys(eggyNodes).slice(1), mouseTools: ['uie.runtime.scroll', 'uie.runtime.drag'],
-        mouseCoordinates: 'drag: normalized local 0–1 from top left, EUI events: bottom left; scroll: content pixels; interaction.lists: position and range', api: ['World:CreateUnit', 'EuiManager:GetRootNode', 'node:GetAttribute(key)'] },
+      runtime: this.mode === 'mini' ? miniAutomation.runtime : { ...miniAutomation.runtime, actions: ['run','stop','reset','viewport','scene','readTests','saveTests','runTest'], event: 'OnClicked', clickableNodeTypes: Object.keys(eggyNodes).slice(1), mouseTools: ['uie.runtime.scroll', 'uie.runtime.drag'],
+        mouseCoordinates: 'drag: phase down/move/up/cancel or complete from/to, normalized local 0–1 from top left, EUI events: bottom left; scroll: content pixels; interaction.lists: position and range', api: ['World:CreateUnit (legacy only)', 'node:Clone(true, parent)', 'list:GetScrollPercent()', 'list:ScrollToItem(index,time)', 'list:ScrollToPercent(percent,time,attenuated)', 'EuiManager:GetRootNode', 'node:GetAttribute(key)'] },
     };
     return robloxAutomation;
   }
@@ -143,7 +145,7 @@ class DocumentStrategy implements ProjectStrategy {
     let count = 0;
     const check = (value: unknown, depth: number): UINode => {
       if (++count > 5000 || depth > 64) throw new Error('界面最多支持 5000 个节点、64 层。');
-      if (!isRecord(value) || Object.keys(value).some(key => !['id', 'name', 'className', 'properties', 'children', 'imageAssetId', ...(this.mode === 'eggy' ? ['eggyImages'] : []), ...(this.mode !== 'roblox' ? ['skinBinding', 'editorRole'] : []), 'miniAction', 'limitToTextSize'].includes(key)) || typeof value.id !== 'string' || !value.id.trim() || ids.has(value.id) || typeof value.name !== 'string' || !value.name.trim() || typeof value.className !== 'string' || !Object.hasOwn(this.nodes, value.className) || !Array.isArray(value.children)) throw new Error('节点类型、名称、ID 或层级无效（ID 不可重复）。');
+      if (!isRecord(value) || Object.keys(value).some(key => !['id', 'name', 'className', 'properties', 'children', 'imageAssetId', ...(this.mode === 'eggy' ? ['eggyImages', 'eggyList'] : []), ...(this.mode !== 'roblox' ? ['skinBinding', 'editorRole'] : []), 'miniAction', 'limitToTextSize'].includes(key)) || typeof value.id !== 'string' || !value.id.trim() || ids.has(value.id) || typeof value.name !== 'string' || !value.name.trim() || typeof value.className !== 'string' || !Object.hasOwn(this.nodes, value.className) || !Array.isArray(value.children)) throw new Error('节点类型、名称、ID 或层级无效（ID 不可重复）。');
       if (Object.hasOwn(value, 'limitToTextSize') && (!isDisplayText(value.className) || value.limitToTextSize !== true)) throw new Error('默认字号上限标记无效。');
       if (Object.hasOwn(value, 'miniAction') && (this.mode === 'eggy' || !value.className.endsWith('Button') || typeof value.miniAction !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(value.miniAction))) throw new Error('Mini 按钮动作需要有效的英文标识。');
       if (Object.hasOwn(value, 'imageAssetId') && (!value.className.startsWith('Image') || typeof value.imageAssetId !== 'string' || !value.imageAssetId.trim() || value.imageAssetId.length > 160)) throw new Error('图片资产引用无效。');
@@ -157,8 +159,10 @@ class DocumentStrategy implements ProjectStrategy {
           if (definition.properties[key] && !Object.hasOwn(value.properties, key)) value.properties[key] = structuredClone(definition.properties[key].value);
         }
       }
-      if (!exact(value.properties, Object.keys(definition.properties))) throw new Error(`${value.name} 存在缺失或不支持的属性。`);
-      for (const [key, property] of Object.entries(definition.properties)) if (!validProperty(value.properties[key], property)) {
+      const optional = value.className === 'EUIListView' ? ['BackgroundImage', 'BackgroundOpacity', 'ListviewGravity', 'BounceEnabled'] : [];
+      const keys = Object.keys(definition.properties).filter(k => !optional.includes(k) || Object.hasOwn(value.properties as object, k));
+      if (!exact(value.properties, keys)) throw new Error(`${value.name} 存在缺失或不支持的属性。`);
+      for (const [key, property] of Object.entries(definition.properties)) if (keys.includes(key) && !validProperty(value.properties[key], property)) {
         const detail = ['udim', 'udim2'].includes(property.kind) ? ' Scale 必须是有限数字，Offset 必须是整数。' : '';
         throw new Error(`${value.name}.${key} 属性值无效。${detail}`);
       }
@@ -177,6 +181,7 @@ class DocumentStrategy implements ProjectStrategy {
       return node;
     };
     const root = check(source.root, 0);
+    if (this.mode === 'eggy') checkEggyLists(root);
     if (root.className !== this.rootType) throw new Error(`根节点必须是 ${this.rootType}。`);
     const scripts = validateScripts(source.scripts, source.version === 2);
     return structuredClone({ ...source, version: 3, scripts, ...(drafts ? { skinDrafts: drafts } : {}) }) as unknown as UIDocument;

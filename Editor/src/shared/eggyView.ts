@@ -61,17 +61,52 @@ function CUIView:RefreshUI()
     self._fresh = true
 end
 
+function CUIView:SetAnimationTarget(panel)
+    assert(self._binding and panel, "请在 BindControls 指定动画面板")
+    self._panel = panel
+end
+
+function CUIView:_animate(open)
+    if self._animating then return end
+    local anim = require("client.Framework.Client.FClient").UIAnim
+    self._animating = true
+    local function finish()
+        if self._disposed then return end
+        self._animating = false
+        if open ~= self._wanted then
+            self:_animate(self._wanted)
+        elseif open then
+            self._shown = true
+        else
+            self.Root.Visible = false
+        end
+    end
+    if open then
+        anim:Show1(self._panel, 0.5, finish)
+    else
+        -- Close1 在回调返回后才复位面板并清除忙标志。
+        anim:Close1(self._panel, function() FX.Task:Defer(finish) end, 0.2)
+    end
+end
+
 function CUIView:Show()
     assert(self._ready and not self._disposed, "页面未就绪")
     self:GetRootNode()
+    if self._panel and self._wanted then return end
     if not self._fresh then self:RefreshUI() end
     self.Root.Visible = true
-    self._shown = true
+    self._wanted = true
+    if self._panel then self:_animate(true) else self._shown = true end
 end
 
 function CUIView:Hide()
-    self._shown, self._fresh = false, false
-    if self.Root then self.Root.Visible = false end
+    local close = self._panel and self._wanted and not self._disposed
+    self._shown, self._fresh, self._wanted = false, false, false
+    if close then
+        self:_animate(false)
+    elseif self.Root and (self._disposed or not self._animating) then
+        self.Root.Visible = false
+    end
 end
 
 function CUIView:SetButtonEnabled(button, enabled)

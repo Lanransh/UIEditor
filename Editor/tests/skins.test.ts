@@ -54,6 +54,9 @@ test('Mini 底图从布局取整，允许隐藏模板，拒绝跨平台字段和
   const path = join(dir, 'skins', 'green.json');
   await writeFile(path, old);
   await assert.rejects(skinLibrary(dir), /green.json.*eggy-skin.*ui-skin/);
+  await writeFile(join(dir,'project.json'), JSON.stringify({ mode:'eggy' }));
+  assert.equal((await skinLibrary(dir)).entries[0].skin.format, 'ui-skin');
+  await assert.rejects(skinLibrary(dir, [], false, undefined, 'mini'), /eggy-skin/);
   assert.equal(await readFile(path, 'utf8'), old);
 });
 

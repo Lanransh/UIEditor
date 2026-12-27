@@ -21,12 +21,21 @@ export async function skinLibrary(workspace: string, drafts: SkinDraft[] = [], s
   const dir = await directory(workspace);
   const files = await readdir(dir, { withFileTypes: true }).catch(error => { if (error.code !== 'ENOENT') throw error; return []; });
   const entries = new Map<string, SkinDraft>();
+  let legacyEggy: boolean | undefined;
   for (const file of files) {
     if (!file.name.toLowerCase().endsWith('.json')) continue;
     try {
       if (!file.isFile()) throw Error('需要普通文件。');
       const raw = await readFile(join(dir, file.name), 'utf8');
-      const skin = validateSkin(JSON.parse(raw));
+      const source = JSON.parse(raw);
+      // Only existing Eggy projects can read the former tag. Keep the disk hash
+      // and validate the full common schema before exposing any of its images.
+      if (mode === 'eggy' && source?.format === 'eggy-skin' && source.version === 1) {
+        legacyEggy ??= await readFile(join(workspace, 'project.json'), 'utf8')
+          .then(text => JSON.parse(text)?.mode === 'eggy', () => false);
+        if (legacyEggy) source.format = 'ui-skin';
+      }
+      const skin = validateSkin(source);
       if (file.name !== skin.id + '.json' || entries.has(skin.id)) throw Error('皮肤 ID 重复或文件名与 ID 不符。');
       entries.set(skin.id, { skin, base: hash(raw) });
     } catch (error) { throw Error(`skins/${file.name}：${error}`); }

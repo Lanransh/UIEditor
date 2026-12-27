@@ -43,6 +43,41 @@ local function snapshot(node)
 end
 local nodes = {}
 function nodes.get(id) return snapshot(required(id)) end
+if definitions.EUIListView then
+    function nodes.setTemplates(id, ids, counts)
+        local node = required(id)
+        assert(node.className == "EUIListView" and type(ids) == "table", "Expected EUIListView and template IDs")
+        assert(counts == nil or type(counts) == "table", "Expected previewCounts")
+        local preview, previous = {}, node.eggyList and node.eggyList.previewCounts or {}
+        for i, key in pairs(ids) do
+            assert(type(i) == "number" and i % 1 == 0 and i >= 1 and i <= #ids and type(key) == "string", "Invalid template array")
+            required(key)
+            assert(preview[key] == nil, "Duplicate template")
+            preview[key] = previous[key] or 0
+        end
+        for key, value in pairs(counts or {}) do
+            assert(preview[key] ~= nil and type(value) == "number" and value >= 0 and value <= 9007199254740991 and value % 1 == 0, "Invalid previewCounts")
+            preview[key] = value
+        end
+        node.eggyList = #ids > 0 and {templateNodeIds = clone(ids), previewCounts = preview} or nil
+        changed(document)
+    end
+    function nodes.getList(id)
+        local node = required(id)
+        assert(node.className == "EUIListView", "Expected EUIListView")
+        local templates = {}
+        for _, key in ipairs(node.eggyList and node.eggyList.templateNodeIds or {}) do
+            local source, parent = required(key)
+            local path = source.name
+            while parent do
+                path = parent.name .. "/" .. path
+                source, parent = required(parent.id)
+            end
+            table.insert(templates, {id = key, path = path, count = (node.eggyList.previewCounts or {})[key] or 0})
+        end
+        return {properties = clone(node.properties), templates = templates}
+    end
+end
 function nodes.children(id)
     local result = {}
     for _, node in ipairs(required(id).children) do table.insert(result, snapshot(node)) end

@@ -88,6 +88,7 @@ contextBridge.exposeInMainWorld('automation', {
 });
 
 contextBridge.exposeInMainWorld('eggyKit', {
+  preflight: (document: unknown) => ipcRenderer.invoke('eggy:preflight', document),
   receipts: (target: unknown) => ipcRenderer.invoke('eggy:receipts', target),
   target: () => ipcRenderer.invoke('eggy:target'),
   send: (request: unknown) => ipcRenderer.invoke('eggy:send', request),

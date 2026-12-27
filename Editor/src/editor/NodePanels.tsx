@@ -9,6 +9,7 @@ import type { PropertyDefinition } from './strategy';
 import type { DocumentEditor } from './useDocumentEditor';
 import { layoutComponent } from './roblox';
 import { axes, adaptFields } from './eggyAdapt';
+import { eggyPaths } from './eggyList';
 import { layoutOwner } from './eggy';
 import { moveNode, nodeDropParent, type NodeDropPosition } from './commands';
 import { BakeImageDialog } from './BakeImageDialog';
@@ -310,6 +311,33 @@ function PropertyField({ name, definition, value, change, disabled, robux }: { r
   return <div className="property-field"><span>{name}</span>{input}</div>;
 }
 const adaptLabels = { Left: '左', Right: '右', Bottom: '下', Top: '上', AnchorX: '锚点 X', AnchorY: '锚点 Y' };
+function EggyTemplates({ editor }: { editor: DocumentEditor }) {
+  const node = editor.selected, root = editor.document.root, paths = eggyPaths(root);
+  const ids = node.eggyList?.templateNodeIds ?? [], counts = node.eggyList?.previewCounts ?? {};
+  const children = new Set(allNodes(node));
+  function update(keys: string[], values = counts) {
+    editor.editNode(node.id, ({ eggyList, ...rest }) => keys.length ? { ...rest, eggyList: {
+      templateNodeIds: keys, previewCounts: Object.fromEntries(keys.map(k => [k, values[k] ?? 0])),
+    } } : rest, '修改蛋仔列表模板');
+  }
+  return <fieldset><legend>外部隐藏模板</legend>
+    {ids.map((id, i) => <div key={id}>
+      <div>{paths.get(id)}</div>
+      <div className="property-field"><span>预览数量</span>
+        <NumberInput label={'预览数量 ' + (i+1)} value={counts[id] ?? 0}
+          definition={{kind:'number',value:0,min:0,integer:true}} onChange={n => update(ids,{...counts,[id]:n})}/></div>
+      <button disabled={!i} onClick={() => { const keys = ids.slice(); keys.splice(i,1); keys.splice(i-1,0,id); update(keys); }}>上移</button>
+      <button onClick={() => update(ids.filter(key => key !== id))}>解除关联</button>
+    </div>)}
+    <select style={{maxWidth:'100%'}} aria-label="添加隐藏模板" value="" onChange={e => update([...ids,e.target.value])}>
+      <option value="" disabled>添加隐藏模板</option>
+      {allNodes(root).filter(n => n.properties.Visible === false && n.properties.Size && !ids.includes(n.id)
+        && !children.has(n) && !allNodes(n).some(child => child.id === node.id))
+        .map(n => <option key={n.id} value={n.id}>{paths.get(n.id)}</option>)}
+    </select>
+  </fieldset>;
+}
+
 function EggyConstraints({ editor }: { editor: DocumentEditor }) {
   const node = editor.selected, p = node.properties;
   return <details className="eggy-adapt" open>
@@ -373,8 +401,9 @@ export function NodeProperties({ editor }: { editor: DocumentEditor }) {
     {parent && <div className="property-field"><span>父节点</span><select disabled={editor.runtime.active} aria-label="父节点" value={parent.id} onChange={event => editor.reparent(event.target.value)}>{parents.map(value => <option key={value.id} value={value.id}>{value.name} · {value.className}</option>)}</select></div>}
     {layout && editor.strategy.nodes[node.className].category === 'object' && <p className="property-note">位置由 {layout.className} 控制；网格同时控制尺寸。请调整 LayoutOrder 或父容器布局。</p>}
     {editor.strategy.mode === 'eggy' && parent && <p className="property-note">左下原点，Y 向上。TouchEnabled 接收触摸，TouchDragEnabled 允许拖动，SwallowTouchEnabled 阻止下层响应。透明节点仍可挡住操作。</p>}
+    {node.className === 'EUIListView' && !editor.runtime.active && <EggyTemplates editor={editor} />}
     {editor.strategy.mode === 'eggy' && parent && !layout && <EggyConstraints editor={editor} />}
-    {Object.entries(editor.strategy.nodes[node.className].properties).filter(([name]) => !Object.hasOwn(adaptFields, name)).map(([name, definition]) => <PropertyField robux={editor.strategy.mode !== 'eggy'} key={name} name={name} definition={definition} value={node.properties[name]} disabled={(name === 'Image' && !!node.imageAssetId) || (!!layout && editor.strategy.nodes[node.className].category === 'object' && (name === 'Position' || (name === 'Rotation' && editor.strategy.mode !== 'eggy') || (name === 'Size' && ['UIGridLayout', 'EUIGridLayout'].includes(layout.className))))} change={value => editor.editProperty(node.id, name, value)} />)}
+    {Object.entries(editor.strategy.nodes[node.className].properties).filter(([name]) => !Object.hasOwn(adaptFields, name)).map(([name, definition]) => <PropertyField robux={editor.strategy.mode !== 'eggy'} key={name} name={name} definition={definition} value={node.properties[name] ?? definition.value} disabled={(name === 'Image' && !!node.imageAssetId) || (!!layout && editor.strategy.nodes[node.className].category === 'object' && (name === 'Position' || (name === 'Rotation' && editor.strategy.mode !== 'eggy') || (name === 'Size' && ['UIGridLayout', 'EUIGridLayout'].includes(layout.className))))} change={value => editor.editProperty(node.id, name, value)} />)}
     {Object.entries(node.eggyImages ?? {}).map(([field, binding]) => {
       if (!binding.id) return null;
       const asset = editor.imageAssets.find(a => a.id === binding.id);

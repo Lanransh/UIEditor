@@ -36,7 +36,7 @@ test('CUIView v1 按批次校验父类、返回值、语法与版本，只交付
   const pages = ['RebirthUI', 'CollectionUI'].map(name => ({ name, documentId: crypto.randomUUID(), source: strategy.createDocument(name).scripts.source }));
   const bundle = (await viewBundle(target, pages)).viewBundle!;
   assert.deepEqual(bundle.pages.map(p => p.cls), ['CRebirthView', 'CCollectionView']);
-  assert.equal(bundle.sha256, '96f131d8ba34a5f17d31868df36dae17a5fa70bfcd9ce4c439399dbe73956d51');
+  assert.equal(bundle.sha256, 'e688c8d3aab11dbbd23ea046a50498efa999745019fe88d8ac7bfa721eb7c26a');
   await assert.rejects(viewBundle({ ...target, viewProtocol: undefined }, pages), /升级/);
   await assert.rejects(viewBundle(target, [...pages, pages[0]]), /重复/);
   for (const source of ['return {}', pages[1].source.replace(', CUIView)', ', Other)'),

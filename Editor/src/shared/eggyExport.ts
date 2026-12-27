@@ -24,6 +24,7 @@ export interface EggyPlan {
   changes: { documentId: string; nodeId: string; key: string; kind: string; old: string; sha256: string }[];
 }
 export interface EggyTask {
+  integration?: Record<string,{ check:string; status:'verified'|'issue'|'unknown'; path:string; reason:string }[]>;
   candidates?: Record<string, { name: string; ids: string[]; missingId?: string }>;
   autoResume?: boolean;
   scripts?: { cls: string; documentId: string | null; path: string; old: string | null; target: string; intent?: boolean; readback?: string }[];
@@ -50,6 +51,7 @@ export type EggyRequest = { target: EggyTarget; taskId: string } & (
 declare global {
   interface Window {
     eggyKit: {
+      preflight(document: UIDocument): Promise<Result<boolean>>;
       receipts(target: EggyTarget): Promise<Result<[string, string][]>>;
       target(): Promise<Result<EggyTarget>>;
       send(request: EggyRequest): Promise<Result<EggyTask>>;
@@ -100,6 +102,7 @@ export async function prepareEggy(document: UIDocument, assets: ImageAsset[], pr
   const hashes = new Map<string, Promise<string>>();
   async function visit(node: UINode, path: string) {
     delete node.editorRole;
+    delete node.eggyList;
     if (node.skinBinding) {
       if (!renders) throw Error(path + ' 需要 Kit 支持节点 Attribute 写入与读回，已停止导出。');
       values.set(node.id, new Map());

@@ -3,14 +3,17 @@ import type { UDim2, UIDocument, UINode, UIScripts, JSONValue, PropertyValue } f
 
 export interface RuntimeLog { kind: 'output' | 'warning' | 'action' | 'error' | 'input'; message: string }
 export type RuntimePatch = Record<string, { name?: string; properties?: Record<string, PropertyValue> }>;
-export interface RuntimeFrame { document: UIDocument; disabled: string[]; logs: RuntimeLog[]; listeners?: Record<string, string[]>; patch?: RuntimePatch }
+export interface EggyScroll { id: string; position: number; time: number; attenuated: boolean }
+export interface EggyAnimation { node: string; time: number; open: boolean; token: number }
+export interface RuntimeFrame { actions?: {name:string; payload:unknown}[]; businessIds?: Record<string,string|number>; pageStack?: string[]; animation?: EggyAnimation; scrolls?: EggyScroll[]; scenes?: string[]; scene?: string; document: UIDocument; disabled: string[]; logs: RuntimeLog[]; listeners?: Record<string, string[]>; patch?: RuntimePatch }
 export type RuntimeUpdate = RuntimeFrame | (Omit<RuntimeFrame, 'document' | 'patch'> & { patch: RuntimePatch });
 type RuntimeResult<T> = Result<T> & { logs?: RuntimeLog[] };
 export const mouseEvents = ['MouseEnter', 'MouseLeave', 'MouseMoved', 'MouseWheelForward', 'MouseWheelBackward', 'InputBegan', 'InputChanged', 'InputEnded'] as const;
 export type MouseEventName = typeof mouseEvents[number];
 export type RuntimeInputMode = 'pc' | 'mobile';
 export const dragEvents = ['DragStart', 'DragContinue', 'DragEnd'] as const;
-export type RuntimeCommand = { type: 'drag'; node: string; event: typeof dragEvents[number]; position?: UDim2; x: number; y: number } | { type: 'mouse'; node: string; event: MouseEventName; x: number; y: number; dx: number; dy: number; button: number; wheel?: boolean; cancelled?: boolean; touch?: boolean; hits?: string[] } | { type: 'event'; node: string } | { type: 'show' | 'hide' } | { type: 'set'; node: string; property: string; value: PropertyValue };
+export type RuntimeCommand = { listOffsets?: {id: string; position: number}[] } & Command;
+type Command = { type: 'animationEnd'; token: number } | { type: 'viewport'; width: number; height: number } | { type: 'scene'; name: string } | { type: 'drag'; node: string; event: typeof dragEvents[number]; position?: UDim2; x: number; y: number } | { type: 'mouse'; node: string; event: MouseEventName; x: number; y: number; dx: number; dy: number; button: number; wheel?: boolean; cancelled?: boolean; touch?: boolean; hits?: string[] } | { type: 'event'; node: string } | { type: 'show' | 'hide' } | { type: 'set'; node: string; property: string; value: PropertyValue };
 export interface RuntimeAPI {
   start(document: UIDocument): Promise<RuntimeResult<{ session: string; frame: RuntimeFrame }>>;
   command(session: string, command: RuntimeCommand): Promise<RuntimeResult<RuntimeUpdate>>;

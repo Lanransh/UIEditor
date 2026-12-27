@@ -11,7 +11,7 @@ import { makePresentation } from './mini/presentation';
 import { allNodes, findNode, miniExportPresentation, type UIDocument, type UINode } from '../src/shared/uiDocument';
 import { createProject, describeError, openProject, RecentProjects } from './projects';
 import type { Project, Result, RecentProjectView } from '../src/shared/project';
-import { readDocument, writeDocument, safeFileName, listDocumentAssets, openDocumentAsset, moveDocumentAsset, deleteDocumentAsset, listTemplateFolders, templateFolderPath, documentAssetDirectory, documentBundlePath, saveDocumentBundle, checkPermanentDocument } from './documents';
+import { caseFile, readDocument, writeDocument, safeFileName, listDocumentAssets, openDocumentAsset, moveDocumentAsset, deleteDocumentAsset, listTemplateFolders, templateFolderPath, documentAssetDirectory, documentBundlePath, saveDocumentBundle, checkPermanentDocument } from './documents';
 import { projectStrategy, robloxStrategy } from '../src/editor/roblox';
 import { PlayManager } from './play';
 import { adaptedDocument } from '../src/editor/eggyAdapt';
@@ -26,6 +26,7 @@ import { executeCode, getCodeAdapter } from './code-executor';
 import { openInterface, saveInterface, fileVersion } from './automation-files';
 import { createCodexMcpSettingsStore } from './codex-mcp-settings.cjs';
 import { createCursorMcpSettingsStore } from './cursor-mcp-settings.cjs';
+import { preflightEggy } from './runtime/eggy';
 import { skinLibrary, prepareSkinSave } from './skins';
 import { changeStyle, readStyles } from './project-styles';
 import { checkReferences, type SkinRender } from '../src/shared/skinBinding';
@@ -483,6 +484,18 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         }
         case 'file:list': return reader.listDocuments(argument ?? {});
         case 'file:eggy-export': return reader.eggyDocuments(argument);
+        case 'file:eggy-tests': {
+          const path = documentPath, project = activeProject;
+          if (!path || project?.manifest.mode !== 'eggy' || !(await listDocumentAssets(project.path)).some(a => a.path === path))
+            throw Error('仅支持本工程已保存的蛋仔界面');
+          const document = await readDocument(path,'eggy');
+          if (document.id !== argument.documentId || project !== activeProject || path !== documentPath) throw Error('页面已变化');
+          const result = await caseFile(path,document,argument.action === 'saveTests' ? argument : undefined);
+          if (argument.action !== 'runTest') return result;
+          const entry = result.file?.cases.find(c => c.name === argument.caseName);
+          if (!entry) throw Error('没有此测试用例');
+          return play.runCase(project.manifest.id,document.id,entry);
+        }
         case 'file:new': if (!automationReady) throw new Error('请先打开工程。'); documentPath = null; return null;
         case 'file:save': {
           if (!activeProject || !automationReady) throw new Error('请先打开工程。');
@@ -516,7 +529,14 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       try {
         const value = instance ? await instance.manager.start(project.manifest.mode, instance.snapshot.document,
           async () => instance.snapshot.assets, async () => instance.snapshot.skins) : await runtimeManager.start(project.manifest.mode, document, () => new ImageAssetStore(runtime, project.path, permanentImages).list(),
-          project.manifest.mode === 'eggy' ? renderBindings : undefined);
+          project.manifest.mode === 'eggy' ? renderBindings : undefined,
+          project.manifest.mode === 'eggy' ? async name => {
+            const matches = (await listDocumentAssets(project.path)).filter(asset => asset.name === name);
+            if (matches.length !== 1 || activeProject !== project) throw Error('本工程页面缺失、重名或已切换 ' + name);
+            const document = await readDocument(matches[0].path, 'eggy');
+            if (document.name !== name) throw Error('文件与页面名称不一致 ' + name);
+            return { document, skins: await renderBindings(document) };
+          } : undefined);
         return { ok: true, value };
       } catch (error) { return { ok: false, error: describeError(error), logs: error instanceof RuntimeError ? error.logs : [] }; }
     });
@@ -766,6 +786,11 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       return project.path;
     }
     handle('eggy:target', () => eggyTarget(eggyWorkspace()));
+    handle('eggy:preflight', async input => {
+      eggyWorkspace();
+      await preflightEggy(runtimeDirectory, input);
+      return true;
+    });
     handle('eggy:receipts', target => skinReceipts(runtime, eggyWorkspace(), target as import('../src/shared/eggyExport').EggyTarget));
     handle('eggy:send', request => eggySend(eggyWorkspace(), imageStore(), request as import('../src/shared/eggyExport').EggyRequest, runtime));
     handle('project:export-mini', async input => {

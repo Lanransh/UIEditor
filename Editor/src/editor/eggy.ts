@@ -42,7 +42,8 @@ export const eggyNodes: Record<string, NodeDefinition> = {
   EUITextLabel: node(text), EUIRichTextLabel: node(richText), EUISimpleRichTextLabel: node(richText),
   EUIInputField: node({ ...text, Text: string(), PlaceHolderText: string('输入文字'), PlaceHolderTextColor: color('#808898') }),
   EUIClippingNode: node({ ...container, ClippingEnabled: bool(true), ClippingImage: string(), AlphaThreshold: number(.5, 0, 1), Inverted: bool() }, false),
-  EUIListView: node({ ...container, ClippingEnabled: bool(true), ScrollEnabled: bool(true), ScrollDirection: int(1, 1, 2), ItemsMargin: int(4) }),
+  EUIListView: node({ ...container, ClippingEnabled: bool(true), ScrollEnabled: bool(true), ScrollDirection: int(1, 1, 2), ItemsMargin: int(4),
+    BackgroundImage: string(), BackgroundOpacity: number(1, 0, 1), ListviewGravity: int(0, 0, 5), BounceEnabled: bool() }),
   EUIListLayout: node({ ...auto, Padding: vector(6, 6), Wraps: bool() }),
   EUIGridLayout: node({ ...auto, FillDirection: int(0, 0, 1), FillDirectionMaxCells: int(0, 0), CellSize: vector(80, 80, 1), CellPadding: vector(6, 6, 0) }),
   EUITableLayout: node({ ...container, AutoLayout: bool(true), MajorAxis: int(0, 0, 1), Padding: vector(6, 6, 0) }),
@@ -108,6 +109,10 @@ export function eggyLayout(parent: UINode, width: number, height: number) {
         if (vertical) { x += cross + gx; y = 0; } else { y += cross + gy; x = 0; }
         count = cross = 0;
       }
+    }
+    if (parent.className === 'EUIListView') {
+      if (vertical) x = (width - size.x) * (p.ListviewGravity === 1 ? 1 : p.ListviewGravity === 2 ? .5 : 0);
+      else y = (height - size.y) * (p.ListviewGravity === 4 ? 1 : p.ListviewGravity === 5 ? .5 : 0);
     }
     rects.set(child.id, { x, y, width: size.x, height: size.y, scale: 1 });
     if (vertical) y += size.y + gy; else x += size.x + gx;

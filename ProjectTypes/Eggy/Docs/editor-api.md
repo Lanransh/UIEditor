@@ -96,6 +96,9 @@ App 可在 `EUIImage.Image` 使用已获授权的小型 PNG 预览图（`data:im
 ## 运行时测试列表
 
 - 在运行副本中查询列表 ID。用 `uie.runtime.drag` 模拟手指滑动，例如从 `{x:0.5,y:0.9}` 拖到 `{x:0.5,y:0.1}`。坐标以节点左上角为原点，向下为正。起点必须落在可见目标或其子节点上。
+- 通过 `ui.nodes.setTemplates(listId, {headerId,rowId}, {[headerId]=1,[rowId]=2})` 关联列表外有尺寸的隐藏模板。用 `ui.nodes.getList(listId).templates` 读取 id、path、count。只重排时省略数量表，新关联默认 0，清空传空数组。先解除引用再删除模板。
+- 分段拖动用同一 id 发送 phase=down 和 from、move 和 to、up（可带 to），或 cancel。中途可截图。运行中用 `uie.runtime.control` 的 action=viewport 与 width、height 切换预设尺寸，action=scene 与 scene 重选场景。用诊断的 interaction 查看 scenes、scene、viewport、gesture。
+- `uie.debug.get_diagnostics` 的 layout 使用逻辑画布左上角原点，bounds 和 intersection 按 x、y、宽、高排列。文字溢出、裁剪、列表相交与按钮中心吞触是预览警告，旋转边界和实际字体需对照截图复核。
 - 用 `uie.runtime.scroll` 的 `to` 或 `delta` 直接定位已开启滚动的 EUIListView。纵向用 y，横向用 x，单位是内容像素。用返回的 position、range 或 `uie.debug.get_diagnostics` 的 `interaction.lists` 核对实际位置和范围。
 - `uie.runtime.click` 按 ID 触发逻辑。可见节点未开启 TouchEnabled 或已禁用时，返回 `dispatched=false` 和 `reason="disabled"`。验证玩家能否点到时，还需检查滚动后目标的位置、裁切和遮挡。
 

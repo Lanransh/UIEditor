@@ -29,6 +29,21 @@ content.properties.Size = { x: 300, y: 800 };
 list.children.push(content);
 panel.children.push(list);
 doc.root.children.push(open, inert, panel);
+const template = strategy.createNode('EUILayout');
+template.name = 'RowTemplate';
+template.properties.Size = { x: 210, y: 80 };
+template.properties.Visible = false;
+const lists = [4, 2].map((count, i) => {
+  const node = strategy.createNode('EUIListView');
+  node.name = 'Preview' + count;
+  Object.assign(node.properties, { Position: { x: 250 + i * 260, y: 850 }, Size: { x: 210, y: 350 } });
+  return node;
+});
+doc.root.children.push(template, ...lists);
+const blocker = strategy.createNode('EUILayout'), overflow = strategy.createNode('EUITextLabel');
+Object.assign(blocker.properties, {Position:open.properties.Position, Size:{x:220,y:100}, TouchEnabled:true, Opacity:0});
+Object.assign(overflow.properties, {Position:{x:1450,y:790}, Size:{x:30,y:16}, Text:'检测超长文字换行'});
+doc.root.children.push(blocker, overflow);
 const bytes = await readFile('src/assets/images/Placeholder.png');
 const preview = 'data:image/png;base64,' + bytes.toString('base64');
 const binding = { id: 'local', project: project.manifest.id,
@@ -46,7 +61,11 @@ for (const type of ['EUILoadingBar', 'EUIProgressTimer']) {
 }
 doc.scripts.integration = `local root = ...
 root:FindFirstChild("Open").OnClicked:Connect(function()
-    root:FindFirstChild("List", true).Visible = true
+    local list = root:FindFirstChild("List", true)
+    list.Visible = true
+    list:ScrollToItem(0, 0)
+    list:ScrollToPercent(25, 0, false)
+    assert(list:GetScrollPercent() == 25)
     root:FindFirstChild("Inert").NormalImage = "custom://changed"
 end)`;
 const directory = join(workspace, 'interfaces', doc.name);
@@ -68,6 +87,12 @@ try {
     return call(name, { sessionId, revision, ...args });
   };
   await act('document.open', { relativePath: 'Input/Input.json' });
+  const templates = await act('code.execute', { language: 'luau',
+    source: lists.map((n, i) => `ui.nodes.setTemplates("${n.id}", {"${template.id}"}, {["${template.id}"]=${i ? 2 : 4}})
+      assert(ui.nodes.getList("${n.id}").templates[1].path:find("RowTemplate"))`).join('\n') });
+  assert.ok(templates.success, templates.error);
+  const copies = page.getByTestId('ui-artboard').locator(`[data-template-source="${template.id}"]`);
+  assert.equal(await copies.count(), 6);
   const edited = await act('code.execute', { language: 'luau',
     source: `ui.nodes.setProperties("${open.id}", {PressImage="custom://new"})` });
   assert.ok(edited.success, edited.error);
@@ -75,7 +100,13 @@ try {
   const exported = (await prepareEggy(design, [], binding.project)).snapshot.root.children[0];
   assert.equal(exported.properties.PressImage, 'custom://new');
   assert.equal(design.root.children[0].eggyImages.NormalImage.preview, preview);
-  assert.ok((await act('runtime.control', { action: 'run' })).result.ok);
+  const started = await act('runtime.control', { action: 'run' });
+  assert.ok(started.result.ok);
+  assert.equal(await copies.count(), 0);
+  const diagnostics = await call('debug.get_diagnostics');
+  assert.ok(diagnostics.layout.issues.some((issue:any) => issue.type === 'blocked' && issue.nodeId === open.id && issue.other === blocker.id));
+  assert.ok(diagnostics.layout.issues.some((issue:any) => issue.type === 'textOverflow' && issue.nodeId === overflow.id));
+  assert.ok(!diagnostics.layout.issues.some((issue:any) => issue.nodeId === template.id));
   const background = (id: string) => page.getByTestId('ui-artboard').locator(`[data-eui-hit="${id}"]`)
     .evaluate(el => getComputedStyle(el).backgroundImage);
   assert.ok((await background(open.id)).includes(preview));
@@ -92,13 +123,25 @@ try {
     { action: 'click', id: open.id, dispatched: true },
     { action: 'scroll', id: list.id, to: { y: 100 } },
   ] });
-  const viewport = page.getByTestId('ui-artboard').locator('[data-eui-scroll]');
+  const viewport = page.getByTestId('ui-artboard').locator(`[data-node-id="${list.id}"] > [data-eui-scroll]`);
   await viewport.waitFor();
   assert.ok((await background(open.id)).includes(preview));
   assert.equal(await background(inert.id), 'none');
   await act('runtime.scroll', { id: list.id, to: { y: 0 } });
   assert.match((await act('runtime.drag', { id: list.id, phase: 'down' })).error, /EUI 拖动需要 from 和 to/);
-  assert.match((await act('runtime.drag', { id: list.id, targetId: open.id, from: { x: .5, y: .75 }, to: { x: .5, y: .25 } })).error, /不支持 phase、targetId 或 canvasTo/);
+  assert.match((await act('runtime.drag', { id: list.id, targetId: open.id, from: { x: .5, y: .75 }, to: { x: .5, y: .25 } })).error, /不支持 targetId 或 canvasTo/);
+  const down = { id: list.id, phase: 'down', from: { x: .5, y: .75 } };
+  const move = { id: list.id, phase: 'move', to: { x: .5, y: .5 } };
+  assert.match((await act('runtime.drag', move)).error, /先发送 down/);
+  assert.ok((await act('runtime.drag', down)).dispatched);
+  assert.match((await act('runtime.drag', down)).error, /已有活动手势/);
+  assert.match((await act('runtime.drag', { ...move, id: open.id })).error, /同一源/);
+  assert.equal((await act('runtime.drag', move)).position.y, 100);
+  assert.equal((await act('runtime.drag', move)).position.y, 100);
+  assert.equal((await act('runtime.drag', { id: list.id, phase: 'up' })).position.y, 100);
+  await act('runtime.drag', down);
+  assert.ok((await act('runtime.drag', { id: list.id, phase: 'cancel' })).dispatched);
+  await act('runtime.scroll', { id: list.id, to: { y: 0 } });
   const drag = await act('runtime.drag', { id: list.id, from: { x: .5, y: .75 }, to: { x: .5, y: .25 } });
   console.log({ inert: click.dispatched, batch: batch.success, scroll: batch.results[1]?.result?.position, drag: drag.position });
   assert.equal(click.dispatched, false);
@@ -107,6 +150,14 @@ try {
   assert.equal(batch.results[1].result.position.y, 100);
   assert.equal(drag.position.y, 200);
   assert.equal(await viewport.evaluate(el => el.scrollTop), 200);
+  const current = started.runtimeSessionId;
+  assert.ok(current);
+  for (const width of [2340, 1920]) {
+    const resized = await act('runtime.control', { action:'viewport', width, height:1080 });
+    assert.ok(resized.result?.ok, JSON.stringify(resized));
+    assert.equal(resized.runtimeSessionId, current);
+    assert.equal(await viewport.evaluate(el => el.scrollTop), 200);
+  }
   const box = (await viewport.boundingBox())!;
   await page.mouse.move(box.x + box.width * .75, box.y + box.height / 2);
   await page.mouse.down();

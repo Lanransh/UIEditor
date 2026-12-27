@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { UIDocument, UINode } from '../shared/uiDocument';
 import { allNodes, findNode } from '../shared/uiDocument';
+import { equal, executeRuntimeBatch } from '../shared/runtime-batch';
+import { itemId, type EggyCase } from '../shared/eggyCases';
 import { getNode, nodeTree } from '../shared/automation';
 import type { ImageAsset } from '../shared/imageAssets';
 import type { Point } from '../shared/runtime-mouse';
@@ -92,10 +94,34 @@ function Instance({ name, mode, projectId, document: design, assets }: Source) {
         lastError: [...logs].reverse().find(log => log.kind === 'error')?.message,
         capabilities: { click: true, pointer: mode !== 'mini', hover: mode === 'roblox', scroll: mode !== 'mini', key: false, type: false } };
     }
-    async function perform(action: string, args: any[]) {
+    async function perform(action: string, args: any[]): Promise<any> {
       const { frame, logs } = runtime.inspect(), doc = frame?.document ?? design;
       const [a, b, c] = args;
       switch (action) {
+        case 'runCase': {
+          if (!eggy || !frame) throw Error('需要蛋仔独立运行会话');
+          const entry = a as EggyCase;
+          if (entry.scene) checked(await runtime.configureEggy({type:'scene',name:entry.scene}));
+          const actions: NonNullable<typeof frame.actions> = [];
+          const steps = entry.steps.map(({item,...step}) => ({...step,id:item?.listId ?? step.id}));
+          const batch = await executeRuntimeBatch({steps}, async request => {
+            if (request.name === 'uie.debug.get_diagnostics') return runtime.inspect().interaction;
+            const {sessionId, revision, ...input} = request.arguments;
+            const action = request.name.split('.').at(-1);
+            const before = runtime.inspect().sequence;
+            const result = action === 'click' ? await perform('click',[input.id])
+              : checked(await runtime.mouse({...input,action} as import('../shared/runtime-mouse').MouseAction));
+            if (runtime.inspect().sequence !== before) actions.push(...runtime.inspect().frame?.actions ?? []);
+            return {...result,reason:result.reason ?? null,result:{ok:true}};
+          }, () => runtime.inspect().frame, () => {}, () => runtime.inspect().interaction, index => {
+            const item = entry.steps[index].item;
+            return item && itemId(runtime.inspect().frame!,item);
+          });
+          const counts = (entry.expectedActions ?? []).map(expected => ({...expected,
+            actual:actions.filter(action => action.name === expected.name && equal(action.payload,expected.payload)).length}));
+          return {...batch,name:entry.name, actions, counts, logs:runtime.inspect().logs,
+            success:batch.success && counts.every(c => c.count === c.actual)};
+        }
         case 'cancelInput':
           if (pointer.current) { pointer.current = null; setPressed(undefined); await runtime.cancelMouse(); }
           return true;
@@ -142,7 +168,7 @@ function Instance({ name, mode, projectId, document: design, assets }: Source) {
         const visible = (n: UINode): boolean => (n.className === 'ScreenGui' ? !!n.properties.Enabled : n.properties.Visible !== false)
           && (n.id === a || n.children.some(visible));
         if (!visible(doc.root)) return { dispatched: false, reason: 'hidden' };
-        if (frame.disabled.includes(a) || (eggy && !node.properties.TouchEnabled)) return { dispatched: false, reason: 'disabled' };
+        if (frame.animation || frame.disabled.includes(a) || (eggy && !node.properties.TouchEnabled)) return { dispatched: false, reason: 'disabled' };
         checked(await runtime.activate(a));
         return { dispatched: true, hit: a };
       }

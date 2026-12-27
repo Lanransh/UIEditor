@@ -2,7 +2,8 @@ import type { ProjectManifest } from '../src/shared/project';
 import { readFile, writeFile, mkdir, rename, unlink, stat, readdir, copyFile, lstat, rmdir, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { dirname, basename, join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { eggyCases } from '../src/shared/eggyCases';
 import { projectStrategy } from '../src/editor/roblox';
 import { allNodes, type UIDocument } from '../src/shared/uiDocument';
 import type { DocumentAsset, DocumentLibrary } from '../src/shared/documents';
@@ -22,7 +23,7 @@ export async function listDocumentAssets(rootPath: string, library: DocumentLibr
     for (const entry of entries) {
       const path = join(directory, entry.name);
       if (entry.isDirectory()) assets.push(...await collect(path));
-      else if (entry.isFile() && entry.name.toLowerCase().endsWith('.json')) {
+      else if (entry.isFile() && entry.name.toLowerCase().endsWith('.json') && !entry.name.toLowerCase().endsWith('.tests.json')) {
         assets.push({ name: documentStem(entry.name), path });
       }
     }
@@ -145,6 +146,10 @@ export async function saveDocumentBundle(path: string, source: unknown, commitSk
   if (!sameCase && await lstat(directory).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return false; throw error; })) throw new Error('已有同名 UI 目录，请使用其他名称。');
   const oldFiles = [path, ...Object.values(documentScriptPaths(path))];
   const newFiles = [target, ...Object.values(documentScriptPaths(target))];
+  if (document.format === 'eggy-ui' && await fileInfo(documentStem(path) + '.tests.json')) {
+    oldFiles.push(documentStem(path) + '.tests.json');
+    newFiles.push(documentStem(target) + '.tests.json');
+  }
   for (const file of oldFiles) await fileInfo(file);
   for (const file of newFiles) {
     const oldLocation = join(oldDirectory, basename(file));
@@ -167,6 +172,31 @@ export async function saveDocumentBundle(path: string, source: unknown, commitSk
     throw error;
   }
 }
+export async function caseFile(path:string, doc:UIDocument, update?: {base:string; file:unknown}) {
+  const file = documentStem(path) + '.tests.json';
+  const read = async () => {
+    const info = await fileInfo(file);
+    if (!info) return {base:'missing',file:null};
+    if (info.size > 1024*1024) throw Error('测试文件超过 1 MiB');
+    const raw = await readFile(file,'utf8');
+    try {
+      return {base:createHash('sha256').update(raw).digest('hex'),file:eggyCases(JSON.parse(raw),doc)};
+    } catch (error) { throw Error(basename(file) + ' 无效，已保留原件 ' + String(error)); }
+  };
+  const old = await read();
+  if (!update) return old;
+  if (old.base !== update.base) throw Error('测试文件版本冲突，请重新读取');
+  const raw = JSON.stringify(eggyCases(update.file,doc),null,2) + '\n';
+  if (Buffer.byteLength(raw) > 1024*1024) throw Error('测试文件超过 1 MiB');
+  const tmp = file + '.' + randomUUID() + '.tmp';
+  await writeFile(tmp,raw,{flag:'wx'});
+  try {
+    if ((await read()).base !== old.base) throw Error('测试文件版本冲突，请重新读取');
+    await rename(tmp,file);
+  } catch (error) { await unlink(tmp); throw error; }
+  return read();
+}
+
 export function documentScriptPaths(path: string) {
   const stem = documentStem(path);
   return { source: `${stem}.view.luau`, integration: `${stem}.example.luau` };

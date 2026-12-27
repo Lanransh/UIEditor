@@ -33,7 +33,9 @@ export function getNode(document: UIDocument, args: Record<string, unknown>): un
       if (remaining) children.push(visit(child, remaining - 1));
       else { ++count; children.push(nodeSummary(document.root, child, args.compact === true)); }
     }
-    return { ...(nodeSummary(document.root, node, args.compact === true) as object), properties: node.properties, ...(node.imageAssetId ? { imageAssetId: node.imageAssetId } : {}), children, ...(children.length < node.children.length ? { truncated: true, omittedChildren: node.children.length - children.length } : {}) };
+    return { ...(nodeSummary(document.root, node, args.compact === true) as object), properties: node.properties,
+      ...(node.eggyList ? { eggyList: node.eggyList } : {}),
+      ...(node.imageAssetId ? { imageAssetId: node.imageAssetId } : {}), children, ...(children.length < node.children.length ? { truncated: true, omittedChildren: node.children.length - children.length } : {}) };
   };
   return visit(node, depth);
 }
