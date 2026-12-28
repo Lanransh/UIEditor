@@ -1,6 +1,6 @@
 # 运行、输入与截图
 
-调用前确认处于编辑态。NodeRef 使用唯一名称或当前节点句柄。Point 为画布设计像素 {x,y}。平台能力以 editor.project.capabilities().runtime 为准，Mini 只支持节点激活。普通截图自动压缩，精确比色指定 png。
+调用前确认处于编辑态。NodeRef 使用唯一名称或当前节点句柄。Point 为画布设计像素 {x,y}。平台能力以 editor.project.capabilities().runtime 为准，Mini 节点激活与实际指针命中要分别验证。列表拖动检查偏移和误触，键盘输入查当前实例能力。普通截图自动压缩，精确比色指定 png。
 
 ```lua
 local u=editor.ui

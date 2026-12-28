@@ -104,10 +104,10 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     const recent = new RecentProjects(runtime);
     const typesRoot = projectTypesRoot(app.isPackaged, app.getAppPath(), process.execPath);
     const types = discoverProjectTypes(typesRoot);
-    const stylesRoot = (mode: 'eggy' | 'roblox') => templateStylesDirectory(app.isPackaged, app.getAppPath(), process.execPath, mode);
+    const stylesRoot = (mode: 'mini' | 'eggy' | 'roblox') => templateStylesDirectory(app.isPackaged, app.getAppPath(), process.execPath, mode);
     function styleMode(value: unknown) {
       if (value === undefined || value === 'roblox') return 'roblox';
-      if (value === 'eggy') return 'eggy';
+      if (value === 'eggy' || value === 'mini') return value;
       throw new Error('不支持此风格库类型。');
     }
     let activeProject: Project | null = null;
@@ -434,7 +434,8 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       const instance = play.sender(event);
       if (instance && input.operation === 'play:load') {
         const { project, document, assets } = instance.snapshot;
-        return { name: instance.name, mode: project.manifest.mode, projectId: project.manifest.id, document, assets };
+        return { name: instance.name, mode: project.manifest.mode, projectId: project.manifest.id, document, assets,
+          miniImages: project.manifest.mode === 'mini' ? instance.snapshot.skins : undefined };
       }
       if (instance && input.operation === 'play:ready') return instance.pending?.id === 'ready' && instance.pending.finish();
       const preview = previews.get(event.sender);
@@ -659,7 +660,13 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       const assetRead = ['images:skins', 'images:skin-images', 'images:skin', 'project:list-types', 'images:list', 'images:folders', 'document:list-assets', 'document:preview-asset', 'project:list-styles', 'project:preview-style'].includes(channel);
       ipcMain.handle(channel, async (event, argument): Promise<Result<T>> => {
         const instance = play.sender(event);
-        if (instance && channel === 'images:skin-images') return { ok: true, value: instance.snapshot.skins as T };
+        if (instance && channel === 'images:skin-images') {
+          const {project,assets,skins} = instance.snapshot;
+          // The initial snapshot does not include pages opened by FX.Preview.
+          if (project.manifest.mode !== 'mini') return { ok: true, value: skins as T };
+          try { return { ok: true, value: await renderBindings(argument,assets,project.path,'mini') as T }; }
+          catch (error) { return { ok: false, error: describeError(error) }; }
+        }
         if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== source) return { ok: false, error: '无效的操作来源。' };
         if (!assetRead && busy) return { ok: false, error: '正在处理工程，请稍后重试。' };
         if (!assetRead) busy = true;
@@ -719,11 +726,10 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('模板来源无效。');
         const value = input as Record<string, unknown>;
         if (value.kind === 'recent' && Object.keys(value).every(key => ['kind', 'path'].includes(key))) source = await recent.resolveRecent(value.path);
-        else if ((value.kind === 'style' || value.kind === 'eggy') && Object.keys(value).every(key => ['kind', 'id'].includes(key))) {
-          mode = value.kind === 'eggy' ? 'eggy' : 'roblox';
+        else if ((value.kind === 'mini' || value.kind === 'style' || value.kind === 'eggy') && Object.keys(value).every(key => ['kind', 'id'].includes(key))) {
+          mode = value.kind === 'style' ? 'roblox' : value.kind;
           if (mode === 'roblox' || value.id !== undefined) style = styleDirectory(stylesRoot(mode), value.id);
         }
-        else if (value.kind === 'mini' && Object.keys(value).length === 1) mode = value.kind;
         else throw new Error('模板来源无效；模板风格与历史工程克隆不能同时使用。');
       }
       const parent = await pick('选择父文件夹 — 将自动创建 UIEditorWorkspace');

@@ -11,6 +11,11 @@ const tiles: ImageAsset[] = [{ id: studId, platform: 'eggy', library: 'permanent
 
 export function StyleArt({ document, skins, assets = tiles }: { document: UIDocument; skins?: Skin[]; assets?: ImageAsset[] }) {
   const strategy = projectStrategy('roblox');
+  if (document.format !== 'eggy-ui' && skins) {
+    const skinDrafts = skins.map(skin => ({skin,base:null}));
+    return <DocumentPreview isolated document={{...document,skinDrafts}} strategy={projectStrategy('mini')}
+      imageAssets={tiles.map(tile => ({...tile,id:'builtin:roblox:stud'}))} />;
+  }
   if (document.format !== 'eggy-ui') return <DocumentPreview document={document} strategy={strategy} />;
   return <EggyPreview assets={assets} canvas={document.canvas} root={document.root} renderLayer={(node, field, rect) => {
     const binding = node.skinBinding;

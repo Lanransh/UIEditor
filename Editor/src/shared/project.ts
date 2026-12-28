@@ -42,8 +42,8 @@ export interface TemplateStylePreview {
   templates: { path: string; document: UIDocument }[];
 }
 
-export type StyleMode = 'roblox' | 'eggy';
-export type CreateProjectSource = { kind: 'mini' } | { kind: 'eggy'; id?: string } | { kind: 'style'; id: string } | { kind: 'recent'; path: string };
+export type StyleMode = ProjectManifest['mode'];
+export type CreateProjectSource = { kind: 'mini'; id?: string } | { kind: 'eggy'; id?: string } | { kind: 'style'; id: string } | { kind: 'recent'; path: string };
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 

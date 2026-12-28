@@ -11,10 +11,10 @@ AI 制作交互界面时，按制作指南自动执行适用的交互测试，�
 - 按用途设置文字节点的 `IsAutoSize`。固定区域内的标题、按钮、倒计时、奖励数值等动态文字用 `SHRINK`，固定宽度的多行说明用 `HEIGHT`，宽高均可自由扩展的提示用 `BOTH`，固定大小的符号和装饰文字用 `NONE`。交付前按[文字自适应与验收](Docs/ui-authoring.md#文字自适应与验收)检查最长预期文案。
 - 新建或修改动态列表时，先读[动态列表制作规范](Docs/ui-authoring.md#动态列表制作规范)。每种重复条目只做一个隐藏模板，用原生布局控制列数和换行，按业务数据生成并验证。
 - 制作可滚动 UIList 时，保留列表容器的触摸响应。条目根、隐藏模板及全部后代的导出值必须同时满足 `IsNotifyEventStop=false`、`IsTouchEventBlocked=false`、`ClickPass=false`。按[列表拖拽验收](Docs/ui-authoring.md#列表拖拽验收)分别从卡片背景、文字、按钮起拖，确认能滚动且不误触，轻点可用按钮只触发一次。
-- Mini 工程从空白工作区开始，不使用也不复制 Roblox、蛋仔的模板风格、平台文档或本地技能，不套用其他平台的节点和运行规则。
+- Mini 支持空白工程和本平台的多彩棋格风格。先查 styles/Game-DESIGN.md 和 styles/templates/（存在时）。通过 uie.docs.read 读取 skills/mini-ui-authoring/SKILL.md，按原版截图、素材与实际节点逐项验收。不套用其他平台的运行规则。
 - 通过 `uie.execute` 先核对 `editor.project.capabilities()` 返回的当前能力与限制，再按实际接口制作和预览。外层脚本使用 Lua 5.4，旧 Luau 制作片段传给 `editor.ui:author(source)`。运行预览使用 Lua 5.4，普通按钮由 Click 事件触发。
 - 制作与预览先读 [Mini UI 制作指南](Docs/ui-authoring.md)。装饰默认使用可编辑皮肤，包括整页背景、弹窗底板、标题栏、卡片、按钮、进度槽和多层装饰。先查项目样式和已有皮肤，同款共享，缺少时新建。不要只给按钮绑皮肤，也不要在界面树里重复拼装饰图层。
-- 新界面用 `editor.ui:setImage(key,source)` 登记图片，再用 `node:setImage(key)` 选择静态底图。普通图片与程序贴图的英文 Key 不得重名。Mini 仅支持静态底图，动态取图需另行验证。
+- 新界面用 `editor.ui:setImage(key,source)` 登记图片，再用 `node:setImage(key)` 选择静态底图。普通图片与程序贴图的英文 Key 不得重名。预览脚本可用 node.Icon 切换本页已登记的图片 Key，客户端资源路径需另验。
 - 以下为兼容制作片段。工程皮肤使用 ui-skin v1。先查项目样式与 ui.skins.list，Frame、ImageLabel、ImageButton、TextButton 只用一张底图，调用 `ui.skins.bind(id, skin.id, {{key="base", imageId=imageId}})`。不填写 field，保留动态文字、动作和子节点。图片用途通过 `ui.skins.setRole(id, "icon")` 设置，传 nil 清除。先 dryRun，再提交并用 editor.images.preview 和整屏截图复查。
 - `ui.skins.getBindings(skinId)` 的每条引用仅在 `sizeAvailable` 为真时提供像素尺寸 `size.x`、`size.y`。脚本修改界面节点属性或层级后，工作副本尺寸暂不可用，提交后重新查询。
 - Mini 导出维护节点、贴图、View、共享 CUIView 和框架加载登记。客户端业务组件、入口和玩家注册由游戏项目维护。`mini-node-batches.json` 保存导出批次和节点编号映射，随工程共享。

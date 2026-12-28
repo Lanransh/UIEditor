@@ -25,7 +25,7 @@ export const miniAutomation: AutomationCapabilities = {
     language: 'lua', version: '5.4', actions: ['run', 'stop', 'reset'], event: 'Click',
     mouseEvents: [], dragEvents: [], mouseTools: ['uie.runtime.scroll','uie.runtime.drag'], mouseCoordinates: 'UIList: normalized local drag, canvasTo in pixels, interaction.lists in content pixels',
     clickableNodeTypes: ['TextButton', 'ImageButton'], scripts: ['source', 'integration'],
-    api: ['FX.Class','CUIView','FX.Loader:Here(root,path)','FX.Loader:PlayerGui(name)', 'node:WaitForChild(name)', 'node:FindFirstChild(name)', 'node.Visible', 'node.Title', 'button.Enabled', 'button.Click:Connect(callback)', 'connection:Disconnect()', 'node:Clone()', 'node.Parent', 'node:Destroy()', 'list:SetVirtual(template)', 'list:SetVirtualItemNum(count)', 'list.NotifyItemRegister', 'list.NotifyItemRefresh'],
+    api: ['FX.Class','CUIView','FX.Loader:Here(root,path)','FX.Loader:PlayerGui(name)', 'node:WaitForChild(name)', 'node:FindFirstChild(name)', 'node.Visible', 'node.Title', 'node.Position / node.Size = Vector2.new(x,y) (preview pixels)', 'node.FillColor = {r,g,b,a} (preview bytes)', 'node.Icon = registered page image key (preview)', 'button.Enabled', 'button.Click:Connect(callback)', 'connection:Disconnect()', 'node:Clone()', 'node.Parent', 'node:Destroy()', 'list:SetVirtual(template)', 'list:SetVirtualItemNum(count)', 'list.NotifyItemRegister', 'list.NotifyItemRefresh'],
   },
 };
 export function getCapabilities(strategy: ProjectStrategy, args: Record<string, unknown> = {}) {

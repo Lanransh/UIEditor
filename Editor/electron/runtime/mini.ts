@@ -19,6 +19,7 @@ const strategy = projectStrategy('mini');
 const button = (node: UINode) => ['TextButton', 'ImageButton'].includes(node.className);
 interface Preview {
   nodes: { index:number; source:number; parent?:number; name:string; visible:boolean; enabled:boolean; text?:string; icon?:string;
+    position?:Vector2; size?:Vector2; fill?:number[];
     template?:number; logical?:number; total?:number; dirty?:boolean; dx?:number }[];
   scenes:string[]; scene?:string; animating:boolean; accepting:boolean;
   logs: string[] | Record<string, never>;
@@ -109,8 +110,18 @@ class MiniSession extends LuaWorkerSession {
     const result = structuredClone(this.frame);
     result.logs = logs;
     result.mini = {...top.frame.mini!,opened:[this,...this.stack].filter(s => s.frame.document.root.properties.Enabled).map(s => s.frame.document.name)};
+    const usedKeys = new Set(result.document.root.imageResources?.map(item => item.key));
     for (const layer of this.stack) {
       const doc = structuredClone(layer.frame.document), prefix = layer.id+'/';
+      // A composed preview has one resource table. Remap only the cloned page.
+      const keys = new Map<string,string>();
+      for (const image of doc.root.imageResources ?? []) {
+        let key = image.key;
+        while (usedKeys.has(key)) key = 'Modal_' + key;
+        usedKeys.add(key);
+        keys.set(image.key,key);
+        (result.document.root.imageResources ??= []).push({...image,key});
+      }
       const modal = strategy.createNode('Frame');
       modal.name = doc.name;
       modal.id = prefix+doc.root.id;
@@ -118,6 +129,9 @@ class MiniSession extends LuaWorkerSession {
       modal.children = doc.root.children;
       for (const node of allNodes(doc.root)) {
         node.id = prefix+node.id;
+        if (node.imageFields) for (const [field,key] of Object.entries(node.imageFields)) {
+          node.imageFields[field] = keys.get(key) ?? key;
+        }
         if (node.miniList) node.miniList = {templateNodeIds:node.miniList.templateNodeIds.map(id => prefix+id)};
       }
       result.disabled.push(...allNodes(result.document.root).filter(button).map(n => n.id),...layer.frame.disabled.map(id => prefix+id));
@@ -222,6 +236,7 @@ class MiniSession extends LuaWorkerSession {
     const disabled:string[] = [], nodes = new Map<number,UINode>();
     const indices = new Map<string,number>();
     const logical = new Map<number,number[]>();
+    const skinSources: Record<string,string> = {};
     for (const row of result.nodes) {
       const source = this.originals[row.source-1];
       const id = row.index === row.source ? source.id : 'mini:'+row.index;
@@ -229,6 +244,20 @@ class MiniSession extends LuaWorkerSession {
       if (indices.has(id)) throw Error('Mini 运行节点 ID 冲突');
       indices.set(id,row.index);
       nodes.set(row.index,node);
+      if (source.skinBinding && id !== source.id) skinSources[id] = source.id;
+      for (const [key, value] of [['Position',row.position],['Size',row.size]] as const) {
+        if (value === undefined) continue;
+        if (!(key in node.properties) || !Number.isFinite(value.x) || !Number.isFinite(value.y))
+          throw Error(node.name+' '+key+' 需要有限的 x、y 像素值');
+        node.properties[key] = dim2(value.x,value.y);
+      }
+      if (row.fill !== undefined) {
+        const rgba = row.fill;
+        if (!Array.isArray(rgba) || rgba.length !== 4 || !rgba.every(v => Number.isInteger(v) && v >= 0 && v <= 255))
+          throw Error(node.name+' FillColor 需要四个 0–255 的 RGBA 整数');
+        node.properties.BackgroundColor3 = '#'+rgba.slice(0,3).map(v => v.toString(16).padStart(2,'0')).join('').toUpperCase();
+        node.properties.BackgroundTransparency = 1-rgba[3]/255;
+      }
       if (row.dx && node.properties.Position) {
         const pos = node.properties.Position as import('../../src/shared/uiDocument').UDim2;
         node.properties.Position = {...pos,x:{...pos.x,offset:pos.x.offset+row.dx}};
@@ -247,8 +276,17 @@ class MiniSession extends LuaWorkerSession {
         node.properties.Text = row.text;
       }
       if (row.icon !== undefined && row.icon !== source.properties.Image) {
-        node.properties.Image = row.icon;
+        const image = nodes.get(1)?.imageResources?.find(item => item.key === row.icon);
+        delete node.imageFields;
         delete node.imageAssetId;
+        delete node.skinBinding;
+        if ('Image' in node.properties) node.properties.Image = image ? '' : row.icon;
+        else if (!image && row.icon) throw Error(node.name+' 未登记的图片 Key '+row.icon);
+        if (image) {
+          const field = 'Image' in node.properties ? 'Image' : 'base';
+          node.imageFields = {[field]:image.key};
+          if (field === 'Image' && image.kind === 'image') node.imageAssetId = image.assetId;
+        }
       }
     }
     const document = strategy.validate({...this.frame.document,root:nodes.get(1)});
@@ -305,6 +343,7 @@ class MiniSession extends LuaWorkerSession {
     }
     if (!result.accepting) this.motion.clear();
     frame.mini = {scenes:Object.values(result.scenes),scene:result.scene,accepting:result.accepting,animating:result.animating || this.motion.size > 0};
+    if (Object.keys(skinSources).length) frame.mini.skinSources = skinSources;
     this.indices = indices;
     if (refresh.length) {
       const updated = await this.request({type:'populate',lists:refresh},true);

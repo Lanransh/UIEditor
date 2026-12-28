@@ -1,0 +1,256 @@
+{
+  "format": "ui-skin",
+  "version": 1,
+  "id": "checker-muted",
+  "name": "多彩棋格 按钮 灰绿",
+  "size": {
+    "width": 338,
+    "height": 96
+  },
+  "images": [
+    {
+      "id": "normal",
+      "name": "底图",
+      "root": {
+        "id": "surface",
+        "className": "Frame",
+        "name": "底板",
+        "properties": {
+          "AutoLocalize": true,
+          "AnchorPoint": {
+            "x": 0,
+            "y": 0
+          },
+          "Rotation": 0,
+          "Visible": true,
+          "ZIndex": 1,
+          "LayoutOrder": 0,
+          "BackgroundColor3": "#638079",
+          "ClipsDescendants": true,
+          "Position": {
+            "x": {
+              "scale": 0,
+              "offset": 4
+            },
+            "y": {
+              "scale": 0,
+              "offset": 4
+            }
+          },
+          "Size": {
+            "x": {
+              "scale": 1,
+              "offset": -8
+            },
+            "y": {
+              "scale": 1,
+              "offset": -8
+            }
+          },
+          "BackgroundTransparency": 0
+        },
+        "children": [
+          {
+            "id": "curve",
+            "className": "UICorner",
+            "name": "圆角",
+            "properties": {
+              "CornerRadius": {
+                "scale": 0,
+                "offset": 12
+              }
+            },
+            "children": []
+          },
+          {
+            "id": "border",
+            "className": "UIStroke",
+            "name": "轮廓",
+            "properties": {
+              "Color": "#101010",
+              "Thickness": 4,
+              "Transparency": 0,
+              "Enabled": true
+            },
+            "children": []
+          },
+          {
+            "id": "tile",
+            "className": "ImageLabel",
+            "name": "棋格",
+            "properties": {
+              "AutoLocalize": true,
+              "AnchorPoint": {
+                "x": 0,
+                "y": 0
+              },
+              "Rotation": 0,
+              "Visible": true,
+              "ZIndex": 1,
+              "LayoutOrder": 0,
+              "BackgroundColor3": "#ffffff",
+              "ClipsDescendants": false,
+              "ImageColor3": "#ffffff",
+              "Position": {
+                "x": {
+                  "scale": 0,
+                  "offset": 0
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 0
+                }
+              },
+              "Size": {
+                "x": {
+                  "scale": 1,
+                  "offset": 0
+                },
+                "y": {
+                  "scale": 1,
+                  "offset": 0
+                }
+              },
+              "BackgroundTransparency": 1,
+              "Image": "",
+              "ImageTransparency": 0.24,
+              "ScaleType": "Tile",
+              "TileSize": {
+                "x": {
+                  "scale": 0,
+                  "offset": 40
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 40
+                }
+              }
+            },
+            "children": [
+              {
+                "id": "tilecurve",
+                "className": "UICorner",
+                "name": "圆角",
+                "properties": {
+                  "CornerRadius": {
+                    "scale": 0,
+                    "offset": 12
+                  }
+                },
+                "children": []
+              }
+            ],
+            "imageAssetId": "builtin:roblox:stud"
+          },
+          {
+            "id": "light",
+            "className": "Frame",
+            "name": "高光",
+            "properties": {
+              "AutoLocalize": true,
+              "AnchorPoint": {
+                "x": 0,
+                "y": 0
+              },
+              "Rotation": 0,
+              "Visible": true,
+              "ZIndex": 1,
+              "LayoutOrder": 0,
+              "BackgroundColor3": "#ffffff",
+              "ClipsDescendants": false,
+              "Position": {
+                "x": {
+                  "scale": 0,
+                  "offset": 12
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 0
+                }
+              },
+              "Size": {
+                "x": {
+                  "scale": 1,
+                  "offset": -24
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 3
+                }
+              },
+              "BackgroundTransparency": 0.58
+            },
+            "children": []
+          },
+          {
+            "id": "edge",
+            "className": "Frame",
+            "name": "压边",
+            "properties": {
+              "AutoLocalize": true,
+              "AnchorPoint": {
+                "x": 0,
+                "y": 0
+              },
+              "Rotation": 0,
+              "Visible": true,
+              "ZIndex": 1,
+              "LayoutOrder": 0,
+              "BackgroundColor3": "#415f55",
+              "ClipsDescendants": false,
+              "Position": {
+                "x": {
+                  "scale": 0,
+                  "offset": 0
+                },
+                "y": {
+                  "scale": 1,
+                  "offset": -24
+                }
+              },
+              "Size": {
+                "x": {
+                  "scale": 1,
+                  "offset": 0
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 24
+                }
+              },
+              "BackgroundTransparency": 0.35
+            },
+            "children": [
+              {
+                "id": "edgeCurve",
+                "className": "UICorner",
+                "name": "压边圆角",
+                "properties": {
+                  "CornerRadius": {
+                    "scale": 0,
+                    "offset": 12
+                  }
+                },
+                "children": []
+              },
+              {
+                "id": "edgeGradient",
+                "className": "UIGradient",
+                "name": "下沿渐变",
+                "properties": {
+                  "ColorStart": "#ffffff",
+                  "ColorEnd": "#ffffff",
+                  "TransparencyStart": 1,
+                  "TransparencyEnd": 0,
+                  "Rotation": 90,
+                  "Enabled": true
+                },
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

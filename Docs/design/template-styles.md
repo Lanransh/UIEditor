@@ -4,11 +4,11 @@
 
 MCP 随包文档由 ai-docs/ 的通用规则、公共技能，以及 ProjectTypes/<平台>/ 的平台规范、指南共同维护，覆盖平台节点、脚本语言、展示与业务接入合同、MCP 制作及验证流程。
 风格包维护视觉规范、模板、资源和可选专项技能；不提供工程规则文件。
-模板风格选择适用于 Roblox 和蛋仔派对 SE 工程。Mini 工程从空白工作区开始。
+三个平台均可选择空白工程或本平台的模板风格。Mini 多彩棋格包含一个可拆分的奖励窗口参考和 12 张可编辑皮肤，模板保留独立标题、关闭、卡片、进度和操作节点。已有工程不会自动导入画风。
 
 所有新工程，包括空白和历史模板克隆工程，都拥有工作区根目录：`AGENTS.md` 保存通用规则，`AGENTS.PROJECT.md` 保存当前工程类型的平台规范。规则只分这两层，不再生成按具体工程维护的补充入口文件。
 Roblox 的平台规范指向 Docs/Roblox.md 和来自 ai-docs/skills/ 的技能；工程将技能安装到 .agents/skills/，保留参考文件的相对路径。
-蛋仔的平台规范指向 [Docs/Eggy.md](../../ProjectTypes/Eggy/Docs/Eggy.md) 及其配套的制作、编码、展示接入和中文文案规范，日常制作无需安装外部技能。Mini 的平台规范记录空白工程、运行预览和导出边界，不安装 Roblox 或蛋仔规则。
+蛋仔的平台规范指向 [Docs/Eggy.md](../../ProjectTypes/Eggy/Docs/Eggy.md) 及其配套的制作、编码、展示接入和中文文案规范，日常制作无需安装外部技能。Mini 的平台规范记录工程画风、运行预览和导出边界，不安装 Roblox 或蛋仔规则。
 平台指南决定制作和验证流程，styles/ 只提供外观、组件参考和视觉检查。选择画风不改变平台规范。
 
 ## 维护源与分发路径
@@ -52,7 +52,7 @@ TemplatePage 展示页；没有修改来源工程原件。
 风格包必需非空 Game-DESIGN.md 和至少一份
 有效 `template-references/**/*.json`（兼容 .rbxui.json）。按平台校验 roblox-ui 或 eggy-ui，混用时拒绝整包。风格根 AGENTS.md 不复制到工程。
 风格可选根 Markdown、assets/、references/、examples/ 和 .agents/skills/，保留子目录。
-蛋仔风格还可提供 skins/，按皮肤 ID 平铺存放设计源。
+Mini 和蛋仔风格还可提供 skins/，按皮肤 ID 平铺存放设计源。
 平台源包使用 AGENTS.PROJECT.md 与 Docs/；通用规则和公共技能只在 ai-docs/ 维护，Roblox 工程同步 `ai-docs/skills/` 到 `.agents/skills/`，蛋仔和 Mini 不安装公共 Roblox 技能。
 技能 SKILL.md 声明有效 name；专项技能从 Game-DESIGN.md 链接，公共技能由 MCP 从 ai-docs/skills/ 自动发现并对所有平台公开；工作区安装仍只给 Roblox 工程。
 
@@ -67,7 +67,7 @@ UIEditorWorkspace/
 ├─ project.json
 ├─ .uieditor/sync-manifest.json # 平台标识与受管文件的上次成功哈希，随工程提交
 ├─ interfaces/XXUI/             # XXUI.json、XXUI.view.luau、XXUI.example.luau
-├─ skins/<id>.json              # 蛋仔工程的可编辑皮肤源
+├─ skins/<id>.json              # Mini 和蛋仔工程的可编辑皮肤源
 ├─ AGENTS.md                    # 通用规则，编辑器维护，Git 忽略
 ├─ AGENTS.PROJECT.md            # 按工程类型复制的平台规范，编辑器维护，Git 忽略
 ├─ Docs/                        # Roblox.md 或 Eggy.md 及其配套项目规范，编辑器维护，Git 忽略
@@ -147,7 +147,7 @@ project.json 保持既有版本和字段，不保存源工程本机路径。
 ## 项目 AI 工作入口
 
 AGENTS.md 是编辑器维护的通用入口，适用于所有工程类型，规定读取顺序、MCP 文档读取、项目资产归属、权限与验证边界，并明确要求开始工作前读取 @AGENTS.PROJECT.md。
-AGENTS.PROJECT.md 是编辑器维护的平台规范，随工程类型复制并纳入同步清单。Roblox 规范指向本地制作、Luau 和本地化技能；蛋仔规范按任务指向工程自带的 Docs；Mini 规范说明空白工程、制作与预览语言和导出边界。全部平台的制作流程均见 [MCP 自动化](mcp-automation.md)。
+AGENTS.PROJECT.md 是编辑器维护的平台规范，随工程类型复制并纳入同步清单。Roblox 规范指向本地制作、Luau 和本地化技能；蛋仔规范按任务指向工程自带的 Docs；Mini 规范说明工程画风、制作与预览语言和导出边界。全部平台的制作流程均见 [MCP 自动化](mcp-automation.md)。
 存在 styles/Game-DESIGN.md 时读取风格规范及其明确链接的专项技能，不依赖 styles/skills 自动发现。工程自己的画风、模板和业务说明保存在 styles/ 或项目自有文档，不再由单独的 LOCAL 入口维护。
 没有选定风格也能使用平台能力，不强制套用默认蓝色窗口、签到示例或多彩棋格主题。
 

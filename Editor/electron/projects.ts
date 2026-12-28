@@ -63,13 +63,12 @@ export async function createProject(parent: string, templateSource?: string, sty
     await mkdir(join(directory, 'interfaces'));
     templateDirectories.add(join(directory, 'interfaces'));
     if (styleSource !== undefined) {
-      if (mode === 'mini') throw new Error('Mini 工程不支持模板风格。');
       const style = await readTemplateStyle(styleSource, mode);
       const scriptFiles = new Set(style.files.filter(item => item.path.startsWith(`template-references${sep}`) && item.path.toLowerCase().endsWith('.json')).flatMap(item => Object.values(documentScriptPaths(item.path))));
       for (const item of style.files) {
         if (item.path.startsWith(`template-references${sep}`) && item.path.toLowerCase().endsWith('.json')) {
           const document = style.templates.find(template => template.path === relative('template-references', item.path))!.document;
-          templates.push(...documentFiles(projectStylePath(item.path), document));
+          templates.push(...documentFiles(projectStylePath(item.path), document, mode));
         } else if (!scriptFiles.has(item.path)) {
           templates.push(relocateStyleFile(item));
         }

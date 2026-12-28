@@ -107,6 +107,16 @@ function methods:Clone()
     serial = serial + 1
     local node = create(serial,info[self].source)
     node.Name, node.Visible, node.Title, node.Enabled, node.Icon = self.Name, self.Visible, self.Title, self.Enabled, self.Icon
+    for _,key in ipairs({"Position","Size","FillColor"}) do
+        local value = self[key]
+        if type(value) == "table" then
+            local copy = {}
+            for k,v in pairs(value) do copy[k] = v end
+            node[key] = copy
+        else
+            node[key] = value
+        end
+    end
     for _,child in ipairs(info[self].children) do
         local copy = child:Clone()
         copy.Parent = node
@@ -198,6 +208,7 @@ local function start()
     function parent:Ctor(owner) self.owner = owner end
     function parent:Dtor() end
     local env = {
+        Vector2={new=function(x,y) return {x=x,y=y} end},
         _VERSION=_VERSION, FC={UIAnim=anim}, FX={Loader=loader,Class=class,GetClass=function(name) return classes[name] end,Preview=previewAPI},
         print=output, assert=assert, error=error, pcall=pcall, ipairs=ipairs, pairs=pairs, next=next, select=select,
         tonumber=tonumber, tostring=tostring, type=type, math=math, string=string, table=table, utf8=utf8, setmetatable=setmetatable,
@@ -280,6 +291,7 @@ function dispatch(input)
         end
         values[#values+1] = {index=rec.index, source=rec.source, parent=parent, name=node.Name, dx=dx,
             visible=node.Visible, enabled=not rec.click or node.Enabled, text=node.Title, icon=node.Icon,
+            position=node.Position, size=node.Size, fill=node.FillColor,
             template=rec.virtual and info[rec.virtual].source, total=rec.total, logical=rec.logical, dirty=rec.dirty}
         for _,child in ipairs(rec.children) do visit(child,rec.index,depth+1) end
     end

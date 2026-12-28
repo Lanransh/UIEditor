@@ -121,7 +121,7 @@ async function readStylePackage(directory: string, mode: StyleMode): Promise<Sty
     await collect(join(root, name)).catch(error => { throw new Error(`无法读取${label}必要文档 ${name}：${(error as Error).message}`); });
     if (!files.at(-1)!.content.toString('utf8').trim()) throw new Error(`${label}必要文档为空：${name}`);
   }
-  for (const name of ['Docs', 'assets', 'references', 'examples', 'template-references', join('.agents', 'skills'), ...(mode === 'eggy' ? ['skins'] : [])]) {
+  for (const name of ['Docs', 'assets', 'references', 'examples', 'template-references', join('.agents', 'skills'), ...(mode !== 'roblox' ? ['skins'] : [])]) {
     const path = join(root, name);
     if (name.startsWith('.agents')) {
       const agent = await lstat(join(root, '.agents')).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
@@ -151,7 +151,7 @@ export async function readTemplateStyle(directory: string, mode: StyleMode = 'ro
         throw Error('皮肤 ID 重复或文件名不匹配。');
       if (!skin.images.length) throw Error('风格皮肤缺少图片。');
       for (const image of skin.images) for (const layer of allNodes(image.root))
-        if (layer.imageAssetId && layer.imageAssetId !== studId) throw Error(`${image.name} / ${layer.name} 无法离线解析图片 ${layer.imageAssetId}`);
+        if (layer.imageAssetId && layer.imageAssetId !== (mode === 'mini' ? 'builtin:roblox:stud' : studId)) throw Error(`${image.name} / ${layer.name} 无法离线解析图片 ${layer.imageAssetId}`);
       skins.push(skin);
     } catch (error) { throw Error(`风格皮肤损坏 ${file.path}：${error}`); }
   }
@@ -161,7 +161,7 @@ export async function readTemplateStyle(directory: string, mode: StyleMode = 'ro
   for (const file of templates) {
     try {
       if (file.content.length > 32 * 1024 * 1024) throw new Error('界面文件超过 32 MiB。');
-      const document = await readDocument(join(directory, file.path));
+      const document = await readDocument(join(directory, file.path), mode);
       if ((document.format === 'eggy-ui') !== (mode === 'eggy')) throw new Error('模板与工程类型不匹配。');
       const visit = (node: typeof document.root, width: number, height: number) => {
         // Templates keep platform image IDs, independent of the source catalog.
@@ -180,7 +180,7 @@ export async function readTemplateStyle(directory: string, mode: StyleMode = 'ro
         }
       };
       visit(document.root, document.canvas.width, document.canvas.height);
-      if (mode === 'eggy') checkReferences(document.root, skins);
+      if (mode !== 'roblox') checkReferences(document.root, skins);
       documents.set(file.path, document);
     } catch (error) { throw new Error(`风格模板损坏 ${file.path}：${(error as Error).message}`); }
   }
@@ -196,7 +196,7 @@ export async function readTemplateStyle(directory: string, mode: StyleMode = 'ro
     return relative(resolve('style-project'), resolve('style-project', 'AgentWorkspace', decodeURIComponent(link)));
   }).find(path => documents.has(path));
   const previewPath = linkedTemplate ?? templates.map(file => file.path).sort((a, b) => a.localeCompare(b, 'zh-CN'))[0];
-  return { files, skins: mode === 'eggy' ? skins : undefined, description, templateCount: templates.length, preview: documents.get(previewPath)!,
+  return { files, skins: mode !== 'roblox' ? skins : undefined, description, templateCount: templates.length, preview: documents.get(previewPath)!,
     templates: [...documents].sort(([a], [b]) => a.localeCompare(b, 'zh-CN')).map(([path, document]) => ({ path: relative('template-references', path), document })) };
 }
 

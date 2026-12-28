@@ -94,7 +94,7 @@ try {
     await button('创建工程').click();
     const dialog = page.getByRole('dialog');
     await dialog.locator('select').selectOption(mode);
-    if (mode !== 'mini') {
+    {
       const name = '多彩棋格风格';
       await dialog.getByRole('radio', { name: new RegExp(name) }).check();
       const preview = await page.evaluate(([mode, name]) => window.projects.previewStyle(name, mode), [mode, name]);

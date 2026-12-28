@@ -13,7 +13,8 @@ import { movedPointer } from './runtimeMouse';
 import { miniDiagnostics } from './miniDiagnostics';
 import { beginListDrag, eggyHits, moveListDrag } from './eggyInput';
 
-type Source = { name: string; mode: 'roblox' | 'eggy' | 'mini'; projectId: string; document: UIDocument; assets: ImageAsset[] };
+type Source = { name: string; mode: 'roblox' | 'eggy' | 'mini'; projectId: string; document: UIDocument; assets: ImageAsset[];
+  miniImages?: import('../shared/skinBinding').SkinRender[] };
 export type Press = { start: Point; point: Point; button?: string; moved: boolean; list?: ReturnType<typeof beginListDrag> };
 export async function canvasPointer(board: HTMLElement, runtime: ReturnType<typeof useRuntime>, eggy:boolean,
 pointer: {current: Press|null}, setPressed:(id?:string)=>void, action: 'down' | 'move' | 'up' | 'hover', point: Point) {
@@ -72,7 +73,7 @@ export function PlayPreview() {
   return source ? <Instance {...source} /> : null;
 }
 
-function Instance({ name, mode, projectId, document: design, assets }: Source) {
+function Instance({ name, mode, projectId, document: design, assets, miniImages }: Source) {
   const { width, height } = design.canvas;
   const strategy = projectStrategy(mode);
   const caseActions = useRef<import('../shared/runtime').RuntimeFrame['actions']>(undefined);
@@ -254,6 +255,7 @@ function Instance({ name, mode, projectId, document: design, assets }: Source) {
     return off;
   }, []);
   return <div ref={runtime.artboard} className="ui-artboard" style={{ width, height, overflow: 'hidden' }}>
-    <DocumentPreview key={runtime.inspect().sessionId ?? 'design'} document={runtime.frame?.document ?? design} strategy={strategy} imageAssets={assets} runtime={runtime} pressed={pressed} />
+    <DocumentPreview key={runtime.inspect().sessionId ?? 'design'} document={runtime.frame?.document ?? design} strategy={strategy} imageAssets={assets} runtime={runtime} pressed={pressed}
+      miniSnapshot={(runtime.frame?.mini?.opened?.length ?? 0) > 1 ? undefined : miniImages} />
   </div>;
 }

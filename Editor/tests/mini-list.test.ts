@@ -14,8 +14,98 @@ import { miniMetrics } from '../src/editor/layout';
 import { miniTree } from '../electron/mini/nodes';
 import { dim2 } from '../src/shared/uiDocument';
 import { getCodeAdapter } from '../electron/code-executor';
+import { references } from '../src/shared/skinBinding';
+import { skinFrame } from '../src/editor/skinBake';
 
 const s = projectStrategy('mini'), directory = resolve('native-bin');
+
+test('Mini progress example keeps a bakeable fill at zero and subpixel widths', async t => {
+  const guide = await readFile('../ai-docs/skills/mini-ui-authoring/SKILL.md','utf8');
+  const code = guide.match(/local ratio =[^]*?(?=icon\.Icon)/)?.[0];
+  assert.ok(code);
+  const doc = s.createDocument('ProgressUI');
+  const fill = s.createNode('Frame'), next = s.createNode('TextButton');
+  fill.properties.Size = dim2(80,16);
+  fill.skinBinding = {skinId:'checker-green',images:[{key:'base',imageId:'normal'}]};
+  doc.root.children.push(fill,next);
+  doc.scripts.source = doc.scripts.source.replace('function View:BindControls()',`function View:BindControls()
+    local fill = self.Root:WaitForChild("Frame")
+    local trackWidth, trackHeight = 100,16
+    local function update(value,total)
+      ${code}
+    end
+    update(0,0)
+    local values = {1,500,1000,0}
+    self.Root:WaitForChild("TextButton").Click:Connect(function()
+      update(table.remove(values,1),1000)
+    end)`);
+  const skin = JSON.parse(await readFile('../ProjectTypes/Mini/TemplateStyles/多彩棋格风格/skins/checker-green.json','utf8'));
+  const {session,frame} = await MiniRuntime.start(directory,doc,[]);
+  t.after(() => session.stop());
+  for (const [index,width] of [80,1,50,100,100].entries()) {
+    const current = index ? await session.command({type:'event',node:next.id}) : frame;
+    const {size} = references(current.document,null)[0];
+    skinFrame(skin.images[0].root,size.x,size.y);
+    assert.equal(size.x,width);
+    assert.equal(current.document.root.children[0].properties.Visible,index > 0 && index < 4);
+  }
+});
+
+test('Mini clone isolates mutable vector and color fields across siblings', async t => {
+  const doc = s.createDocument('CardsUI');
+  doc.root.children.push(s.createNode('Frame'));
+  doc.scripts.source = doc.scripts.source.replace('function View:BindControls()',`function View:BindControls()
+    local original = self.Root:WaitForChild("Frame")
+    original.Position, original.Size = Vector2.new(10,20), Vector2.new(100,50)
+    original.FillColor = {255,128,0,255}
+    local first, second = original:Clone(), original:Clone()
+    first.Parent = self.Root
+    second.Parent = self.Root
+    first.Position.x, first.Size.x, first.FillColor[1] = 40, 70, 0`);
+  const {session,frame} = await MiniRuntime.start(directory,doc,[]);
+  t.after(() => session.stop());
+  const [original,first,second] = frame.document.root.children;
+  for (const node of [original,second]) {
+    assert.deepEqual(node.properties.Position,dim2(10,20));
+    assert.deepEqual(node.properties.Size,dim2(100,50));
+    assert.equal(node.properties.BackgroundColor3,'#FF8000');
+  }
+  assert.deepEqual(first.properties.Position,dim2(40,20));
+  assert.deepEqual(first.properties.Size,dim2(70,50));
+  assert.equal(first.properties.BackgroundColor3,'#008000');
+});
+
+test('Mini clone renders pixel geometry, fill and registered Icon changes', async t => {
+  const doc = s.createDocument('RankUI');
+  const icon = s.createNode('ImageLabel');
+  icon.skinBinding = {skinId:'card',images:[{key:'base',imageId:'normal'}]};
+  doc.root.children.push(icon);
+  doc.root.imageResources = [{kind:'image',key:'Sword',assetId:'sword'}];
+  doc.scripts.source = `local V = FX.Class("CRankView","CUIView")
+function V:BindControls()
+    local item = self.Root:WaitForChild("ImageLabel"):Clone()
+    item.Position = {x=400,y=300}
+    item.Size = {x=120,y=20}
+    item.FillColor = {255,128,0,255}
+    item.Icon = "Sword"
+    item.Parent = self.Root
+    local card = self.Root:WaitForChild("ImageLabel"):Clone()
+    card.Parent = self.Root
+end
+function V:Render() end
+return V`;
+  const {session,frame} = await MiniRuntime.start(directory,doc,[]);
+  t.after(() => session.stop());
+  const clone = frame.document.root.children[1];
+  assert.deepEqual(clone.properties.Position,dim2(400,300));
+  assert.deepEqual(clone.properties.Size,dim2(120,20));
+  assert.equal(clone.properties.BackgroundColor3,'#FF8000');
+  assert.equal(clone.imageFields?.Image,'Sword');
+  assert.equal(clone.imageAssetId,'sword');
+  const card = frame.document.root.children[2];
+  assert.equal(frame.mini?.skinSources?.[card.id],icon.id);
+  assert.deepEqual(card.skinBinding,icon.skinBinding);
+});
 
 test('preview installs only the shared base in a framework and reads the project copy on subsequent runs', async t => {
   const dir = await mkdtemp(resolve(tmpdir(),'mini-base-'));
@@ -96,6 +186,9 @@ test('Mini preview opens a saved modal, blocks lower input, applies one result a
   t.after(() => rm(dir,{recursive:true,force:true}));
   const shop = s.createDocument('ShopUI'), dialog = s.createDocument('ConfirmUI');
   const buy = s.createNode('TextButton'), ok = s.createNode('TextButton');
+  shop.root.imageResources = [{key:'Banner',kind:'image',assetId:'shop'}];
+  dialog.root.imageResources = [{key:'Banner',kind:'image',assetId:'dialog'}];
+  buy.imageFields = {base:'Banner'};
   shop.root.children.push(buy);
   dialog.root.children.push(ok);
   shop.scripts.integration = shop.scripts.integration.replace('return Preview',`
@@ -108,6 +201,7 @@ test('Mini preview opens a saved modal, blocks lower input, applies one result a
   dialog.scripts.integration = dialog.scripts.integration.replace('return Preview',`
     function Preview:OnOpen(payload) self.item = payload.id end
     function Preview:BindControls()
+        self.Root:WaitForChild("TextButton").Icon = "Banner"
         self.Root:WaitForChild("TextButton").Click:Connect(function() FX.Preview:Return({id=self.item}) end)
     end
     return Preview`);
@@ -122,12 +216,18 @@ test('Mini preview opens a saved modal, blocks lower input, applies one result a
     assert.deepEqual(frame.mini?.opened,['ShopUI','ConfirmUI']);
     assert.ok(frame.disabled.includes(buy.id));
     const id = frame.document.root.children[1].children[0].id;
+    const root = s.validate(frame.document).root;
+    const key = root.children[1].children[0].imageFields?.base;
+    assert.notEqual(key,'Banner');
+    assert.deepEqual(root.imageResources?.find(r => r.key === key),{key,kind:'image',assetId:'dialog'});
+    assert.deepEqual(root.imageResources?.[0],shop.root.imageResources[0]);
     if (previous) assert.equal(id,previous);
     previous = id;
     assert.deepEqual((await session.command({type:'event',node:buy.id})).logs,[]);
     const result = await session.command({type:'event',node:id});
     assert.deepEqual(result.logs.map(l => l.message),['paid 30']);
     assert.deepEqual(result.mini?.opened,['ShopUI']);
+    assert.deepEqual(result.document.root.imageResources,shop.root.imageResources);
   }
   await session.stop();
   await rm(file.replace('.json','.view.luau'));

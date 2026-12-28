@@ -49,7 +49,7 @@ function StylePreview({ document, path, skins }: { document: UIDocument; path: s
 export function StyleLibraryDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const types = useProjectTypes();
-  const available = types.filter(type => !type.problem && (type.id === 'roblox' || type.id === 'eggy'));
+  const available = types.filter(type => !type.problem && (type.id === 'mini' || type.id === 'roblox' || type.id === 'eggy'));
   const [choice, setMode] = useState<StyleMode>();
   const mode = choice ?? available[0]?.id as StyleMode | undefined;
   const [refresh, setRefresh] = useState(0);

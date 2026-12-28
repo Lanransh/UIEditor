@@ -313,7 +313,8 @@ export const SkinArt = memo(function SkinArt({ root, width, height, assets, scal
   }
 });
 
-export function DocumentPreview({ document: shown, skins, skinRootId, decorative, strategy, imageAssets, isolated, previewLists = !isolated, selected: selection, runtime, pressed, respectRootEnabled = runtime?.active, onNodePointerDown, onResize }: {
+export function DocumentPreview({ document: shown, skins, skinRootId, decorative, strategy, imageAssets, isolated, miniSnapshot, previewLists = !isolated, selected: selection, runtime, pressed, respectRootEnabled = runtime?.active, onNodePointerDown, onResize }: {
+  miniSnapshot?: import('../shared/skinBinding').SkinRender[];
   skins?: SkinDraft[] | null;
   skinRootId?: string;
   decorative?: boolean;
@@ -330,7 +331,7 @@ export function DocumentPreview({ document: shown, skins, skinRootId, decorative
   onResize?: (event: PointerEvent, node: UINode) => void;
 }) {
   const filterPrefix = useId();
-  const { images, error, pending } = useSkinImages(strategy.mode === 'mini' && !isolated ? shown : undefined, imageAssets);
+  const { images, error, pending } = useSkinImages(strategy.mode === 'mini' && !isolated && !miniSnapshot ? shown : undefined, imageAssets);
   const [, fontsLoaded] = useState(0);
   useEffect(() => {
     if (decorative && !shown.root.children.some(hasText)) return;
@@ -358,7 +359,12 @@ export function DocumentPreview({ document: shown, skins, skinRootId, decorative
     const p = node.properties;
     const previewImage = previewFor(node);
     const binding = node.skinBinding;
-    const png = (binding || node.imageFields) && images.find(i => i.node === sourceId)?.png;
+    const key = node.imageFields?.Image ?? node.imageFields?.base;
+    // Independent play snapshots are baked before Lua creates list items.
+    const bakedId = miniSnapshot ? runtime?.frame?.mini?.skinSources?.[sourceId] ?? sourceId : sourceId;
+    const png = (binding || key) && (miniSnapshot ?? images).find(i => key
+      ? i.node === shown.root.id && i.key === key
+      : i.node === bakedId)?.png;
     const source = isolated && binding ? shown.skinDrafts?.find(d => d.skin.id === binding.skinId)?.skin.images.find(i => i.id === binding.images[0].imageId) : undefined;
     const frame = source && skinFrame(source.root, Math.ceil(rect.width), Math.ceil(rect.height), imageAssets);
     const corner = binding ? undefined : auxiliary(node, 'UICorner')?.properties.CornerRadius as UDim | undefined;
@@ -425,14 +431,15 @@ export function DocumentPreview({ document: shown, skins, skinRootId, decorative
       role={runtime?.active && button ? 'button' : undefined} aria-label={runtime?.active && button ? node.name : undefined} aria-disabled={runtime?.active && button ? disabled : undefined}
       onPointerDown={copy ? undefined : event => onNodePointerDown?.(event, node)}>
       {binding && pending && !png ? <div className="preview-image-missing"><small>加载皮肤中…</small></div> : <div style={contentStyle}>
-        {png && <div className="preview-image" style={{ backgroundImage: `url("${png}")`, backgroundSize: '100% 100%', pointerEvents: 'none' }} />}
+        {binding && !png && !frame && !pending && <span data-skin-error>缺少皮肤 {node.name} / {binding.skinId}</span>}
+        {png && (binding || !previewImage) && <div className="preview-image" style={{ backgroundImage: `url("${png}")`, backgroundSize: '100% 100%', pointerEvents: 'none' }} />}
         {frame && <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }}>
           <DocumentPreview skinRootId={frame.config.skinRootId} document={frame.document} strategy={strategy} imageAssets={frame.assets} isolated />
         </div>}
         {gradient?.Enabled && <div className="preview-background" style={{ position: 'absolute', inset: 0, borderRadius: radius, pointerEvents: 'none', ...gradientStyle(gradient, p.BackgroundColor3 as string, p.BackgroundTransparency as number, rect.width, rect.height) }} />}
         {textNode && stroke?.Enabled && <div className="preview-text preview-text-stroke" style={{ ...textStyle, color: 'transparent', WebkitTextStroke: `${2 * (stroke.Thickness as number)}px ${rgba(stroke.Color as string, stroke.Transparency as number)}` }}>{text}</div>}
         {textNode && <div className="preview-text preview-text-fill" style={{ ...textStyle, color: rgba(p.TextColor3 as string, p.TextTransparency as number), ...(gradient?.Enabled ? { ...gradientStyle(gradient, p.TextColor3 as string, p.TextTransparency as number, rect.width, rect.height), backgroundClip: 'text', color: 'transparent' } : {}) }}>{text}</div>}
-        {!binding && node.className.startsWith('Image') && (previewImage ? <>
+        {!binding && (!png || previewImage) && node.className.startsWith('Image') && (previewImage ? <>
           <svg width="0" height="0" aria-hidden="true" style={{ position: 'absolute' }}><defs><filter id={imageFilterId} colorInterpolationFilters="sRGB" x="0" y="0" width="100%" height="100%">
             <feColorMatrix type="matrix" values={`${tint[0]} 0 0 0 0 0 ${tint[1]} 0 0 0 0 0 ${tint[2]} 0 0 0 0 0 1 0`} result="tinted" />
             {gradient?.Enabled && <><feImage href={imageGradient(gradient, rect.width, rect.height)} result="gradient" preserveAspectRatio="none" /><feComposite in="tinted" in2="gradient" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" /></>}

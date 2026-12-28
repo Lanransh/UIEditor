@@ -6,7 +6,7 @@ export type RuntimePatch = Record<string, { name?: string; properties?: Record<s
 export interface EggyScroll { id: string; position: number; time: number; attenuated: boolean }
 export interface EggyAnimation { node: string; time: number; open: boolean; token: number }
 export interface RuntimeFrame {
-  mini?: { scenes: string[]; scene?: string; animating: boolean; accepting: boolean; opened?:string[] };
+  mini?: { scenes: string[]; scene?: string; animating: boolean; accepting: boolean; opened?:string[]; skinSources?:Record<string,string> };
   actions?: {name:string; payload:unknown}[]; businessIds?: Record<string,string|number>; pageStack?: string[]; animation?: EggyAnimation; scrolls?: EggyScroll[]; scenes?: string[]; scene?: string; document: UIDocument; disabled: string[]; logs: RuntimeLog[]; listeners?: Record<string, string[]>; patch?: RuntimePatch }
 export type RuntimeUpdate = RuntimeFrame | (Omit<RuntimeFrame, 'document' | 'patch'> & { patch: RuntimePatch });
 type RuntimeResult<T> = Result<T> & { logs?: RuntimeLog[] };
