@@ -33,15 +33,19 @@ try {
 
   const exportButton = page.getByRole('button', { name: '批量导出', exact: true });
   await exportButton.waitFor();
+  assert.equal(await page.locator('.batch-export-panel').count(), 0);
   await exportButton.click();
   const panel = page.getByRole('region', { name: '多选导出项目UI', exact: true });
   await panel.waitFor();
   assert.equal(await panel.locator('.batch-export-item').count(), 2);
   assert.equal(await panel.locator('input:checked').count(), 1);
   await page.screenshot({ path: resolve(output, 'menu-open.png') });
-
-  await panel.getByRole('button', { name: '全选', exact: true }).click();
-  assert.equal(await panel.locator('.batch-export-item input:checked').count(), 2);
+  await panel.getByRole('button', { name: '全选' }).click();
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'detached' });
+  assert.equal(await exportButton.getAttribute('aria-expanded'), 'false');
+  await exportButton.press('Enter');
+  assert.equal(await panel.locator('input:checked').count(), 2);
   await panel.getByRole('button', { name: '开始导出（2）', exact: true }).click();
   try {
     await panel.getByText('本轮完成 · 2 成功', { exact: true }).waitFor();

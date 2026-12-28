@@ -1,0 +1,181 @@
+{
+  "format": "roblox-ui",
+  "version": 3,
+  "id": "f564c083-27e1-4fc8-a469-beef8ca97c55",
+  "name": "TitleUI",
+  "canvas": {
+    "width": 1280,
+    "height": 720
+  },
+  "root": {
+    "id": "0fa2cc89-2019-4575-a906-cdf07e620ade",
+    "className": "ScreenGui",
+    "name": "ScreenGui",
+    "properties": {
+      "AutoLocalize": true,
+      "Enabled": true,
+      "DisplayOrder": 0
+    },
+    "children": [
+      {
+        "id": "0d1d4820-5156-4054-8766-6f257790f968",
+        "className": "Frame",
+        "name": "TitleGroup",
+        "properties": {
+          "AutoLocalize": true,
+          "Position": {
+            "x": {
+              "scale": 0,
+              "offset": 480
+            },
+            "y": {
+              "scale": 0,
+              "offset": 325
+            }
+          },
+          "Size": {
+            "x": {
+              "scale": 0,
+              "offset": 320
+            },
+            "y": {
+              "scale": 0,
+              "offset": 70
+            }
+          },
+          "AnchorPoint": {
+            "x": 0,
+            "y": 0
+          },
+          "Rotation": 0,
+          "Visible": true,
+          "ZIndex": 1,
+          "LayoutOrder": 0,
+          "BackgroundColor3": "#ffffff",
+          "BackgroundTransparency": 1,
+          "ClipsDescendants": false
+        },
+        "children": [
+          {
+            "id": "5e6e7bb7-6f1c-495f-be25-8c52c942d4f6",
+            "className": "Frame",
+            "name": "TitleSurface",
+            "properties": {
+              "AutoLocalize": true,
+              "Position": {
+                "x": {
+                  "scale": 0,
+                  "offset": 0
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 0
+                }
+              },
+              "Size": {
+                "x": {
+                  "scale": 0,
+                  "offset": 320
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 70
+                }
+              },
+              "AnchorPoint": {
+                "x": 0,
+                "y": 0
+              },
+              "Rotation": 0,
+              "Visible": true,
+              "ZIndex": 1,
+              "LayoutOrder": 0,
+              "BackgroundColor3": "#ffffff",
+              "BackgroundTransparency": 1,
+              "ClipsDescendants": false
+            },
+            "children": [
+              {
+                "id": "db65a985-f9a6-4bcf-a900-1ebe9202416d",
+                "className": "TextLabel",
+                "name": "TitleText",
+                "limitToTextSize": true,
+                "properties": {
+                  "AutoLocalize": true,
+                  "Position": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 65
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": 3
+                    }
+                  },
+                  "Size": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 190
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": 60
+                    }
+                  },
+                  "AnchorPoint": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "Rotation": 0,
+                  "Visible": true,
+                  "ZIndex": 1,
+                  "LayoutOrder": 0,
+                  "BackgroundColor3": "#ffffff",
+                  "BackgroundTransparency": 1,
+                  "ClipsDescendants": false,
+                  "Text": "标题",
+                  "TextColor3": "#ffffff",
+                  "TextSize": 36,
+                  "TextTransparency": 0,
+                  "Font": "SourceSans",
+                  "TextWrapped": true,
+                  "TextScaled": true,
+                  "TextXAlignment": "Center",
+                  "TextYAlignment": "Center",
+                  "IsAutoSize": "SHRINK"
+                },
+                "children": [
+                  {
+                    "id": "fec550cc-994d-4da4-a61d-18695a44d7fa",
+                    "className": "UIStroke",
+                    "name": "UIStroke",
+                    "properties": {
+                      "Color": "#302434",
+                      "Thickness": 2,
+                      "Transparency": 0,
+                      "Enabled": true
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "skinBinding": {
+              "skinId": "checker-title",
+              "images": [
+                {
+                  "key": "base",
+                  "imageId": "normal"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "source": "local FX = _G.FX\nlocal View = FX.Class(\"CTitleView\", \"CUIView\")\n\nfunction View:Ctor(owner)\n    View.Super.Ctor(self, owner)\nend\n\nfunction View:BindControls()\n    -- self:TrackConnection(self.Root:WaitForChild(\"CloseBtn\").Click:Connect(function()\n    --     self:EmitUIAction(\"close\")\n    -- end))\nend\n\nfunction View:Render(state)\nend\nreturn View\n",
+    "integration": "local FX = _G.FX\nlocal Preview = FX.Class(\"CTitlePreview\", \"CTitleView\")\n\nfunction Preview:Ctor(owner)\n    Preview.Super.Ctor(self, owner)\n    self.Config = {}\n    self.State = {}\nend\n\nfunction Preview:OnUIAction(action, payload)\n    if action == \"close\" then self:Hide() end\nend\nreturn Preview\n"
+  }
+}

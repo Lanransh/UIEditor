@@ -36,7 +36,8 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
   const original = useRef<EggyTarget | undefined>(undefined);
   const known = useRef(new Map<string, string>());
   const delivery = useRef(new EggyBatchDelivery());
-  const menu = useRef<HTMLDetailsElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
   const running = useRef(false);
   const mounted = useRef(false);
   const controller = useRef<AbortController | null>(null);
@@ -56,7 +57,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
   const priorTaskId = useRef<string | undefined>(undefined);
   const [scanning, setScanning] = useState(false);
   async function scanLegacy() {
-    menu.current?.querySelector('summary')?.focus();
+    trigger.current?.focus();
     setScanning(true);
     try {
       const rows: string[] = [];
@@ -132,7 +133,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
       ? queue.filter(item => ['stopped', 'uncertain', 'skipped'].includes(item.status))
       : chosen.map(asset => ({ ...asset, status: 'queued', message: '等待导出…' }));
     if (running.current || editor.busy || !batch.length || (!resume && pending)) return;
-    menu.current?.querySelector('summary')?.focus();
+    trigger.current?.focus();
     const operation = new AbortController();
     controller.current = operation;
     running.current = true;
@@ -299,14 +300,14 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
   }
 
   function stop() {
-    menu.current?.querySelector('summary')?.focus();
+    trigger.current?.focus();
     setStopping(true);
     controller.current?.abort();
   }
 
   async function cancelTask() {
     if (running.current || !pending?.task) return;
-    menu.current?.querySelector('summary')?.focus();
+    trigger.current?.focus();
     running.current = true; setControlling(true); setError('');
     try {
       const result = await window.toolkit.task(targetId, pending.task.id, 'cancel');
@@ -324,22 +325,23 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
     }
   }
 
-  return <details ref={menu} className="workspace-menu batch-export-menu" onBlur={event => {
-    if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+  return <div className="workspace-menu batch-export-menu" onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }} onKeyDown={event => {
     if (event.key === 'Escape') {
-      event.currentTarget.open = false;
-      event.currentTarget.querySelector('summary')?.focus();
+      setOpen(false);
+      trigger.current?.focus();
     }
   }}>
-    <summary role="button" aria-label="批量导出">
+    <button type="button" ref={trigger} className="batch-export-trigger" aria-label="批量导出"
+      aria-expanded={open} onClick={() => setOpen(value => !value)}>
       <Download size={14} aria-hidden="true" />
       批量导出
       {active ? <span className="batch-export-pill">{completed}/{queue.length}</span>
         : selected.size > 0 ? <span className="batch-export-pill">{selected.size}</span> : null}
       <ChevronDown className="batch-export-chevron" size={13} aria-hidden="true" />
-    </summary>
-    <section className="batch-export-panel" role="region" aria-label="多选导出项目UI">
+    </button>
+    {open && <section className="batch-export-panel" role="region" aria-label="多选导出项目UI">
       <header className="batch-export-header">
         <div>
           <strong>多选导出</strong>
@@ -350,7 +352,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
           {eggy && targetId && <small>{targetId}</small>}
         </div>
         <button type="button" className="batch-export-refresh" title="刷新项目UI列表" aria-label="刷新项目UI列表"
-          disabled={active || loading} onClick={() => { menu.current?.querySelector('summary')?.focus(); setRevision(value => value + 1); }}>
+          disabled={active || loading} onClick={() => { trigger.current?.focus(); setRevision(value => value + 1); }}>
           <RefreshCw size={14} aria-hidden="true" />
         </button>
       </header>
@@ -419,6 +421,6 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
             </button>}
         </div>
       </footer>
-    </section>
-  </details>;
+    </section>}
+  </div>;
 }

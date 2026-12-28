@@ -16,7 +16,7 @@ function useDelivery(editor: DocumentEditor, key: string, initial?: EggyTarget) 
   const [target, setTarget] = useState(initial);
   const [error, setError] = useState('');
   const [operation, setOperation] = useState<Delivery | undefined>(() => pending.get(key));
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(!initial || !!operation);
   const lock = useRef(false);
   const alive = useRef(false);
   const task = operation?.task;
@@ -127,14 +127,15 @@ export function EggyExportDialog({ editor, onClose }: Props) {
   const [verification, setVerification] = useState<string>();
   const waiting = task?.state === 'running' || task?.state === 'unknown';
   useEffect(() => {
-    if (uploads || task) return;
+    // Refresh and submit already use the project channel. Submit runs its own preflight.
+    if (uploads || task || busy) return;
     let active = true;
     setPlan(undefined); setProblem('');
     void deliveryPlan(editor.document, editor.imageAssets, editor.projectId, target).then(result => {
       if (active) setPlan(result);
     }).catch(error => { if (active) setProblem(String(error)); });
     return () => { active = false; };
-  }, [editor.document, editor.imageAssets, uploads, task, target]);
+  }, [editor.document, editor.imageAssets, uploads, task, target, busy]);
   function submit() {
     return d.run(async () => {
       if (!target) return;

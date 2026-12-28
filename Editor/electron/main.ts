@@ -429,7 +429,21 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     };
     const bridge = await startBridge(discoveryPath, dispatch, () => automationReady ? activeProject?.manifest.mode ?? null : null);
     window.on('closed', () => { cancelAutomation(); bridge.close(); });
-    window.webContents.on('render-process-gone', cancelAutomation);
+    let recoveryWorkspace: string | undefined;
+    window.webContents.on('render-process-gone', async (_event, details) => {
+      cancelAutomation();
+      if (background || window.isDestroyed() || details.reason === 'clean-exit') return;
+      const { response } = await dialog.showMessageBox(window, {
+        type: 'error', message: '编辑器界面进程已退出',
+        detail: `未保存的修改可能已丢失。重新加载只会读取已保存内容。\n原因：${details.reason}（${details.exitCode}）`,
+        buttons: ['重新加载', '关闭窗口'], cancelId: 1,
+      });
+      if (window.isDestroyed() || !window.webContents.isCrashed()) return;
+      if (response === 1) { window.destroy(); return; }
+      recoveryWorkspace = activeProject?.path;
+      dirty = false;
+      window.reload();
+    });
     ipcMain.handle('automation:invoke', async (event, input) => {
       const instance = play.sender(event);
       if (instance && input.operation === 'play:load') {
@@ -752,9 +766,10 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     let startupConsumed = false;
     handle('project:open-startup', async () => {
       hubReady = true;
-      if (startupConsumed) return null;
+      const path = recoveryWorkspace ?? (startupConsumed ? undefined : startupWorkspace);
+      recoveryWorkspace = undefined;
       startupConsumed = true;
-      return startupWorkspace ? remember(await openProject(startupWorkspace)) : null;
+      return path ? remember(await openProject(path)) : null;
     });
     handle('project:list-recent', recentViews);
     handle('project:remove-recent', async path => { await recent.remove(await recent.resolveRecent(path)); return recentViews(); });

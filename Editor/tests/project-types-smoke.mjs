@@ -106,6 +106,10 @@ try {
       await dialog.getByRole('radio', { name: new RegExp(name) }).check();
       const preview = await page.evaluate(([mode, name]) => window.projects.previewStyle(name, mode), [mode, name]);
       assert.ok(preview.ok && preview.value.templates.length);
+      if (mode === 'mini') {
+        assert.deepEqual(preview.value.templates.map(item => item.path).sort(),
+          ['标题栏', '操作按钮', '大型窗口', '关闭按钮', '进度条', '小型窗口', '中型窗口'].map(name => name + '.json').sort());
+      }
       assert.ok(preview.value.templates.every(item => item.document.format === (mode === 'eggy' ? 'eggy-ui' : 'roblox-ui')));
     }
     await button('下一步').click();

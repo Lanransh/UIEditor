@@ -1,0 +1,817 @@
+{
+  "format": "roblox-ui",
+  "version": 3,
+  "id": "5c72541b-078d-445f-89dc-075d96d341cc",
+  "name": "OperationButtonExamplesUI",
+  "canvas": {
+    "width": 1280,
+    "height": 720
+  },
+  "root": {
+    "id": "c1c77505-0eea-4b07-8f30-4992afaf0907",
+    "className": "ScreenGui",
+    "name": "ScreenGui",
+    "properties": {
+      "AutoLocalize": true,
+      "Enabled": true,
+      "DisplayOrder": 0
+    },
+    "children": [
+      {
+        "id": "b7154aaa-1cbc-4232-9d5c-bce437a38c3b",
+        "className": "Frame",
+        "name": "OperationButtonExamplesGroup",
+        "properties": {
+          "AutoLocalize": true,
+          "Position": {
+            "x": {
+              "scale": 0,
+              "offset": 373
+            },
+            "y": {
+              "scale": 0,
+              "offset": 196
+            }
+          },
+          "Size": {
+            "x": {
+              "scale": 0,
+              "offset": 534
+            },
+            "y": {
+              "scale": 0,
+              "offset": 328
+            }
+          },
+          "AnchorPoint": {
+            "x": 0,
+            "y": 0
+          },
+          "Rotation": 0,
+          "Visible": true,
+          "ZIndex": 1,
+          "LayoutOrder": 0,
+          "BackgroundColor3": "#ffffff",
+          "BackgroundTransparency": 1,
+          "ClipsDescendants": false
+        },
+        "children": [
+          {
+            "id": "5bce25d5-9c18-442e-9023-7dc374d055cd",
+            "className": "TextButton",
+            "name": "ConfirmBtn",
+            "limitToTextSize": true,
+            "properties": {
+              "AutoLocalize": true,
+              "Position": {
+                "x": {
+                  "scale": 0,
+                  "offset": 27
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 39
+                }
+              },
+              "Size": {
+                "x": {
+                  "scale": 0,
+                  "offset": 220
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 58
+                }
+              },
+              "AnchorPoint": {
+                "x": 0,
+                "y": 0
+              },
+              "Rotation": 0,
+              "Visible": true,
+              "ZIndex": 1,
+              "LayoutOrder": 0,
+              "BackgroundColor3": "#ffffff",
+              "BackgroundTransparency": 1,
+              "ClipsDescendants": false,
+              "Text": "",
+              "TextColor3": "#ffffff",
+              "TextSize": 24,
+              "TextTransparency": 0,
+              "Font": "SourceSans",
+              "TextWrapped": true,
+              "TextScaled": true,
+              "TextXAlignment": "Center",
+              "TextYAlignment": "Center",
+              "IsAutoSize": "SHRINK"
+            },
+            "children": [
+              {
+                "id": "65be28be-de0c-45be-903d-78edbc234561",
+                "className": "TextLabel",
+                "name": "ConfirmText",
+                "limitToTextSize": true,
+                "properties": {
+                  "AutoLocalize": true,
+                  "Position": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 7
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": 0
+                    }
+                  },
+                  "Size": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 206
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": 55
+                    }
+                  },
+                  "AnchorPoint": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "Rotation": 0,
+                  "Visible": true,
+                  "ZIndex": 1,
+                  "LayoutOrder": 0,
+                  "BackgroundColor3": "#ffffff",
+                  "BackgroundTransparency": 1,
+                  "ClipsDescendants": false,
+                  "Text": "确认",
+                  "TextColor3": "#ffffff",
+                  "TextSize": 25,
+                  "TextTransparency": 0,
+                  "Font": "SourceSans",
+                  "TextWrapped": true,
+                  "TextScaled": true,
+                  "TextXAlignment": "Center",
+                  "TextYAlignment": "Center",
+                  "IsAutoSize": "SHRINK"
+                },
+                "children": [
+                  {
+                    "id": "2e035053-1405-48ff-92aa-4a8071ceb582",
+                    "className": "UIStroke",
+                    "name": "UIStroke",
+                    "properties": {
+                      "Color": "#302434",
+                      "Thickness": 2,
+                      "Transparency": 0,
+                      "Enabled": true
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "skinBinding": {
+              "skinId": "checker-green",
+              "images": [
+                {
+                  "key": "base",
+                  "imageId": "normal"
+                }
+              ]
+            }
+          },
+          {
+            "id": "d09ae737-944d-4282-81fa-523f8ef40e94",
+            "className": "TextButton",
+            "name": "CancelBtn",
+            "limitToTextSize": true,
+            "properties": {
+              "AutoLocalize": true,
+              "Position": {
+                "x": {
+                  "scale": 0,
+                  "offset": 287
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 39
+                }
+              },
+              "Size": {
+                "x": {
+                  "scale": 0,
+                  "offset": 220
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 58
+                }
+              },
+              "AnchorPoint": {
+                "x": 0,
+                "y": 0
+              },
+              "Rotation": 0,
+              "Visible": true,
+              "ZIndex": 1,
+              "LayoutOrder": 0,
+              "BackgroundColor3": "#ffffff",
+              "BackgroundTransparency": 1,
+              "ClipsDescendants": false,
+              "Text": "",
+              "TextColor3": "#ffffff",
+              "TextSize": 24,
+              "TextTransparency": 0,
+              "Font": "SourceSans",
+              "TextWrapped": true,
+              "TextScaled": true,
+              "TextXAlignment": "Center",
+              "TextYAlignment": "Center",
+              "IsAutoSize": "SHRINK"
+            },
+            "children": [
+              {
+                "id": "c7abd021-dd8a-470d-a87c-9fba60ddfa71",
+                "className": "TextLabel",
+                "name": "CancelText",
+                "limitToTextSize": true,
+                "properties": {
+                  "AutoLocalize": true,
+                  "Position": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 7
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": 0
+                    }
+                  },
+                  "Size": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 206
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": 55
+                    }
+                  },
+                  "AnchorPoint": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "Rotation": 0,
+                  "Visible": true,
+                  "ZIndex": 1,
+                  "LayoutOrder": 0,
+                  "BackgroundColor3": "#ffffff",
+                  "BackgroundTransparency": 1,
+                  "ClipsDescendants": false,
+                  "Text": "取消",
+                  "TextColor3": "#ffffff",
+                  "TextSize": 25,
+                  "TextTransparency": 0,
+                  "Font": "SourceSans",
+                  "TextWrapped": true,
+                  "TextScaled": true,
+                  "TextXAlignment": "Center",
+                  "TextYAlignment": "Center",
+                  "IsAutoSize": "SHRINK"
+                },
+                "children": [
+                  {
+                    "id": "2e1859bc-d5fe-4b44-8d2a-dde5b2fa6d31",
+                    "className": "UIStroke",
+                    "name": "UIStroke",
+                    "properties": {
+                      "Color": "#302434",
+                      "Thickness": 2,
+                      "Transparency": 0,
+                      "Enabled": true
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "skinBinding": {
+              "skinId": "checker-muted",
+              "images": [
+                {
+                  "key": "base",
+                  "imageId": "normal"
+                }
+              ]
+            }
+          },
+          {
+            "id": "846b35d1-a8db-4d10-a76f-b2f9b31df47a",
+            "className": "TextButton",
+            "name": "BuyBtn",
+            "limitToTextSize": true,
+            "properties": {
+              "AutoLocalize": true,
+              "Position": {
+                "x": {
+                  "scale": 0,
+                  "offset": 27
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 135
+                }
+              },
+              "Size": {
+                "x": {
+                  "scale": 0,
+                  "offset": 220
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 58
+                }
+              },
+              "AnchorPoint": {
+                "x": 0,
+                "y": 0
+              },
+              "Rotation": 0,
+              "Visible": true,
+              "ZIndex": 1,
+              "LayoutOrder": 0,
+              "BackgroundColor3": "#ffffff",
+              "BackgroundTransparency": 1,
+              "ClipsDescendants": false,
+              "Text": "",
+              "TextColor3": "#ffffff",
+              "TextSize": 24,
+              "TextTransparency": 0,
+              "Font": "SourceSans",
+              "TextWrapped": true,
+              "TextScaled": true,
+              "TextXAlignment": "Center",
+              "TextYAlignment": "Center",
+              "IsAutoSize": "SHRINK"
+            },
+            "children": [
+              {
+                "id": "51eb4b5c-cc83-4247-ab3d-b7d0058497a3",
+                "className": "TextLabel",
+                "name": "BuyText",
+                "limitToTextSize": true,
+                "properties": {
+                  "AutoLocalize": true,
+                  "Position": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 7
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": 0
+                    }
+                  },
+                  "Size": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 206
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": 55
+                    }
+                  },
+                  "AnchorPoint": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "Rotation": 0,
+                  "Visible": true,
+                  "ZIndex": 1,
+                  "LayoutOrder": 0,
+                  "BackgroundColor3": "#ffffff",
+                  "BackgroundTransparency": 1,
+                  "ClipsDescendants": false,
+                  "Text": "购买",
+                  "TextColor3": "#ffffff",
+                  "TextSize": 25,
+                  "TextTransparency": 0,
+                  "Font": "SourceSans",
+                  "TextWrapped": true,
+                  "TextScaled": true,
+                  "TextXAlignment": "Center",
+                  "TextYAlignment": "Center",
+                  "IsAutoSize": "SHRINK"
+                },
+                "children": [
+                  {
+                    "id": "4edec931-43e4-46d5-a641-df5a7357c082",
+                    "className": "UIStroke",
+                    "name": "UIStroke",
+                    "properties": {
+                      "Color": "#302434",
+                      "Thickness": 2,
+                      "Transparency": 0,
+                      "Enabled": true
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "skinBinding": {
+              "skinId": "checker-green",
+              "images": [
+                {
+                  "key": "base",
+                  "imageId": "normal"
+                }
+              ]
+            }
+          },
+          {
+            "id": "d46cdd1f-715a-40a0-93f8-12ded83b486f",
+            "className": "TextButton",
+            "name": "PaidPurchaseBtn",
+            "limitToTextSize": true,
+            "properties": {
+              "AutoLocalize": true,
+              "Position": {
+                "x": {
+                  "scale": 0,
+                  "offset": 287
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 135
+                }
+              },
+              "Size": {
+                "x": {
+                  "scale": 0,
+                  "offset": 220
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 58
+                }
+              },
+              "AnchorPoint": {
+                "x": 0,
+                "y": 0
+              },
+              "Rotation": 0,
+              "Visible": true,
+              "ZIndex": 1,
+              "LayoutOrder": 0,
+              "BackgroundColor3": "#ffffff",
+              "BackgroundTransparency": 1,
+              "ClipsDescendants": false,
+              "Text": "",
+              "TextColor3": "#ffffff",
+              "TextSize": 24,
+              "TextTransparency": 0,
+              "Font": "SourceSans",
+              "TextWrapped": true,
+              "TextScaled": true,
+              "TextXAlignment": "Center",
+              "TextYAlignment": "Center",
+              "IsAutoSize": "SHRINK"
+            },
+            "children": [
+              {
+                "id": "eb7c1519-f115-4705-adb3-e98fceb1b9e7",
+                "className": "TextLabel",
+                "name": "PaidPurchaseText",
+                "limitToTextSize": true,
+                "properties": {
+                  "AutoLocalize": true,
+                  "Position": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 7
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": 0
+                    }
+                  },
+                  "Size": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 206
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": 55
+                    }
+                  },
+                  "AnchorPoint": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "Rotation": 0,
+                  "Visible": true,
+                  "ZIndex": 1,
+                  "LayoutOrder": 0,
+                  "BackgroundColor3": "#ffffff",
+                  "BackgroundTransparency": 1,
+                  "ClipsDescendants": false,
+                  "Text": "付费购买",
+                  "TextColor3": "#ffffff",
+                  "TextSize": 25,
+                  "TextTransparency": 0,
+                  "Font": "SourceSans",
+                  "TextWrapped": true,
+                  "TextScaled": true,
+                  "TextXAlignment": "Center",
+                  "TextYAlignment": "Center",
+                  "IsAutoSize": "SHRINK"
+                },
+                "children": [
+                  {
+                    "id": "8406aac6-3c49-4946-b6d4-eae5c5c0ae9f",
+                    "className": "UIStroke",
+                    "name": "UIStroke",
+                    "properties": {
+                      "Color": "#302434",
+                      "Thickness": 2,
+                      "Transparency": 0,
+                      "Enabled": true
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "skinBinding": {
+              "skinId": "checker-gold",
+              "images": [
+                {
+                  "key": "base",
+                  "imageId": "normal"
+                }
+              ]
+            }
+          },
+          {
+            "id": "b5cbfb57-d316-43c6-b048-e94c042b1648",
+            "className": "TextButton",
+            "name": "EquipBtn",
+            "limitToTextSize": true,
+            "properties": {
+              "AutoLocalize": true,
+              "Position": {
+                "x": {
+                  "scale": 0,
+                  "offset": 27
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 231
+                }
+              },
+              "Size": {
+                "x": {
+                  "scale": 0,
+                  "offset": 220
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 58
+                }
+              },
+              "AnchorPoint": {
+                "x": 0,
+                "y": 0
+              },
+              "Rotation": 0,
+              "Visible": true,
+              "ZIndex": 1,
+              "LayoutOrder": 0,
+              "BackgroundColor3": "#ffffff",
+              "BackgroundTransparency": 1,
+              "ClipsDescendants": false,
+              "Text": "",
+              "TextColor3": "#ffffff",
+              "TextSize": 24,
+              "TextTransparency": 0,
+              "Font": "SourceSans",
+              "TextWrapped": true,
+              "TextScaled": true,
+              "TextXAlignment": "Center",
+              "TextYAlignment": "Center",
+              "IsAutoSize": "SHRINK"
+            },
+            "children": [
+              {
+                "id": "a448715a-ffdc-4850-bb1a-753020059c5d",
+                "className": "TextLabel",
+                "name": "EquipText",
+                "limitToTextSize": true,
+                "properties": {
+                  "AutoLocalize": true,
+                  "Position": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 7
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": 0
+                    }
+                  },
+                  "Size": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 206
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": 55
+                    }
+                  },
+                  "AnchorPoint": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "Rotation": 0,
+                  "Visible": true,
+                  "ZIndex": 1,
+                  "LayoutOrder": 0,
+                  "BackgroundColor3": "#ffffff",
+                  "BackgroundTransparency": 1,
+                  "ClipsDescendants": false,
+                  "Text": "装备",
+                  "TextColor3": "#ffffff",
+                  "TextSize": 25,
+                  "TextTransparency": 0,
+                  "Font": "SourceSans",
+                  "TextWrapped": true,
+                  "TextScaled": true,
+                  "TextXAlignment": "Center",
+                  "TextYAlignment": "Center",
+                  "IsAutoSize": "SHRINK"
+                },
+                "children": [
+                  {
+                    "id": "3e427ec0-0cff-4bd9-93ad-321b89196062",
+                    "className": "UIStroke",
+                    "name": "UIStroke",
+                    "properties": {
+                      "Color": "#302434",
+                      "Thickness": 2,
+                      "Transparency": 0,
+                      "Enabled": true
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "skinBinding": {
+              "skinId": "checker-green",
+              "images": [
+                {
+                  "key": "base",
+                  "imageId": "normal"
+                }
+              ]
+            }
+          },
+          {
+            "id": "7b93ae21-2315-4a2b-8ba3-3315f0a6077a",
+            "className": "TextButton",
+            "name": "UnequipBtn",
+            "limitToTextSize": true,
+            "properties": {
+              "AutoLocalize": true,
+              "Position": {
+                "x": {
+                  "scale": 0,
+                  "offset": 287
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 231
+                }
+              },
+              "Size": {
+                "x": {
+                  "scale": 0,
+                  "offset": 220
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 58
+                }
+              },
+              "AnchorPoint": {
+                "x": 0,
+                "y": 0
+              },
+              "Rotation": 0,
+              "Visible": true,
+              "ZIndex": 1,
+              "LayoutOrder": 0,
+              "BackgroundColor3": "#ffffff",
+              "BackgroundTransparency": 1,
+              "ClipsDescendants": false,
+              "Text": "",
+              "TextColor3": "#ffffff",
+              "TextSize": 24,
+              "TextTransparency": 0,
+              "Font": "SourceSans",
+              "TextWrapped": true,
+              "TextScaled": true,
+              "TextXAlignment": "Center",
+              "TextYAlignment": "Center",
+              "IsAutoSize": "SHRINK"
+            },
+            "children": [
+              {
+                "id": "0d691e15-8a2e-44ff-9b71-45b2409ebdfc",
+                "className": "TextLabel",
+                "name": "UnequipText",
+                "limitToTextSize": true,
+                "properties": {
+                  "AutoLocalize": true,
+                  "Position": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 7
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": 0
+                    }
+                  },
+                  "Size": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 206
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": 55
+                    }
+                  },
+                  "AnchorPoint": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "Rotation": 0,
+                  "Visible": true,
+                  "ZIndex": 1,
+                  "LayoutOrder": 0,
+                  "BackgroundColor3": "#ffffff",
+                  "BackgroundTransparency": 1,
+                  "ClipsDescendants": false,
+                  "Text": "卸下",
+                  "TextColor3": "#ffffff",
+                  "TextSize": 25,
+                  "TextTransparency": 0,
+                  "Font": "SourceSans",
+                  "TextWrapped": true,
+                  "TextScaled": true,
+                  "TextXAlignment": "Center",
+                  "TextYAlignment": "Center",
+                  "IsAutoSize": "SHRINK"
+                },
+                "children": [
+                  {
+                    "id": "cd984e24-c857-4531-bffb-b22a05a254a5",
+                    "className": "UIStroke",
+                    "name": "UIStroke",
+                    "properties": {
+                      "Color": "#302434",
+                      "Thickness": 2,
+                      "Transparency": 0,
+                      "Enabled": true
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "skinBinding": {
+              "skinId": "checker-red",
+              "images": [
+                {
+                  "key": "base",
+                  "imageId": "normal"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "source": "local FX = _G.FX\nlocal View = FX.Class(\"COperationButtonExamplesView\", \"CUIView\")\n\nfunction View:Ctor(owner)\n    View.Super.Ctor(self, owner)\nend\n\nfunction View:BindControls()\n    -- self:TrackConnection(self.Root:WaitForChild(\"CloseBtn\").Click:Connect(function()\n    --     self:EmitUIAction(\"close\")\n    -- end))\nend\n\nfunction View:Render(state)\nend\nreturn View\n",
+    "integration": "local FX = _G.FX\nlocal Preview = FX.Class(\"COperationButtonExamplesPreview\", \"COperationButtonExamplesView\")\n\nfunction Preview:Ctor(owner)\n    Preview.Super.Ctor(self, owner)\n    self.Config = {}\n    self.State = {}\nend\n\nfunction Preview:OnUIAction(action, payload)\n    if action == \"close\" then self:Hide() end\nend\nreturn Preview\n"
+  }
+}

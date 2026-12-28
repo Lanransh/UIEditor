@@ -1,0 +1,192 @@
+{
+  "format": "roblox-ui",
+  "version": 3,
+  "id": "5bd47a93-dddc-4e98-a42a-b664e32b29e2",
+  "name": "CloseButtonUI",
+  "canvas": {
+    "width": 1280,
+    "height": 720
+  },
+  "root": {
+    "id": "3e95f720-a699-42a8-896b-6877fac26e43",
+    "className": "ScreenGui",
+    "name": "ScreenGui",
+    "properties": {
+      "AutoLocalize": true,
+      "Enabled": true,
+      "DisplayOrder": 0
+    },
+    "children": [
+      {
+        "id": "a2e867cb-16c8-4229-8472-af3a0e20da6f",
+        "className": "Frame",
+        "name": "CloseButtonGroup",
+        "properties": {
+          "AutoLocalize": true,
+          "Position": {
+            "x": {
+              "scale": 0,
+              "offset": 614
+            },
+            "y": {
+              "scale": 0,
+              "offset": 334
+            }
+          },
+          "Size": {
+            "x": {
+              "scale": 0,
+              "offset": 52
+            },
+            "y": {
+              "scale": 0,
+              "offset": 52
+            }
+          },
+          "AnchorPoint": {
+            "x": 0,
+            "y": 0
+          },
+          "Rotation": 0,
+          "Visible": true,
+          "ZIndex": 1,
+          "LayoutOrder": 0,
+          "BackgroundColor3": "#ffffff",
+          "BackgroundTransparency": 1,
+          "ClipsDescendants": false
+        },
+        "children": [
+          {
+            "id": "27b0e270-3cc8-4503-85d7-e3c8e39bbe20",
+            "className": "TextButton",
+            "name": "Close",
+            "limitToTextSize": true,
+            "properties": {
+              "AutoLocalize": true,
+              "Position": {
+                "x": {
+                  "scale": 0,
+                  "offset": 3
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 3
+                }
+              },
+              "Size": {
+                "x": {
+                  "scale": 0,
+                  "offset": 46
+                },
+                "y": {
+                  "scale": 0,
+                  "offset": 46
+                }
+              },
+              "AnchorPoint": {
+                "x": 0,
+                "y": 0
+              },
+              "Rotation": 0,
+              "Visible": true,
+              "ZIndex": 1,
+              "LayoutOrder": 0,
+              "BackgroundColor3": "#ffffff",
+              "BackgroundTransparency": 1,
+              "ClipsDescendants": false,
+              "Text": "",
+              "TextColor3": "#ffffff",
+              "TextSize": 24,
+              "TextTransparency": 0,
+              "Font": "SourceSans",
+              "TextWrapped": true,
+              "TextScaled": true,
+              "TextXAlignment": "Center",
+              "TextYAlignment": "Center",
+              "IsAutoSize": "SHRINK"
+            },
+            "children": [
+              {
+                "id": "6369c3cf-d20d-4956-ab36-2ac3a072c059",
+                "className": "TextLabel",
+                "name": "CloseMark",
+                "limitToTextSize": true,
+                "properties": {
+                  "AutoLocalize": true,
+                  "Position": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 0
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": -2
+                    }
+                  },
+                  "Size": {
+                    "x": {
+                      "scale": 0,
+                      "offset": 47
+                    },
+                    "y": {
+                      "scale": 0,
+                      "offset": 47
+                    }
+                  },
+                  "AnchorPoint": {
+                    "x": 0,
+                    "y": 0
+                  },
+                  "Rotation": 0,
+                  "Visible": true,
+                  "ZIndex": 1,
+                  "LayoutOrder": 0,
+                  "BackgroundColor3": "#ffffff",
+                  "BackgroundTransparency": 1,
+                  "ClipsDescendants": false,
+                  "Text": "×",
+                  "TextColor3": "#ffffff",
+                  "TextSize": 40,
+                  "TextTransparency": 0,
+                  "Font": "SourceSans",
+                  "TextWrapped": true,
+                  "TextScaled": true,
+                  "TextXAlignment": "Center",
+                  "TextYAlignment": "Center",
+                  "IsAutoSize": "SHRINK"
+                },
+                "children": [
+                  {
+                    "id": "2c93f5e2-3746-4869-9e1a-89b2c7f4b2fc",
+                    "className": "UIStroke",
+                    "name": "UIStroke",
+                    "properties": {
+                      "Color": "#302434",
+                      "Thickness": 2,
+                      "Transparency": 0,
+                      "Enabled": true
+                    },
+                    "children": []
+                  }
+                ]
+              }
+            ],
+            "skinBinding": {
+              "skinId": "checker-close",
+              "images": [
+                {
+                  "key": "base",
+                  "imageId": "normal"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "source": "local FX = _G.FX\nlocal View = FX.Class(\"CCloseButtonView\", \"CUIView\")\n\nfunction View:Ctor(owner)\n    View.Super.Ctor(self, owner)\nend\n\nfunction View:BindControls()\n    -- self:TrackConnection(self.Root:WaitForChild(\"CloseBtn\").Click:Connect(function()\n    --     self:EmitUIAction(\"close\")\n    -- end))\nend\n\nfunction View:Render(state)\nend\nreturn View\n",
+    "integration": "local FX = _G.FX\nlocal Preview = FX.Class(\"CCloseButtonPreview\", \"CCloseButtonView\")\n\nfunction Preview:Ctor(owner)\n    Preview.Super.Ctor(self, owner)\n    self.Config = {}\n    self.State = {}\nend\n\nfunction Preview:OnUIAction(action, payload)\n    if action == \"close\" then self:Hide() end\nend\nreturn Preview\n"
+  }
+}
