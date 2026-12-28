@@ -178,6 +178,7 @@ function Instance({ name, mode, projectId, document: design, assets, miniImages 
           const node = matches[0];
           return node ? { name: node.name, id: node.id, className: node.className } : null;
         }
+        case 'compare': return compareFrames(a,b,c);
         case 'screenshot': {
           await paint();
           const deadline = performance.now() + 8000;
@@ -244,7 +245,7 @@ function Instance({ name, mode, projectId, document: design, assets, miniImages 
     const off = window.automation.onRequest(async request => {
       try {
         const result = await perform(request.name, request.arguments.args as any[]);
-        if (!['tree', 'find', 'get', 'state', 'logs', 'screenshot'].includes(request.name)) await paint();
+        if (!['tree', 'find', 'get', 'state', 'logs', 'screenshot', 'compare'].includes(request.name)) await paint();
         return result;
       } catch (error) {
         if (pointer.current) { pointer.current = null; setPressed(undefined); await runtime.cancelMouse(); }
@@ -258,4 +259,38 @@ function Instance({ name, mode, projectId, document: design, assets, miniImages 
     <DocumentPreview key={runtime.inspect().sessionId ?? 'design'} document={runtime.frame?.document ?? design} strategy={strategy} imageAssets={assets} runtime={runtime} pressed={pressed}
       miniSnapshot={(runtime.frame?.mini?.opened?.length ?? 0) > 1 ? undefined : miniImages} />
   </div>;
+}
+
+type ComparisonFrame = {data:string,meta:{platform:string,interface:string,mode:string,width:number,height:number}};
+
+async function compareFrames(left:ComparisonFrame,right:ComparisonFrame,region:{x:number,y:number,width:number,height:number}) {
+  const frames=await Promise.all([left,right].map(async ({data,meta})=>{
+    const img=new Image();
+    img.src='data:image/png;base64,'+data;
+    await img.decode();
+    const w=meta.width*region.width, h=meta.height*region.height;
+    const cropped=region.width<1 || region.height<1;
+    const scale=Math.min(640/w,(cropped?480:360)/h);
+    return {img,meta,w:Math.max(1,Math.round(w*scale)),h:Math.max(1,Math.round(h*scale))};
+  }));
+  const pane=Math.max(420,...frames.map(f=>f.w)), height=Math.max(...frames.map(f=>f.h));
+  const canvas=document.createElement('canvas');
+  canvas.width=pane*2+8;
+  canvas.height=height+42;
+  const ctx=canvas.getContext('2d')!;
+  ctx.fillStyle='#121822';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.font='bold 17px "Microsoft YaHei", sans-serif';
+  frames.forEach(({img,meta,w,h},i)=>{
+    const x=i*(pane+8);
+    ctx.fillStyle=i?'#ffc573':'#83d6ff';
+    ctx.fillRect(x,0,pane,3);
+    const label=[i?'B  目标':'A  来源',meta.platform,meta.width+' × '+meta.height,
+      meta.mode==='running'?'运行':'设计',meta.interface].join('   ·   ');
+    ctx.fillText(label,x+12,29,pane-24);
+    ctx.imageSmoothingQuality='high';
+    ctx.drawImage(img,img.width*region.x,img.height*region.y,img.width*region.width,img.height*region.height,
+      x+Math.floor((pane-w)/2),42+Math.floor((height-h)/2),w,h);
+  });
+  return {data:canvas.toDataURL('image/png').split(',')[1],width:canvas.width,height:canvas.height};
 }

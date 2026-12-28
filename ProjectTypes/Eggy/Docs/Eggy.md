@@ -1,6 +1,6 @@
 # 蛋仔 UI 制作指南
 
-UIEditor 负责可编辑布局、皮肤、Lua 展示和模拟预览。所需规则随工程提供。共享技能摘要中的 Roblox 资料不适用于蛋仔脚本。
+UIEditor 负责可编辑布局、皮肤、Lua 展示和模拟预览。所需规则随工程提供。跨工程可读取来源平台资料，目标脚本按蛋仔运行契约实现。
 
 - [蛋仔 UI 框架速查](ui-framework.md)涵盖 View、模拟脚本与业务图片。OnReady 依次执行 BindControls、BindUIData、RefreshUI，再由接入层 Show。预览图片传根 GetAttribute 的返回值。
 - MCP 读取 AGENTS.PROJECT.md 已附带本指南。已知路径用 `uie.docs.read({files:["Docs/ui-authoring.md","Docs/editor-api.md"]})` 一次读取所需文件，查看 structuredContent.documents。未知位置用 uie.docs.search。路径相对发布包，工程风格和本地定制以工作区为准。切工程或更新版本后重读入口。

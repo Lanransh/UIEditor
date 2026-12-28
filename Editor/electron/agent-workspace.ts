@@ -64,8 +64,11 @@ async function managedFiles(mode: Mode, root: string) {
   const files = new Map<string, Buffer>([['AGENTS.md', await commonInstructions(root)], ...await platformFiles(mode, root)]);
   if (mode === 'roblox') await collectManaged(sharedDocs(root), 'skills', '.agents/skills', files);
   const required = [PROJECT_GUIDE, mode === 'mini' ? 'Docs/ui-authoring.md' : mode === 'eggy' ? 'Docs/Eggy.md' : 'Docs/Roblox.md'];
-  if (mode === 'roblox') for (const skill of ['roblox-ui-authoring', 'roblox-luau-standards', 'roblox-localization']) {
+  if (mode === 'roblox') for (const skill of ['ui-authoring', 'ui-cross-platform-migration', 'ui-localization', 'ui-platforms', 'ui-script-api', 'ui-scripting']) {
     required.push('.agents/skills/' + skill + '/SKILL.md');
+    if (['ui-authoring', 'ui-localization', 'ui-scripting'].includes(skill)) {
+      required.push('.agents/skills/' + skill + '/references/roblox/guide.md');
+    }
   }
   for (const name of required) if (!files.get(name)?.toString().trim()) throw new Error('平台资料缺失或为空：' + name);
   return files;

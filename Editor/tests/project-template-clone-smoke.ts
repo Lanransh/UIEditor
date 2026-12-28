@@ -86,7 +86,7 @@ try {
   for (const workspace of [source, clone, join(emptyParent, 'UIEditorWorkspace')]) {
     assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), await readFile('../ai-docs/AGENTS.md', 'utf8'));
     assert.equal(await readFile(join(workspace, 'AGENTS.PROJECT.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.PROJECT.md', 'utf8'));
-    assert.ok((await readdir(join(workspace, '.agents', 'skills'))).includes('roblox-ui-authoring'));
+    assert.ok((await readdir(join(workspace, '.agents', 'skills'))).includes('ui-authoring'));
     await assert.rejects(readFile(join(workspace, 'Game-DESIGN.md')), /ENOENT/);
   }
   await page.getByRole('button', { name: '模板参考', exact: true }).click();

@@ -1,5 +1,8 @@
 ---
 name: mini-ui-authoring
+metadata:
+  task: authoring
+  platform: all
 description: 在 UIEditor 的 Mini 工程中新建、迁移、修复或验收界面时使用，覆盖棋格画风、图片、动态列表、Lua 预览和关闭行为。
 ---
 

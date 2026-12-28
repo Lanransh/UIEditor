@@ -95,7 +95,7 @@ try {
   assert.equal(await readFile(join(workspace, 'AGENTS.md'), 'utf8'), await readFile('../ai-docs/AGENTS.md', 'utf8'));
   assert.equal(await readFile(join(workspace, 'AGENTS.PROJECT.md'), 'utf8'), await readFile('../ProjectTypes/Roblox/AGENTS.PROJECT.md', 'utf8'));
   assert.ok((await readdir(join(workspace, 'Docs'))).includes('Roblox.md'));
-  assert.ok((await readdir(join(workspace, '.agents', 'skills'))).includes('roblox-ui-authoring'));
+  assert.ok((await readdir(join(workspace, '.agents', 'skills'))).includes('ui-authoring'));
   await page.getByRole('button', { name: '模板参考', exact: true }).click();
   await page.getByRole('button', { name: 'UI 资产 SmallWindow', exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'UI 资产 TemplatePage', exact: true }).count(), 0);

@@ -34,13 +34,20 @@ async function read(file) {
 }
 async function check(mode) {
   const entry = await read('AGENTS.PROJECT.md');
+  assert.equal(entry.skills.length, 6);
   assert.ok(entry.skills.some(skill => skill.name === 'ui-cross-platform-migration'));
   assert.match(entry.content, { roblox: /Roblox UI 制作指南/, eggy: /蛋仔 UI 制作指南/, mini: /Mini 工程规范/ }[mode]);
   const common = await read('AGENTS.md');
   assert.match(common.content, /UIEditor 工作区通用规则/);
   assert.equal('skills' in common, false);
-  assert.ok(JSON.parse((await call('uie.docs.search', { pattern: 'roblox-ui-authoring' })).content[0].text).files.length > 0);
-  assert.equal(JSON.parse((await call('uie.docs.search', { pattern: '蛋仔 UI 制作指南' })).content[0].text).files.length > 0, mode === 'eggy');
+  assert.ok(JSON.parse((await call('uie.docs.search', { pattern: 'Roblox UI 制作' })).content[0].text).files.length > 0);
+  const guides = JSON.parse((await call('uie.docs.search', { pattern: '蛋仔 UI 制作指南' })).content[0].text).files;
+  for (const id of ['roblox', 'eggy', 'mini']) {
+    const rules = await read('platforms/' + id + '/AGENTS.PROJECT.md');
+    assert.ok(rules.content.includes(id));
+  }
+  assert.ok(guides.includes('platforms/eggy/Docs/Eggy.md'));
+  assert.equal(guides.includes('Docs/Eggy.md'), mode === 'eggy');
   assert.doesNotMatch(entry.content, /eggy-se-ui-dev/);
   const skill = await call('uie.docs.read', { files: ['skills/roblox-ui-authoring/SKILL.md'] });
   assert.equal(!skill.isError, true);

@@ -17,7 +17,7 @@ import type { Project, Result, RecentProjectView } from '../src/shared/project';
 import { caseFile, readDocument, writeDocument, safeFileName, listDocumentAssets, openDocumentAsset, moveDocumentAsset, deleteDocumentAsset, listTemplateFolders, templateFolderPath, documentAssetDirectory, documentBundlePath, saveDocumentBundle, checkPermanentDocument } from './documents';
 import { projectStrategy, robloxStrategy } from '../src/editor/roblox';
 import { getCapabilities } from '../src/editor/automationCapabilities';
-import { encodeScreenshot } from './screenshot';
+import { encodeScreenshot, previewSize } from './screenshot';
 import { PlayManager } from './play';
 import { RuntimeManager } from './runtime/manager';
 import { RuntimeError } from './runtime/platform';
@@ -601,8 +601,11 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           const { x, y, width, height } = argument.rect;
           if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw new Error('画布区域不可见。');
           const image = await window.webContents.capturePage({ x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) }, { stayHidden: true, stayAwake: true });
-          const { data, mimeType, bytes } = encodeScreenshot(image, argument.imageFormat);
-          return { data, metadata: { ...image.getSize(), mimeType, bytes, zoom: argument.zoom } };
+          const size=previewSize(image.getSize());
+          const shrink=argument.preview && size.zoom<1;
+          const output=shrink ? image.resize({width:size.width,height:size.height,quality:'best'}) : image;
+          const { data, mimeType, bytes } = encodeScreenshot(output, argument.imageFormat);
+          return { data, metadata: { ...output.getSize(), mimeType, bytes, zoom: argument.zoom*(shrink?size.zoom:1) } };
         }
         default: throw new Error('不支持的自动化操作。');
       }

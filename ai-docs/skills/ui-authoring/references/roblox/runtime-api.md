@@ -3,7 +3,7 @@
 ## 节点和类
 
 在 OnReady 中调用 FX.Loader:PlayerGui("ExampleUI") 获取当前 ScreenGui，用 FX.Loader:Here(root, "Panel.HintTxt") 相对查找子节点，也可用 PlayerGui("ExampleUI.Panel.HintTxt")。空路径或空段报错。WaitForChild 在 App 中找不到节点会立即报错。
-App 提供有限的 FX.Class、模拟节点及固定的 [FXText 模块](../../roblox-localization/references/text-localization.md)。显隐、适配、Render 和接入类的职责见[展示与业务接入](presentation-contract.md)。
+App 提供有限的 FX.Class、模拟节点及固定的 [FXText 模块](../../../ui-localization/references/roblox/text-localization.md)。显隐、适配、Render 和接入类的职责见[展示与业务接入](presentation-contract.md)。
 
 ## 控制与诊断
 

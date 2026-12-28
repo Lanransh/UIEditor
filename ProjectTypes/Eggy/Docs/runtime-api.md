@@ -35,7 +35,7 @@
 
 模拟接入使用 `owner:OpenPage("Confirm", {productId=37}, callback)` 打开同工程已保存的页面。目标从 `owner.Params` 取参，以 `owner:ReturnResult({productId=37,confirmed=true})` 返回结果。调用方只消费一次。联动不扩展导出范围。通过 interaction.pageStack 查看当前层级。
 
-在当前已保存界面调用 `uie.runtime.control`，action 为 readTests 时返回 file 和 base，saveTests 需同时传 file、base，runTest 传 caseName。用例在独立 Play 窗口执行，结束返回动作、日志和截图。用例文件与脚本同目录，不导出。
+以下为编辑器内置用例格式。仅在宿主提供用例管理能力时使用。外层 uie.execute 通过 editor.ui:run()、输入操作和 editor.ui:errors() 复查预览，不能直接调用旧版用例命令。用例在独立 Play 窗口执行，结束返回动作、日志和截图。用例文件与脚本同目录，不导出。
 
 ```json
 {"version":1,"cases":[{"name":"首次领取","scene":"九件武器","steps":[{"action":"click","id":"替换成领取按钮ID","dispatched":true}],"expectedActions":[{"name":"ClaimCollection","payload":{"weaponId":"demo_1"},"count":1}]}]}

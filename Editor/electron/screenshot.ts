@@ -1,5 +1,11 @@
 import type { NativeImage } from 'electron';
 
+// Bound the pixels sent to vision models independently of the image codec.
+export function previewSize({width,height}:{width:number,height:number}) {
+  const zoom=Math.min(1,768/width,432/height);
+  return {width:Math.max(1,Math.round(width*zoom)),height:Math.max(1,Math.round(height*zoom)),zoom};
+}
+
 // Flat UI often compresses better losslessly. Compare bytes before allocating Base64.
 export function encodeScreenshot(image: Pick<NativeImage, 'toPNG' | 'toJPEG'>, format: unknown = 'auto') {
   if (format !== 'auto' && format !== 'jpeg' && format !== 'jpg' && format !== 'png')

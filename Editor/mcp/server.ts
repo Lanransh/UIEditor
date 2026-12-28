@@ -9,7 +9,7 @@ import { loadDocumentation } from './documentation';
 import { documentationInstructions } from '../src/shared/documentation';
 
 export const scriptTools = [
-  { name: 'uie.execute', description: 'Run isolated Lua 5.4 (no pcall, os or require). Use node:find/get/set, not View methods. Check editor.project.capabilities() for node methods. Use the foreground editor.ui for target edits and previews by default. Use named background UIs for references or explicit background tasks. Read AGENTS.PROJECT.md and skills/ui-script-api/SKILL.md via uie.docs.read first. Start with return editor.state().',
+  { name: 'uie.execute', description: 'Run isolated Lua 5.4 (no pcall, os or require). Use node:find/get/set, not View methods. Check editor.project.capabilities() for node methods. Use the foreground editor.ui for target edits and previews by default. Use named background UIs for references or explicit background tasks. For each migrated UI, call editor.compare(src,dst) and inspect its same-state PNG before marking it verified. Read AGENTS.PROJECT.md and skills/ui-script-api/SKILL.md via uie.docs.read first. Start with return editor.state().',
     inputSchema: { type: 'object', properties: { source: { type: 'string', minLength: 1, maxLength: 65536 } }, required: ['source'], additionalProperties: false } },
   ...definitions.filter(tool => tool.name.startsWith('uie.docs.')),
 ];
@@ -25,7 +25,7 @@ async function docs(discoveryPath: string) {
   const parent = dirname(import.meta.dirname);
   const root = basename(parent) === 'resources' ? join(parent, 'ProjectTypes') : developmentTypes;
   // Re-read the small package so a switch or reconnect cannot reuse a stale snapshot.
-  return loadDocumentation(platformDirectory(root, mode ?? 'roblox'), undefined, mode ?? 'roblox', join(root, '..', 'ai-docs'));
+  return loadDocumentation(platformDirectory(root, mode ?? 'roblox'), undefined, mode ?? 'roblox', join(root, '..', 'ai-docs'), root);
 }
 async function executeScript(args: Record<string, unknown>, discoveryPath: string) {
   try { return await requestEditor('uie.execute',args,discoveryPath); }

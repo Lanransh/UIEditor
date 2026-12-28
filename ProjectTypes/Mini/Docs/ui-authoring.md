@@ -44,7 +44,7 @@ Mini 以 1280 × 720 为设计基准。AI 制作完成后默认只检查这一�
 
 单列用 `SINGLE_COLUMN`，单行用 `SINGLE_ROW`，多列横向填充用 `FLOW_HORIZONTAL`，纵向填充用 `FLOW_VERTICAL`。仅在需求明确分页时用 `PAGINATION`。分组时先验证标题能否独占一行，不能假定固定列数支持跨列。禁止嵌套 UIList。
 
-通过 `ui.nodes.create("UIList", {properties={ScrollType="FLOW_HORIZONTAL", OverflowType="VERTICAL", ColumnCount=4, ColumnGap=20, LineGap=10, Padding={0,0,0,0}}})` 创建四列纵向滚动列表。Padding 顺序为左、右、上、下。用 `ui.nodes.setTemplates(list.id,{template.id},{[template.id]=12})` 关联一个隐藏条目模板并预览 12 项。用 `ui.nodes.getList(list.id)` 检查原值、生效值和模板路径。传空数组解除关联，`ui.nodes.resetList(list.id)` 恢复排布默认值。
+以下 ui.nodes 调用仅用于 u:author 内的兼容制作片段。通过 `ui.nodes.create("UIList", {properties={ScrollType="FLOW_HORIZONTAL", OverflowType="VERTICAL", ColumnCount=4, ColumnGap=20, LineGap=10, Padding={0,0,0,0}}})` 创建四列纵向滚动列表。Padding 顺序为左、右、上、下。用 `ui.nodes.setTemplates(list.id,{template.id},{[template.id]=12})` 关联一个隐藏条目模板并预览 12 项。用 `ui.nodes.getList(list.id)` 检查原值、生效值和模板路径。传空数组解除关联，`ui.nodes.resetList(list.id)` 恢复排布默认值。
 
 交互脚本返回继承 CUIView 的 FX.Class，模拟接入脚本返回继承该 View 的 Preview。用 self.Root 找节点，在 BindControls 中绑定 Click，在 Render 中按稳定业务 ID 更新实例。普通列表用 Clone 和 Parent 添加，删除时断开连接并 Destroy。虚拟列表使用同级隐藏模板，先调用 SetVirtual，再绑定 NotifyItemRefresh，最后调用 SetVirtualItemNum。预览中索引从 0 开始。两种方式不可混用。
 
@@ -57,7 +57,7 @@ Mini 以 1280 × 720 为设计基准。AI 制作完成后默认只检查这一�
 
 ## 先区分底图和内容
 
-制作前用 `uie.editor.get_state` 核对工程、当前界面和未保存状态，读 `uie.editor.get_capabilities`。查 `uie.styles.list`，命中时用 `uie.styles.insert` 复用控件。检查同项目模板、已有界面和 `ui.skins.list()`，沿用合适的造型，缺少时按当前设计新建。已有关闭按钮按工程规则复用。
+制作前通过 uie.execute 核对 editor.project.current()、editor.ui:state() 和 editor.project.capabilities()。查 `editor.styles.list()`，命中时用 `parent:insertStyle(name)` 复用控件。检查同项目模板、已有界面和 `editor.images.list()`，沿用合适的造型，缺少时按当前设计新建。已有关闭按钮按工程规则复用。
 
 | 用途 | 制作方式 |
 | --- | --- |
@@ -69,7 +69,7 @@ Mini 以 1280 × 720 为设计基准。AI 制作完成后默认只检查这一�
 
 ## 制作和修改
 
-用 Luau 在 `uie.code.execute` 中批量制作，先 dryRun，再用相同版本提交。下面示例适用于已有两个卡片宿主且库中没有合适底板的情况。将 cardA 和 cardB 换成实际节点 ID。
+以下 ui.skins 调用属于兼容 Luau 制作片段。通过 uie.execute 将片段作为字符串传给 `editor.ui:author(source,{dryRun=true})`，确认后去掉 dryRun 执行。新制作优先按脚本 API 使用 editor.ui:setImage。下面示例适用于已有两个卡片宿主且库中没有合适底板的情况。将 cardA 和 cardB 换成实际节点 ID。
 
 ```lua
 local skin = ui.skins.create({name="海岛卡片", width=260, height=364})
@@ -88,5 +88,5 @@ end
 ## 验收与保存
 
 1. 检查整页背景、面板、卡片、按钮、轨道、填充和装饰，逐项列出未绑底图的可见装饰及原因。核对重复控件是否实际共享同一皮肤和图片。布局、文字与内容图单独统计。
-2. 用 `uie.skins.preview` 按实际尺寸抽查，再用 `uie.debug.screenshot` 检查整屏。修改布局后重新查询引用，仅在 sizeAvailable 为真时读取 size。检查小尺寸圆角、文字对比、裁切与遮挡。
-3. 用 Lua 5.4 和 Click 验证可点击、禁用及状态变化。模拟预览只操作示例数据。停止运行后保存，已绑定的当前界面调用 `uie.document.save` 时省略 relativePath，指定路径会独占新建。重开后复核绑定、动作和截图。报告共享情况与例外，未经要求不导出到游戏。
+2. 用 `editor.images.preview(key)` 按实际尺寸抽查，再用 `editor.ui:screenshot("设计")` 检查整屏。修改布局后重新查询引用，仅在 sizeAvailable 为真时读取 size。检查小尺寸圆角、文字对比、裁切与遮挡。
+3. 用 Lua 5.4 和 Click 验证可点击、禁用及状态变化。模拟预览只操作示例数据。停止运行后保存，已绑定的当前界面调用 `editor.ui:save()`，核对返回的 documentId 和当前 dirty。重开后复核绑定、动作和截图。报告共享情况与例外，未经要求不导出到游戏。

@@ -1,6 +1,6 @@
 # UI 文本与翻译接口
 
-节点属性及验收见[本地化技能](../SKILL.md)。UIEditor 的 View 使用固定模块 FXText；App 按英文 Source 展开参数，游戏使用实际译文。
+节点属性及验收见[本地化技能](guide.md)。UIEditor 的 View 使用固定模块 FXText；App 按英文 Source 展开参数，游戏使用实际译文。
 
 ## 声明与复用
 

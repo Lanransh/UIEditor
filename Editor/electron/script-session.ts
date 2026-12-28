@@ -650,7 +650,7 @@ export class ScriptSession {
     }
     if(op==='export') return this.invoke('uie.document.export',a??{});
     if(op==='screenshot') {
-      const r=await this.invoke('uie.debug.screenshot',{imageFormat:b});
+      const r=await this.invoke('uie.debug.screenshot',{imageFormat:b,artboardOnly:c===true,preview:c==="preview"});
       return this.picture(r.data??r.png,{...r.metadata,label:a,view:fresh.state==='runtime'?'runtime':'design'});
     }
     if(op==='logs'||op==='errors') {

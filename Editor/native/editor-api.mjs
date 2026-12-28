@@ -36,17 +36,28 @@ local function node(ref)
     return n
 end
 
+local views = {}
 local function ui(name)
     local view = {}
+    views[view] = name
     local function action(method,...) return send("ui",name,method,...) end
     function view:author(source,options) return action("author",source,options) end
-    for method in ("state resolution document new open fromTemplate reload save saveAs close destroy undo redo getScript setScript export tree getImage getImages removeImage resources run stop reset logs errors screenshot wait down move up drag"):gmatch("%S+") do
+    for method in ("state resolution document new open fromTemplate reload save saveAs close destroy undo redo getScript setScript export tree getImage getImages removeImage resources run stop reset logs errors wait down move up drag"):gmatch("%S+") do
         view[method]=function(self,...) return action(method,...) end
     end
     for method in ("root get find create"):gmatch("%S+") do
         view[method]=function(self,...) return node(action(method,...)) end
     end
+    function view:screenshot(label,format,size)
+        assert(size==nil or size=="preview" or size=="full", 'use ui:screenshot("label","png","full") or omit size')
+        return action("screenshot",label or "",format or "auto",size or "preview")
+    end
     function view:findAll(filter)
+        assert(filter == nil or type(filter) == "table", 'use ui:findAll({name="UpgradeBtn",className="EUIButton"}) or ui:find("UpgradeBtn")')
+        local keys = {name=true,className=true,parentId=true,recursive=true,match=true}
+        for key in pairs(filter or {}) do
+            assert(keys[key], "unknown findAll filter: "..tostring(key)..", use name/className/parentId/recursive/match")
+        end
         local list=action("findAll",filter)
         for i,v in ipairs(list) do list[i]=node(v) end
         return list
@@ -86,6 +97,11 @@ local function ui(name)
     return view
 end
 editor.ui = ui("main")
+function editor.compare(source,target,options)
+    assert(views[source] and views[target], "editor.compare(sourceUI,targetUI[,options])")
+    assert(options == nil or type(options) == "table", "compare options must be a table")
+    return send("compare",views[source],views[target],options)
+end
 function editor.createUI(name,opts) send("createUI",name,opts) return ui(name) end
 function editor.getUI(name) if send("getUI",name) then return ui(name) end end
 for method in ("state diagnostics help listUIs"):gmatch("%S+") do

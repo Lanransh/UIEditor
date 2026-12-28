@@ -13,7 +13,7 @@ return {id=node:id(),tree=node:tree({depth=2,maxNodes=80})}
 | `ui:root()` | 取得根节点句柄 |
 | `ui:get(id)` | 按稳定节点 ID 查找节点 |
 | `ui:find(name)` / `node:find(name)` | 按名称精确递归查找全树或指定节点的后代，返回单个句柄 |
-| `ui:findAll(filter?)` | 返回句柄数组。可传 name、className、parentId，条件取交集。match 默认 exact，可选 contains。recursive 默认 true |
+| `ui:findAll(filter?)` | 返回句柄数组。按名用 `u:findAll({name="UpgradeBtn"})`，不能直接传字符串。可传 name、className、parentId，条件取交集。match 默认 exact，可选 contains。recursive 默认 true |
 | `ui:tree(options?)` / `node:tree(options?)` | 返回全树或子树快照。depth 为展开层数，0 仅根，maxNodes 为正整数上限。省略按宿主预算展开，截断时标明未展开位置 |
 | `ui:create(className, init?)` / `node:create(className, init?)` | 在根或指定父节点下创建，返回新句柄。className 为平台类型，init.name 为可选名称，其余键为平台属性 |
 | `node:id()` / `node:name()` | 分别返回稳定 ID、当前名称 |

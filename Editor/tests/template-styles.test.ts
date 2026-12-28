@@ -453,7 +453,7 @@ test('随应用提供的 多彩棋格风格：7 个鲜明配色模板和完整�
 test('风格技能独立安装；同一风格内声明同名仍拒绝，不留下半成品', async t => {
   const { root, style, parent } = await fixture(t);
   const created = (await createProject(parent, undefined, style)).project;
-  assert.match(await readFile(join(created.path, '.agents', 'skills', 'roblox-ui-authoring', 'SKILL.md'), 'utf8'), /name: roblox-ui-authoring/);
+  assert.match(await readFile(join(created.path, '.agents', 'skills', 'ui-authoring', 'SKILL.md'), 'utf8'), /name: ui-authoring/);
   assert.ok((await readFile(join(created.path, 'styles', 'skills', 'check', 'SKILL.md'), 'utf8')).includes('name: check'));
   assert.ok(!(await readTemplateStyle(style)).files.some(file => file.path === 'AGENTS.md'));
   const target = join(root, 'conflict');
@@ -476,7 +476,7 @@ test('空白、风格与历史克隆均不依赖工作目录，安装平台技�
     const styled = (await createProject(styledParent, undefined, style)).project;
     for (const project of [first, next, styled]) {
       assert.equal(await readFile(join(project.path, 'AGENTS.md'), 'utf8'), await readFile(join(cwd, '../ai-docs/AGENTS.md'), 'utf8'));
-      assert.ok((await readFile(join(project.path, '.agents/skills/roblox-ui-authoring/references/editor-api.md'))).length);
+      assert.ok((await readFile(join(project.path, '.agents/skills/ui-authoring/references/roblox/editor-api.md'))).length);
       assert.equal((await openProject(project.path)).manifest.id, project.manifest.id);
     }
   } finally { process.chdir(cwd); }

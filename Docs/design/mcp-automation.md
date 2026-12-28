@@ -34,7 +34,7 @@ AGENTS.PROJECT.md 返回当前平台规范，并附上对应的 Docs/Roblox.md �
 技能入口位于 `skills/<name>/SKILL.md`；服务解析 YAML frontmatter，校验
 name 与目录一致、名称及描述长度、重复键/身份，非法技能及其参考子树不发布并记录服务端诊断，
 不影响其他合法技能。无需手写技能目录，也不会自动注册为客户端原生 skill。
-链接按所在文档目录解析；调用始终使用包根相对路径，例如 `skills/roblox-ui-authoring/references/editor-api.md`。
+链接按所在文档目录解析；调用始终使用包根相对路径，例如 `skills/ui-authoring/references/roblox/editor-api.md`。
 文本验收脚本作为技能 Markdown 参考内的完整 Luau 代码块提供，文档服务不执行。
 
 `uie.docs.search` 搜索正文，只返回 `{files,truncated}`：
@@ -204,3 +204,7 @@ Hub 右上角“设置”提供 Codex 与 Cursor MCP 配置，不提供 AI 工�
 MCP 冒烟测试默认设置 `UI_EDITOR_BACKGROUND=1`：窗口从启动起保持隐藏，不显示任务栏入口、不获取焦点，也不因第二实例请求恢复窗口；后台渲染不节流，仍执行真实界面操作与画布截图。测试检查窗口始终未显示、未获取焦点。普通启动不设置此变量，保持原有可见窗口行为；后台启动仍需使用隔离的 `UI_EDITOR_USER_DATA`，避免连接到用户的前台实例。
 
 其他 Electron 自动化验证（UI、运行时、图片、模板、工作区启动、显示、导入和打包冒烟）也显式启用此后台模式。打包验证使用隔离运行数据；打包 EXE 必须包含最新后台启动逻辑，不能用旧 EXE 验证后台行为。
+
+## 脚本画面对照
+
+`uie.execute` 内的 `editor.compare(src,dst[,options])` 复用当前客户端的前后台截图链路。两端状态需一致，前台按完整画板截取，后台按画布分辨率截取。先取 PNG，再由后台预览按归一化 region 等比并排渲染为一张 PNG，计入原截图数量及总大小限制。两张输入帧不发给 MCP。整屏每侧最多 640×360，局部每侧最多 640×480。脚本普通截图默认最多 768×432，第三参数 full 保留截图尺寸。移植验收必须逐页查看同状态合图。合图用于视觉检查，不计算相似度或判定交互通过。详见 `ai-docs/skills/ui-script-api/references/runtime.md`。

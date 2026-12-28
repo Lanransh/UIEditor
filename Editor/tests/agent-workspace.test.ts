@@ -31,12 +31,12 @@ test('Git 检出只含同步清单时，首次打开恢复全部编辑器维护�
   git('checkout-index', '--all', '--prefix=' + checkout.replaceAll('\\', '/') + '/');
   const entry = join(checkout, 'AGENTS.md');
   await stat(join(checkout, '.uieditor/sync-manifest.json'));
-  for (const path of ['AGENTS.md', 'AGENTS.PROJECT.md', 'Docs/Roblox.md', '.agents/skills/roblox-ui-authoring/SKILL.md']) {
+  for (const path of ['AGENTS.md', 'AGENTS.PROJECT.md', 'Docs/Roblox.md', '.agents/skills/ui-authoring/SKILL.md']) {
     await assert.rejects(stat(join(checkout, path)), { code: 'ENOENT' });
   }
   assert.deepEqual(await readFile(join(checkout, '.gitignore')), await readFile(join(project.path, '.gitignore')));
   assert.deepEqual(await syncAgentWorkspace(checkout), []);
-  for (const path of ['AGENTS.md', 'AGENTS.PROJECT.md', 'Docs/Roblox.md', '.agents/skills/roblox-ui-authoring/SKILL.md', '.gitignore']) {
+  for (const path of ['AGENTS.md', 'AGENTS.PROJECT.md', 'Docs/Roblox.md', '.agents/skills/ui-authoring/SKILL.md', '.gitignore']) {
     assert.deepEqual(await readFile(join(checkout, path)), await readFile(join(project.path, path)));
   }
   await writeFile(entry, 'custom');
@@ -99,7 +99,7 @@ test('蛋仔空白和棋格工程安装通用入口与 SE 平台规范，重开�
     assert.doesNotMatch(common, /roblox-ui-authoring|eggy-se-ui-dev|uie\.docs\.read\(\{files:\["AGENTS\.md"\]\}\)/);
     assert.doesNotMatch(instructions, /eggy-se-|eggy-editor-eui-ops-se/);
     assert.doesNotMatch(instructions, /roblox-ui-authoring|uie\.docs\.read/);
-    assert.match(instructions, /直接写简体中文.*不翻译/);
+    assert.match(instructions, /外语展示文案改写为简体中文.*不接入翻译服务/);
     assert.match(instructions, /默认使用可编辑的程序图片/);
     assert.doesNotMatch(common, /默认使用可编辑的程序图片/);
     await assert.rejects(stat(join(project.path, '.agents')), /ENOENT/);

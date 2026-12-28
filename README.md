@@ -30,7 +30,7 @@ Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路�
 
 ### 模板风格与项目 AI
 
-通用规则与公共 Roblox 技能维护于 `ai-docs/`；平台配置、规范、指南和画风维护于 `ProjectTypes/<平台>/`。启动时从各平台 ProjectType.json 发现工程类型。
+通用规则、跨平台技能与 Roblox 专项技能维护于 `ai-docs/`；平台配置、规范、指南和画风维护于 `ProjectTypes/<平台>/`。启动时从各平台 ProjectType.json 发现工程类型。
 打包版和 MCP 共用 `resources/ai-docs/` 与 `resources/ProjectTypes/`，可直接修改并重启应用。长期修改应保留在仓库，下次打包会替换安装副本。
 风格必需 `Game-DESIGN.md` 及 `template-references/**/*.json`，
 可提供资源和专项 skills，不提供工程入口或重复公共代码规范。
@@ -121,7 +121,9 @@ npm run dev
 - `Editor/src/`：React Hub、静态 UI 工作台、策略与共享接口类型。
 - `Editor/electron/`：文件管理、原生目录选择、受限 IPC 和应用生命周期。
 - `Editor/scripts/`、`Editor/tests/`：开发、打包脚本及自动化验证。
-- `ai-docs/`：通用 AI 工作区规则与 Roblox 公共技能源；`AGENTS.md` 在工作区根目录生成，`skills/` 在 Roblox 工程安装为 `.agents/skills/`，资源和 MCP 共用并随应用打包。
+- `ai-docs/`：通用 AI 工作区规则和技能。MCP 返回全部技能摘要。metadata.platform（默认 all）和 metadata.task 标示适用平台与任务。Docs/ 指向当前平台，platforms/<id>/Docs/ 和 platforms/<id>/AGENTS.PROJECT.md 可跨平台读取和检索，id 为 roblox、eggy 或 mini。ui-script-api 负责编辑器调用，ui-platforms 负责平台差异，ui-authoring 负责制作与视觉检查，ui-scripting 负责交互，ui-localization 负责语言，ui-cross-platform-migration 负责编排跨工程流程。Roblox 的专项制作、Luau 和翻译资料分别归入 ui-authoring、ui-scripting 和 ui-localization 的 references/roblox/。旧 MCP 文件路径可继续读取，技能发现和搜索只显示新路径。构建 MCP 时从运行时代码同步 ui-scripting 的基类参考。
+- 运行 `npm run test:docs` 检查技能加载、包内路径和工作区同步。准备好 Editor/native-bin 后，在 Editor 运行 `npm run test:ui-examples`，直接从三个平台的 api.md 提取双脚本，检查基类一致性、首次点击和重复点击。
+- 工作区同步方式保持不变。`AGENTS.md` 在工作区根目录生成，`skills/` 在 Roblox 工程安装为 `.agents/skills/`，资源和 MCP 共用并随应用打包。
 - `ProjectTypes/`：工程类型、平台规范、指南和画风的维护源；打包版直接读取分发资源，新建项目复制，之后不自动更新项目 styles。
 - `SharedAssets/image-assets/catalog.json`：可提交的永久图片及 Roblox ID；上传后提交清单，其他电脑拉取即可复用，不需要重新上传。
 - `ToolRuntime/`：打包应用和运行数据，详见[运行目录说明](ToolRuntime/README.md)。

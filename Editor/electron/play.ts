@@ -7,7 +7,7 @@ import type { UIDocument } from '../src/shared/uiDocument';
 import type { ImageAsset } from '../src/shared/imageAssets';
 import type { SkinRender } from '../src/shared/skinBinding';
 import { RuntimeManager } from './runtime/manager';
-import { encodeScreenshot } from './screenshot';
+import { encodeScreenshot, previewSize } from './screenshot';
 import { pageImage, resources, scrollDelta, ScriptSession, type Slot } from './script-session';
 import type { AutomationRequest } from '../src/shared/automation';
 import { nodeTree } from '../src/shared/automation';
@@ -173,11 +173,9 @@ export class PlayManager {
       const image = await window.webContents.capturePage({ x: 0, y: 0, ...snapshot.document.canvas }, { stayHidden: true, stayAwake: true });
       signal.throwIfAborted();
       if (image.isEmpty()) throw Error('未获取到预览画面。');
-      const { data, mimeType, bytes } = encodeScreenshot(image.resize({ ...snapshot.document.canvas, quality: 'best' }), args[1]);
-      if (images.reduce((n, s) => n + s.length, data.length) > 24 * 1024 * 1024) throw Error('截图结果过大，请拆分调用。');
-      const info = { ...result, index: images.push(data), label: args[0], mimeType, bytes, view:result.state, zoom:1 };
-      screenshots.push(info);
-      return info;
+      const {width,height,zoom}=args[2]==='preview' ? previewSize(snapshot.document.canvas) : {...snapshot.document.canvas,zoom:1};
+      const { data, mimeType, bytes } = encodeScreenshot(image.resize({width,height,quality:'best'}), args[1]);
+      return picture(data,{...result,label:args[0],mimeType,bytes,view:result.state,width,height,zoom});
     };
     const slots = this.clients.get(owner) ?? new Map<string, Slot>();
     const sessions=new Map<string,ScriptSession>();
@@ -326,7 +324,7 @@ export class PlayManager {
       }
       if (op==='document') return snapshot.relativePath ? ref : null;
       if (op==='getScript') return snapshot.document.scripts[a as 'source'|'integration'];
-      if (op==='screenshot') return run(op,...(b?[a??'',b]:a?[a]:[]));
+      if (op==='screenshot') return run(op,a??'',b,c);
       if (['state','run','reset','stop','reload','wait'].includes(op)) {
         if(op==='reload') {
           if(!snapshot.relativePath) throw Error('当前没有存档。');
@@ -396,12 +394,42 @@ export class PlayManager {
       }
       throw Error('后台只读或不支持 '+op);
     };
-    const script = editor && new ScriptSession(editor, slots, background, (data,info) => {
+    // A comparison consumes one MCP image slot. Keep its two input frames local.
+    let comparing = false;
+    const picture = (data:string,info:any) => {
+      if(comparing) return {data,info};
       if(images.length>=8 || images.reduce((n,s)=>n+s.length,data.length)>24*1024*1024) throw Error('截图超出预算。');
       const metadata = {...info,index:images.push(data)};
       screenshots.push(metadata);
       return metadata;
-    },signal);
+    };
+    const script = editor && new ScriptSession(editor, slots, background, picture,signal);
+    const compare = async (left:string,right:string,options:any={}) => {
+      if(left===right) throw Error('请选择两个不同的 UI 对象。');
+      if(Object.keys(options??{}).some(k=>k!=='region')) throw Error('compare 仅支持 region 选项。');
+      const region=options?.region??{x:0,y:0,width:1,height:1};
+      const {x,y,width,height}=region;
+      if(![x,y,width,height].every(Number.isFinite)||x<0||y<0||width<=0||height<=0||x+width>1||y+height>1)
+        throw Error('region 需要画布内 0–1 比例的 x,y,width,height。');
+      const a=await script!.call(['ui',left,'state']);
+      const b=await script!.call(['ui',right,'state']);
+      if(a.mode==='empty'||a.mode!==b.mode) throw Error('请打开两端界面，确保同为设计态或同为运行态。');
+      const host=owned().find(i=>i.name===(left==='main'?right:left));
+      if(!host) throw Error('后台实例不存在。');
+      const capture=async ({name,platform,interface:title,width,height,mode}:typeof a)=>{
+        const {data,info}=await script!.call(['ui',name,'screenshot','','png',true]);
+        return {data,meta:{name,platform,interface:title,width,height,mode,zoom:info.zoom,missingImages:info.missingImages}};
+      };
+      comparing=true;
+      let source,target;
+      try {
+        source=await capture(a);
+        target=await capture(b);
+      } finally { comparing=false; }
+      const result=await this.request(host,'compare',[source,target,region]);
+      return picture(result.data,{label:'compare',mimeType:'image/png',bytes:Buffer.byteLength(result.data,'base64'),
+        width:result.width,height:result.height,region,source:source.meta,target:target.meta});
+    };
     if(script) this.clients.set(owner,slots);
     let lastOperation = '';
     const completed: {step:number;operation:string}[]=[];
@@ -441,7 +469,9 @@ export class PlayManager {
               const [op,a,b]=message.args;
               status(op==='ui'?a+'.'+b:op==='node'?a.name+'.'+b:op==='library'?a+'.'+b:String(op));
             }
-            const result = script ? await script.call(message.args) : await dispatch(message);
+            const result = !script ? await dispatch(message)
+              : message.args[0]==='compare' ? await compare(message.args[1],message.args[2],message.args[3])
+              : await script.call(message.args);
             if(script && /\.(save|saveAs|commit|author|delete|rename|export|import|configure|copy|open|run|stop|reset|click|drag|scroll|down|move|up|undo|redo)$/.test(lastOperation) && message.args[0]!=='node')
               completed.push({step:calls,operation:lastOperation});
             if (!signal.aborted) worker.postMessage(result);

@@ -11,7 +11,7 @@ Roblox 工程在打开时同步 Docs/Roblox.md 并保留本地修改，配套技
 ## 按需读取
 
 - `uie.docs.read` 只接受必填的非空字符串数组 `files`，不再接受 `file`；单文件也使用数组。
-  例如 `uie.docs.read({files:["AGENTS.PROJECT.md","skills/roblox-ui-authoring/references/editor-api.md"]})`。所有路径相对于随工具发布的文档包，不是用户工作区。
+  例如 `uie.docs.read({files:["AGENTS.PROJECT.md","skills/ui-authoring/references/roblox/editor-api.md"]})`。所有路径相对于随工具发布的文档包，不是用户工作区。
   返回 `{documents:[{file,content,skills?}]}`，按输入顺序保留重复项；
   完整结果位于 structuredContent；文本块每行只显示 `读取了 <文件路径> 文件`。
   任一文件无效则整次报错，不部分返回。只有 AGENTS.PROJECT.md 对象带 skills 摘要。

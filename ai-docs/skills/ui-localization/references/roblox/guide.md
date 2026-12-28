@@ -1,9 +1,7 @@
----
-name: roblox-localization
-description: 制作或修改 UI 文本、接入翻译及验收时使用，处理 Text.Define 声明、文件内去重和动态节点自动翻译属性。
----
+# Roblox 英文与本地化
 
-# UI 文案翻译
+- 来源要查 Text、输入提示、隐藏原型、模拟数据、View 中的 Text.Define、Text.Tr 和 Text.TrSource。设计态空文字可能在运行时才出现。
+- 目标将非英文展示文案改写为自然英文，按下表决定静态或动态翻译方式。
 
 ## 按文字来源设置节点
 
@@ -19,10 +17,10 @@ description: 制作或修改 UI 文本、接入翻译及验收时使用，处理
 
 - 只在具体文本节点关闭 AutoLocalize。父节点关闭会阻断所有后代，子节点设 true 也无法恢复；遇到这种层级先调整结构。图片和容器保持开启。
 - 克隆继承隐藏原型的属性，应在设计中设置原型。代码直接创建的文本节点应在首次写入前设置开关。
-- 使用完整英文句子及参数，避免拆句拼接。字符串用 `{name}`，整数用 `{count:int}`，禁止 `{name:string}`。定义放在所属 View 顶层，译文在 Render 时求值。文件内去重、基类复用和格式说明见[翻译接口](references/text-localization.md)。
+- 使用完整英文句子及参数，避免拆句拼接。字符串用 `{name}`，整数用 `{count:int}`，禁止 `{name:string}`。定义放在所属 View 顶层，译文在 Render 时求值。文件内去重、基类复用和格式说明见[翻译接口](text-localization.md)。
 
 ## 验收
 
-1. 保存重开后，按 View 和节点用途为全部文本节点填写期望值（含隐藏原型）。将清单放在[文本验收脚本](references/audit-text.md)前，按[脚本 API](../ui-script-api/SKILL.md)使用 `return editor.ui:author(source,{dryRun=true})` 运行合并后的 Luau 文本。检查 success=true、changed=false 和日志；修复失败项后重验。
+1. 保存重开后，按 View 和节点用途为全部文本节点填写期望值（含隐藏原型）。将清单放在[文本验收脚本](audit-text.md)前，按[脚本 API](../../../ui-script-api/SKILL.md)使用 `return editor.ui:author(source,{dryRun=true})` 运行合并后的 Luau 文本。检查 success=true、changed=false 和日志；修复失败项后重验。
 2. 运行时检查首次显示、数据变化、缺失值和条目复用时的文字及布局。导出后核对节点开关与 View 源码。
 3. 分别报告 App 验收、外部工具收集、译文发布和游戏语言切换的实际结果。保留工具生成的翻译产物；云端发布需另行授权。

@@ -388,8 +388,12 @@ export function useAutomation(editor: DocumentEditor, files: Files) {
               await Promise.all([document.fonts.ready, ...Array.from(canvas.querySelectorAll('img[src]'), img => (img as HTMLImageElement).decode())]);
               await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
               if (!alive || !canvas.isConnected) throw Error('画布已关闭。');
-              const rect = canvas.getBoundingClientRect();
-              return await window.automation.invoke('screenshot', { imageFormat: a.imageFormat, rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, zoom: Number(canvas.dataset.zoom) });
+              const viewport = canvas.getBoundingClientRect();
+              const rect = a.artboardOnly ? canvas.querySelector('.ui-artboard')?.getBoundingClientRect() : viewport;
+              if (!rect || rect.left < viewport.left-1 || rect.top < viewport.top-1 ||
+                  rect.right > viewport.right+1 || rect.bottom > viewport.bottom+1)
+                throw Error('对照需要完整画布，请先适应窗口或用后台打开已保存版本。');
+              return await window.automation.invoke('screenshot', { preview:a.preview, imageFormat: a.imageFormat, rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, zoom: Number(canvas.dataset.zoom) });
             } finally { window.dispatchEvent(new Event('uie:screenshot-end')); }
           }
           default: throw new Error('不支持的工具。');

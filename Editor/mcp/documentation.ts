@@ -2,10 +2,24 @@ import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
 import { join, posix, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { parseDocument } from 'yaml';
+import { discoverProjectTypes } from '../electron/project-types';
 import { documentationPath, validateDocumentationArgs } from '../src/shared/documentation';
 
-interface Skill { name: string; description: string; file: string }
+interface Skill { name: string; description: string; file: string; platform: string; task?: string }
 const entry = 'AGENTS.PROJECT.md';
+
+// Resolve old bookmarks on read without advertising duplicate skills or search results.
+const robloxGuides = new Map([
+  ['roblox-ui-authoring', 'ui-authoring'],
+  ['roblox-luau-standards', 'ui-scripting'],
+  ['roblox-localization', 'ui-localization'],
+]);
+function readPath(file: string) {
+  const path = file.replace(/^Skills\//, 'skills/');
+  const match = /^skills\/([^/]+)\/(?:SKILL\.md|references\/([^/]+\.md))$/.exec(path);
+  const skill = match && robloxGuides.get(match[1]);
+  return match && skill ? 'skills/' + skill + '/references/roblox/' + (match[2] ?? 'guide.md') : path;
+}
 
 // Only this fixed program executes. Patterns and document contents are data, never source.
 // Compilation and matching stay inside the timed context, including pathological RegExp work.
@@ -29,8 +43,8 @@ export class Documentation {
   read(args: unknown) {
     validateDocumentationArgs('uie.docs.read', args);
     const documents = (args.files as string[]).map(file => {
-      const content = this.documents.get(file.replace(/^Skills\//, 'skills/'));
-      if (content === undefined) throw new Error('DOCS_NOT_FOUND: 当前平台未登记此 Markdown 文档：' + file);
+      const content = this.documents.get(file) ?? this.documents.get(readPath(file));
+      if (content === undefined) throw new Error('DOCS_NOT_FOUND: 文档包未登记此 Markdown 文档：' + file);
       return { file, content, ...(file === entry ? { skills: this.skills.map(skill => ({ ...skill })) } : {}) };
     });
     return { documents };
@@ -80,18 +94,24 @@ export class Documentation {
   }
 }
 
-export async function loadDocumentation(directory: string, diagnostic: (message: string) => void = message => console.error(message), platform?: 'roblox' | 'eggy' | 'mini', sharedDirectory?: string): Promise<Documentation> {
+export async function loadDocumentation(directory: string, diagnostic: (message: string) => void = message => console.error(message), platform?: 'roblox' | 'eggy' | 'mini', sharedDirectory?: string, platformRoot?: string): Promise<Documentation> {
   const documents = new Map<string, string>();
-  const roots: { root: string; allowed?: Set<string> }[] = [];
+  const roots: { root: string; allowed?: Set<string>; prefix?: string }[] = [];
   if (platform) {
     const allowed = new Set([entry, 'Docs']);
-    roots.push({ root: resolve(directory), allowed });
+    roots.push({ root: resolve(directory), allowed, prefix: 'platforms/' + platform + '/' });
+    if (platformRoot) {
+      for (const item of discoverProjectTypes(platformRoot)) {
+        if (item.problem || item.id === platform) continue;
+        roots.push({ root: resolve(platformRoot, item.folder), allowed, prefix: 'platforms/' + item.id + '/' });
+      }
+    }
     if (sharedDirectory) roots.push({ root: resolve(sharedDirectory) });
   } else {
     roots.push({ root: resolve(directory), allowed: new Set([entry, 'skills']) });
   }
   try {
-    for (const { root, allowed } of roots) {
+    for (const { root, allowed, prefix = '' } of roots) {
       if ((await lstat(root)).isSymbolicLink() || await realpath(root) !== root) throw new Error();
       async function collect(local: string) {
         const path = join(root, local), info = await lstat(path);
@@ -102,9 +122,12 @@ export async function loadDocumentation(directory: string, diagnostic: (message:
             await collect(local ? local + '/' + name : name);
           }
         } else if (info.isFile() && local.endsWith('.md')) {
-          const file = local.replace(/^Skills\//, 'skills/');
+          const file = prefix + local.replace(/^Skills\//, 'skills/');
           if (documents.has(file)) throw new Error('duplicate document ' + file);
-          documents.set(file, await readFile(path, 'utf8'));
+          const content = await readFile(path, 'utf8');
+          documents.set(file, content);
+          // Keep existing unqualified paths bound to the active platform.
+          if (prefix && prefix === 'platforms/' + platform + '/') documents.set(local, content);
         }
       }
       await collect('');
@@ -134,7 +157,10 @@ export async function loadDocumentation(directory: string, diagnostic: (message:
       const data = document.toJS({ maxAliasCount: 0 });
       if (!data || typeof data.name !== 'string' || data.name.length > 64 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(data.name)
         || data.name !== directory || typeof data.description !== 'string' || !data.description.trim() || data.description.length > 1024) throw new Error();
-      skills.push({ name: data.name, description: data.description, file });
+      const scope = data.metadata?.platform ?? 'all';
+      const task = data.metadata?.task;
+      if (typeof scope !== 'string' || (task !== undefined && typeof task !== 'string')) throw new Error();
+      skills.push({ name: data.name, description: data.description, file, platform: scope, task });
     } catch { invalid.add(directory); diagnostic(`DOCS_SKILL_INVALID: 不发布 ${file}`); }
   }
   // Requiring name === directory makes valid skill identities unique.

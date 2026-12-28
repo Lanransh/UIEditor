@@ -1,6 +1,6 @@
 # Roblox 制作片段
 
-外层使用[脚本 API](../../ui-script-api/SKILL.md)。下面 ui 命名空间仅在 Luau 制作片段内部有效。把片段作为字符串传给 `editor.ui:author(source,{label="制作",dryRun=true})`。先查 `editor.project.capabilities({className="Frame"})`，试跑后去掉 dryRun 正式执行。
+外层使用[脚本 API](../../../ui-script-api/SKILL.md)。下面 ui 命名空间仅在 Luau 制作片段内部有效。把片段作为字符串传给 `editor.ui:author(source,{label="制作",dryRun=true})`。先查 `editor.project.capabilities({className="Frame"})`，试跑后去掉 dryRun 正式执行。
 
 ## 节点与源码
 

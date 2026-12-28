@@ -18,7 +18,10 @@ await writeDocument(join(source.path,'interfaces','Reward.json'),rewardExample()
 const template=projectStrategy('eggy').createDocument('RewardUI');
 await writeDocument(join(target.path,'styles','templates','RewardUI','RewardUI.json'),template,undefined,'eggy');
 const env={...process.env,UI_EDITOR_USER_DATA:runtime,UI_EDITOR_BACKGROUND:'1',UI_EDITOR_OPEN_WORKSPACE:target.path};
-const app=await electron.launch({args:['.'],env});
+const packaged=process.env.UI_EDITOR_PACKAGE_OUTPUT;
+const app=await electron.launch(packaged
+  ? {executablePath:join(packaged,'UIEditor-win32-x64','UIEditor.exe'),args:[],env}
+  : {args:['.'],env});
 async function run(source:string,error?:RegExp) {
   const reply=await callTool('uie.execute',{source},join(runtime,'ui-editor-automation.json'));
   const result=reply.structuredContent as any;
@@ -57,6 +60,7 @@ try {
     end,{dryRun=true})`);
   await run('editor.ui:create("EUIImage",{name="Lost"}) error("rollback")',/rollback/);
   await run('local u=editor.ui assert(not u:find("Lost")) assert(u:undo()) assert(not u:find("Icon")) assert(u:redo())');
+  await run('editor.ui:findAll("UpgradeBtn")',/findAll.*name/);
   const bg=await run(`local ref=editor.createUI("ref")
     ref:open({project=${JSON.stringify(source.path.replaceAll('\\','/'))},interface="Reward",name="Reward"})
     ref:screenshot("design")
@@ -64,6 +68,31 @@ try {
     return ref:state()`);
   assert.equal(bg.result.mode,'running');
   assert.equal(bg.screenshots.length,1);
+  assert.ok(bg.screenshots[0].width<=768 && bg.screenshots[0].height<=432);
+  const full=await run('local r=editor.getUI("ref") r:screenshot("full","png","full") return r:resolution()');
+  assert.equal(full.screenshots[0].width,full.result.width);
+  assert.equal(full.screenshots[0].height,full.result.height);
+  assert.ok(full.screenshots[0].width>bg.screenshots[0].width);
+  await run('editor.compare(editor.getUI("ref"),editor.ui)',/同为/);
+  await run('editor.compare(editor.ui,editor.ui)',/不同/);
+  await run('editor.compare(editor.getUI("ref"),editor.ui,{region={x=0,y=0,width=2,height=1}})',/region/);
+  const pair=await run(`local ref=editor.getUI("ref")
+    ref:stop()
+    editor.compare(ref,editor.ui)
+    local info=editor.compare(ref,editor.ui,{region={x=0,y=0,width=1,height=0.3}})
+    ref:run()
+    return info`);
+  assert.equal(pair.images.length,2);
+  assert.equal(pair.screenshots.length,2);
+  assert.equal(pair.result.source.platform,'roblox');
+  assert.equal(pair.result.target.platform,'eggy');
+  assert.equal(pair.screenshots[0].width,1288);
+  assert.ok(pair.screenshots[0].height<=402);
+  assert.ok(pair.result.height<pair.screenshots[0].height);
+  const detail=await run('local r=editor.getUI("ref") r:stop() local shot=editor.compare(r,editor.ui,{region={x=0,y=0,width=0.2,height=1}}) r:run() return shot');
+  assert.equal(detail.result.height,522);
+  assert.ok(pair.images.every((s:string)=>s.startsWith('iVBOR')));
+
   await page.locator('.ai-activity summary').click();
   await page.locator('.ai-activity').getByText(/ref · source · 在线奖励脚本示例 · 运行/).waitFor({timeout:5000});
   await page.locator('.ai-activity summary').click();
@@ -79,6 +108,7 @@ try {
     u:screenshot("green","png")
     return u:save()`);
   assert.ok(result.result.documentId);
+  assert.ok(result.screenshots[0].width<=768 && result.screenshots[0].height<=432);
   await run('editor.createUI("tpl",{writable=true}):open({library="templates",name="RewardUI"},{mode="edit"})',/只读/);
   await run(`local r=editor.getUI("tpl")
     r:open({library="templates",name="RewardUI"})
