@@ -8,7 +8,7 @@ import type { ImageAsset } from '../src/shared/imageAssets';
 import type { SkinRender } from '../src/shared/skinBinding';
 import { RuntimeManager } from './runtime/manager';
 import { encodeScreenshot, previewSize } from './screenshot';
-import { pageImage, resources, scrollDelta, ScriptSession, type Slot } from './script-session';
+import { findByNameOrPath, pageImage, resources, scrollDelta, ScriptSession, type Slot } from './script-session';
 import type { AutomationRequest } from '../src/shared/automation';
 import { nodeTree } from '../src/shared/automation';
 import { fileVersion, interfacePath, saveInterface } from './automation-files';
@@ -366,14 +366,14 @@ export class PlayManager {
         if(b==='parent') return wrap(findParent(doc.root,node.id));
         if(b==='children') return node.children.map(wrap);
         if(b==='descendants') return allNodes(node).slice(1).map(wrap);
-        if(b==='find') return wrap(lookup(c,node));
+        if(b==='find') return wrap(findByNameOrPath(allNodes(node).slice(1),c));
         if(b==='rect') return (await run('get',node.id)).rect;
         if(b==='tree') return nodeTree(doc,{...c,id:node.id});
       }
       if(op==='root') return wrap(doc.root);
       if(op==='tree') return nodeTree(doc,{depth:64,maxNodes:500,...a});
       if(op==='get') return wrap(findNode(doc.root,a));
-      if(op==='find') return wrap(lookup(a));
+      if(op==='find') return wrap(findByNameOrPath(allNodes(doc.root),a));
       if(op==='findAll') {
         const parent=a?.parentId?findNode(doc.root,a.parentId):doc.root;
         if(!parent) throw Error('不存在父节点。');
