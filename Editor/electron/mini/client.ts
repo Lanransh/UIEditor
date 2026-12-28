@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { miniBase } from '../../src/shared/miniView';
 import type { Presentation } from './presentation';
 
-const services = 'Code/ServiceNodes/';
+const services = 'StudioNodes/ServiceNodes/';
 export const uiDirectory = services + 'StartPlayer/StarterPlayerScripts/ClientMain/UI/';
 const framework = services + 'MainStorage/Scripts/Framework/';
 const player = framework + 'Client/Player/';

@@ -176,6 +176,6 @@ export async function miniFiles(root: Node, ids: ReadonlyMap<string, number>, re
     if (index.length) files.set(path + '/childrenIndex', Buffer.from(index.join('\n') + '\n'));
     return id + ';' + name;
   }
-  await write(root, 'Code/ServiceNodes/StarterGui/' + root.name, root.name);
+  await write(root, 'StudioNodes/ServiceNodes/StarterGui/' + root.name, root.name);
   return files;
 }
