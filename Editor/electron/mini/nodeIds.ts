@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, rename, writeFile, unlink, open, mkdtemp, rm, lstat } from 'node:fs/promises';
 import { join, dirname, relative, sep } from 'node:path';
-import { baseKey, folderKey, modulePath, stageClient, viewKey } from './client';
+import { baseKey, folderKey, modulePath, readIndex, stageClient, uiKey, viewKey } from './client';
 import type { Presentation } from './presentation';
 import { textureDirectory } from './package';
 
@@ -108,7 +108,14 @@ async function commitMini(workspace:string, name:string, documentId:string, keys
       throw new Error('导出名称 ' + name + ' 已属于其他文档，请更改界面名称后重试。');
     }
     const owned = new Set<string>();
-    if (presentation) keys = [...keys,baseKey,folderKey,viewKey(presentation.view)];
+    const shared = new Set([baseKey,uiKey,folderKey]);
+    if (presentation) {
+      keys = [...keys,baseKey,viewKey(presentation.view)];
+      for (const key of [uiKey,folderKey]) {
+        if (ranges.some(range => range.ids?.[key] !== undefined) || !await exists(join(root,modulePath(key)+'.json')))
+          keys.push(key);
+      }
+    }
     const used = await occupiedIds(join(dirname(workspace), 'Code', 'ServiceNodes'));
     const owner = 'startergui/' + key;
     const ids = new Map<string, number>();
@@ -122,10 +129,10 @@ async function commitMini(workspace:string, name:string, documentId:string, keys
       for (const [node, id] of Object.entries(range.ids ?? {})) {
         if (!Number.isInteger(id) || id < range.start || id >= range.start + range.size || assigned.has(id) || (ours && ids.has(node))) throw new Error('Mini 节点映射无效。');
         assigned.add(id);
-        if (node.startsWith('module:') && (ours || ((node === baseKey || node === folderKey) && keys.includes(node)))) {
+        if (node.startsWith('module:') && (ours || (shared.has(node) && keys.includes(node)))) {
           moduleOwners.set(id, modulePath(node).slice('Code/ServiceNodes/'.length).toLowerCase());
         }
-        if (ours || node === baseKey || node === folderKey) {
+        if (ours || shared.has(node)) {
           ids.set(node,id);
           owned.add(node);
         }
@@ -165,7 +172,8 @@ async function commitMini(workspace:string, name:string, documentId:string, keys
       return join(root,modulePath(baseKey)+'.lua');
     }
     const index = starter + 'childrenIndex';
-    const previous = await readFile(join(root, index), 'utf8').catch(error => { if (missing(error)) return ''; throw error; });
+    const recovered = new Map<string,Buffer>();
+    const previous = await readIndex(root,index,recovered);
     const entry = ids.get(keys[0]) + ';' + name;
     const existing = previous.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.split(';')[1]?.toLowerCase() === key);
     const reservation = ranges.find(range => range.name.toLowerCase() === key)!;
@@ -184,6 +192,7 @@ async function commitMini(workspace:string, name:string, documentId:string, keys
       }
     }
     const files = await build(ids);
+    if (recovered.has(index)) files.set(index,recovered.get(index)!);
     if (presentation) {
       targets.push(...await stageClient(root, presentation, files, ids, owned));
       reservation.presentation = 'custom';
