@@ -47,6 +47,7 @@ return {canvas=u:resolution(), tree=u:tree({depth=3,maxNodes=80}),
 local u = editor.ui
 assert(u:state().mode == "editing")
 u:edit("检查图标显示", function()
+    -- 已知层级时用 u:find("Panel.Box.RewardIcon")，任一级缺失返回 nil。
     local icon = assert(u:find("RewardIcon"))
     icon:set("Visible", true)
 end, {dryRun=true})

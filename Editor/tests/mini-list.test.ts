@@ -111,7 +111,7 @@ test('preview installs only the shared base in a framework and reads the project
   const dir = await mkdtemp(resolve(tmpdir(),'mini-base-'));
   t.after(() => rm(dir,{recursive:true,force:true}));
   const workspace = resolve(dir,'UIEditorWorkspace');
-  const framework = resolve(dir,'Code/ServiceNodes/MainStorage/Scripts/Framework');
+  const framework = resolve(dir,'StudioNodes/ServiceNodes/MainStorage/Scripts/Framework');
   const player = resolve(framework,'Client/Player');
   await mkdir(workspace);
   await mkdir(player,{recursive:true});
@@ -124,7 +124,7 @@ test('preview installs only the shared base in a framework and reads the project
   const file = resolve(player,'CUIView.lua');
   assert.match(await readFile(file,'utf8'),/UIEditor CUIView/);
   assert.equal((await readFile(resolve(framework,'FClient.lua'),'utf8')).match(/Player\.CUIView/g)?.length,1);
-  await assert.rejects(readFile(resolve(dir,'Code/ServiceNodes/StarterGui/childrenIndex')), {code:'ENOENT'});
+  await assert.rejects(readFile(resolve(dir,'StudioNodes/ServiceNodes/StarterGui/childrenIndex')), {code:'ENOENT'});
   await writeFile(file,'error("project base")');
   await assert.rejects(start(),/project base/);
   assert.equal(await readFile(file,'utf8'),'error("project base")');

@@ -13,12 +13,12 @@ const base = resolve('test-results');
 await mkdir(base, { recursive: true });
 const parent = await mkdtemp(join(base, 'mini-'));
 const workspace = join(parent, 'UIEditorWorkspace');
-const client = join(parent, 'Code/ServiceNodes/StartPlayer/StarterPlayerScripts/ClientMain');
+const client = join(parent, 'StudioNodes/ServiceNodes/StartPlayer/StarterPlayerScripts/ClientMain');
 await mkdir(client, { recursive: true });
 await writeFile(join(client, 'CPlayerObjectClass.json'), JSON.stringify({NodeId:'4742181',reflex:[]}));
 await writeFile(client + '.lua', 'FXLoader:Require(UI, "CCommonUICompClass")\n');
 await writeFile(join(client, 'CPlayerObjectClass.lua'), '    self:AddComponent("CCommonUICompClass")\n');
-const framework = join(parent,'Code/ServiceNodes/MainStorage/Scripts/Framework');
+const framework = join(parent,'StudioNodes/ServiceNodes/MainStorage/Scripts/Framework');
 await mkdir(join(framework,'Client/Player'),{recursive:true});
 await writeFile(join(framework,'Client/Player/FCUICompClass.json'),JSON.stringify({NodeId:'4742182',reflex:[]}));
 await writeFile(join(framework,'Client/Player/FCUICompClass.lua'),'-- fixture');
@@ -114,18 +114,18 @@ return View`;
       else files.set(child, await readFile(join(parent, child)));
     }
   }
-  await collect('Code');
+  await collect('StudioNodes');
   await collect('Assets');
-  assert.ok(files.has('Code/ServiceNodes/StartPlayer/StarterPlayerScripts/ClientMain/UI/View/CRewardsView.lua'));
+  assert.ok(files.has('StudioNodes/ServiceNodes/StartPlayer/StarterPlayerScripts/ClientMain/UI/View/CRewardsView.lua'));
   assert.match(await readFile(join(client,'childrenIndex'),'utf8'),/^4742181;CPlayerObjectClass\n\d+;UI\n$/);
   assert.match(await readFile(join(framework,'Client/Player/childrenIndex'),'utf8'),/^4742182;FCUICompClass\n\d+;CUIView\n$/);
-  assert.ok(!files.has('Code/ServiceNodes/StartPlayer/StarterPlayerScripts/ClientMain/UI/CRewardsCompClass.lua'));
+  assert.ok(!files.has('StudioNodes/ServiceNodes/StartPlayer/StarterPlayerScripts/ClientMain/UI/CRewardsCompClass.lua'));
   assert.equal(await readFile(client+'.lua','utf8'),'FXLoader:Require(UI, "CCommonUICompClass")\n');
   assert.equal(await readFile(join(client,'CPlayerObjectClass.lua'),'utf8'),'    self:AddComponent("CCommonUICompClass")\n');
   assert.ok((await readFile(join(client,'UI/View/CRewardsView.lua'),'utf8')).includes(doc.scripts.source));
   assert.ok(!(await readFile(join(client,'UI/View/CRewardsView.lua'),'utf8')).includes('CRewardsPreview'));
   assert.ok(!(await readdir(workspace)).includes('exports'));
-  const dir = 'Code/ServiceNodes/StarterGui/Rewards';
+  const dir = 'StudioNodes/ServiceNodes/StarterGui/Rewards';
   const json = (path: string) => JSON.parse(files.get(path)!.toString());
   const fields = (path: string) => Object.assign({}, ...json(dir + '/' + path + '.json').reflex);
   for (const [name, data] of files) {
@@ -256,7 +256,7 @@ return View`;
   const skinned = await page.evaluate(doc => window.projects.exportMini(doc, {}), doc);
   assert.ok(skinned.ok, JSON.stringify(skinned));
   await collect('Assets');
-  await collect('Code');
+  await collect('StudioNodes');
   for (const [name, w, h] of [['TitleBox', 160, 48], ['ClaimBtn', 224, 68]] as const) {
     const png = files.get('Assets/UI/UIEditor/Rewards/' + name + '.png')!;
     assert.equal(png.readUInt32BE(16), w);
@@ -269,8 +269,8 @@ return View`;
   const rewards = miniRewardExample();
   const outcome = await page.evaluate(doc => window.projects.exportMini(doc,{}), rewards);
   assert.ok(outcome.ok,JSON.stringify(outcome));
-  await collect('Code');
-  const panel = 'Code/ServiceNodes/StarterGui/OnlineRewardUI/PopupPanelImg/';
+  await collect('StudioNodes');
+  const panel = 'StudioNodes/ServiceNodes/StarterGui/OnlineRewardUI/PopupPanelImg/';
   assert.equal(json(panel+'RewardList.json').ClassID,146);
   const props = (name:string) => Object.assign({}, ...json(panel+name+'.json').reflex);
   for (const path of ['Heading','CloseBtn/Label','RewardItemTemplate/MilestoneTxt',

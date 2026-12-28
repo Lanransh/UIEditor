@@ -92,7 +92,7 @@ async function commitMini(workspace:string, name:string, documentId:string, keys
     throw error;
   });
   const root = dirname(workspace);
-  const starter = 'Code/ServiceNodes/StarterGui/';
+  const starter = 'StudioNodes/ServiceNodes/StarterGui/';
   const node = starter + name;
   const assets = 'Assets/' + textureDirectory(name);
   try {
@@ -116,7 +116,7 @@ async function commitMini(workspace:string, name:string, documentId:string, keys
           keys.push(key);
       }
     }
-    const used = await occupiedIds(join(dirname(workspace), 'Code', 'ServiceNodes'));
+    const used = await occupiedIds(join(dirname(workspace), 'StudioNodes', 'ServiceNodes'));
     const owner = 'startergui/' + key;
     const ids = new Map<string, number>();
     const claimed = new Set<number>();
@@ -130,7 +130,7 @@ async function commitMini(workspace:string, name:string, documentId:string, keys
         if (!Number.isInteger(id) || id < range.start || id >= range.start + range.size || assigned.has(id) || (ours && ids.has(node))) throw new Error('Mini 节点映射无效。');
         assigned.add(id);
         if (node.startsWith('module:') && (ours || (shared.has(node) && keys.includes(node)))) {
-          moduleOwners.set(id, modulePath(node).slice('Code/ServiceNodes/'.length).toLowerCase());
+          moduleOwners.set(id, modulePath(node).slice('StudioNodes/ServiceNodes/'.length).toLowerCase());
         }
         if (ours || shared.has(node)) {
           ids.set(node,id);

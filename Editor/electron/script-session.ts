@@ -36,7 +36,24 @@ const label = (v: unknown): string => {
   return v.trim();
 };
 function unique(nodes: UINode[], name: string) {
-  const matches = nodes.filter(n => n.name === name);
+  return singleMatch(nodes.filter(n => n.name === name));
+}
+
+// Preserve literal names containing dots. Only the first path segment searches recursively.
+export function findByNameOrPath(nodes: UINode[], name: string) {
+  const exact = unique(nodes, name);
+  if (exact || typeof name !== 'string' || !name.includes('.')) return exact;
+  const [first, ...rest] = name.split('.');
+  if (!first || rest.includes('')) return undefined;
+  let matches = nodes.filter(n => n.name === first);
+  for (const part of rest) {
+    matches = matches.flatMap(n => n.children.filter(child => child.name === part));
+    if (!matches.length) return undefined;
+  }
+  return singleMatch(matches);
+}
+
+function singleMatch(matches: UINode[]): UINode | undefined {
   if (matches.length > 1) throw Error('节点重名，请按 ID 选择：' + matches.map(n => n.id).join(','));
   return matches[0];
 }
@@ -174,7 +191,7 @@ export class ScriptSession {
       case 'parent': return wrap(parent);
       case 'children': return n.children.map(wrap);
       case 'descendants': return allNodes(n).slice(1).map(wrap);
-      case 'find': return wrap(unique(allNodes(n).slice(1), a));
+      case 'find': return wrap(findByNameOrPath(allNodes(n).slice(1), a));
       case 'tree': return nodeTree({ ...doc, root }, { ...a, id: n.id });
       case 'rect': {
         if (img) throw Error('皮肤图层无页面坐标。');
@@ -613,7 +630,7 @@ export class ScriptSession {
       case 'create': return this.node(wrap(d.root)!,'create',a,b);
       case 'tree': return nodeTree(d,{depth:64,maxNodes:500,...a});
       case 'get': return wrap(findNode(d.root,a));
-      case 'find': return wrap(unique(allNodes(d.root),a));
+      case 'find': return wrap(findByNameOrPath(allNodes(d.root),a));
       case 'findAll': {
         const parent=a?.parentId?findNode(d.root,a.parentId):d.root;
         if(!parent) throw Error('不存在父节点。');

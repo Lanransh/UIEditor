@@ -37,7 +37,7 @@ test('Mini horizontal layout exports horizontal overflow and propagating item bu
   doc.root.children.push(list);
   const tree = miniTree(doc);
   const files = await miniFiles(tree, new Map(nodeKeys(tree).map((key,i) => [key,i+1])), async () => null);
-  const fields = (path: string) => Object.assign({}, ...JSON.parse(files.get('Code/ServiceNodes/StarterGui/ShopUI/' + path + '.json')!.toString()).reflex);
+  const fields = (path: string) => Object.assign({}, ...JSON.parse(files.get('StudioNodes/ServiceNodes/StarterGui/ShopUI/' + path + '.json')!.toString()).reflex);
   assert.equal(fields('ScrollingFrame').OverflowType, 2);
   assert.equal(fields('ScrollingFrame/ImageButton').IsNotifyEventStop, false);
   assert.equal(fields('ScrollingFrame/ImageButton').IsTouchEventBlocked, false);
@@ -107,14 +107,14 @@ test('Mini uses canvas layout for anchors, rotation, scale and sibling order', (
 test('Mini reserves whole batches including existing node files and child indexes', async t => {
   const root = await mkdtemp(join(tmpdir(), 'mini-ids-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const workspace = join(root, 'UIEditorWorkspace'), starter = join(root, 'Code', 'ServiceNodes', 'StarterGui');
+  const workspace = join(root, 'UIEditorWorkspace'), starter = join(root, 'StudioNodes', 'ServiceNodes', 'StarterGui');
   await mkdir(workspace); await mkdir(starter, { recursive: true });
   await writeFile(join(starter, 'Existing.json'), JSON.stringify({ NodeId: '1199' }));
   await writeFile(join(starter, 'childrenIndex'), '1201;Other\n');
   const keys = Array.from({ length: 101 }, (_, i) => 'node:' + i);
   const save = async (name: string, keys: string[]) => {
     const path = await writeMiniExport(workspace, name, 'doc-' + name, keys, async ids => new Map([
-      ['Code/ServiceNodes/StarterGui/' + name + '.json', Buffer.from(JSON.stringify(Object.fromEntries(ids)))],
+      ['StudioNodes/ServiceNodes/StarterGui/' + name + '.json', Buffer.from(JSON.stringify(Object.fromEntries(ids)))],
     ]));
     return JSON.parse(await readFile(path, 'utf8'));
   };
@@ -186,7 +186,7 @@ test('a legacy export acquires its document owner only after confirmation', asyn
   await writeFile(ledger, old);
   const build = async (ids: ReadonlyMap<string, number>) => {
     assert.equal(ids.get('root'), 1107);
-    return new Map([['Code/ServiceNodes/StarterGui/_CON.json', Buffer.from('{"NodeId":"1107"}')]]);
+    return new Map([['StudioNodes/ServiceNodes/StarterGui/_CON.json', Buffer.from('{"NodeId":"1107"}')]]);
   };
   const save = (id: string, accept: boolean) => writeMiniExport(workspace, '_CON', id, ['root'], build, undefined, async () => accept);
   await assert.rejects(save('first', false), /已取消/);
@@ -213,7 +213,7 @@ test('a second Mini page checks shared module owners before writing', async t =>
   const save = () => writeMiniExport(workspace, 'Second', 'doc2', ['root'], async () => {
     throw Error('reached build');
   }, presentation);
-  const other = join(root, 'Code/ServiceNodes/Other.json');
+  const other = join(root, 'StudioNodes/ServiceNodes/Other.json');
   for (const id of [1100, 1101]) {
     await writeFile(other, JSON.stringify({ NodeId: id }));
     await assert.rejects(save(), new RegExp(id + ' 与游戏工程冲突'));
