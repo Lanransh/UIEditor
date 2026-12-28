@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-export const textureDirectory = (name: string) => 'UI/UIEditor/' + name;
+export const textureDirectory = (name: string) => 'UIEditor/' + name;
 
 export function textureMeta(png: Buffer) {
   if (png.length < 24 || !png.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) throw new Error('无法读取导出 PNG。');

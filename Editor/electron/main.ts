@@ -929,6 +929,10 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       const presentation = makePresentation(document,await verifyMiniView(runtimeDirectory,document));
       const assets = await imageStore().list();
       const images = new Map((await renderBindings(document, assets)).map(row => [row.node, row.png]));
+      // A page image binding supplies one tile. Bake the repeated layer at its layout size.
+      for (const node of allNodes(document.root)) {
+        if (node.properties.ScaleType === 'Tile' && node.imageAssetId && !node.skinBinding) images.delete(node.id);
+      }
       const batch: SkinBatch = {};
       const path = await writeMiniExport(project.path, tree.name, document.id, nodeKeys(tree), ids => miniFiles(tree, ids, async config => {
         const skin = images.get(config.nodeId);

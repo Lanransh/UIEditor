@@ -104,6 +104,33 @@ test('Mini uses canvas layout for anchors, rotation, scale and sibling order', (
   assert.equal(children[0].fields.Rotation, 0); assert.deepEqual(children[0].fields.Scale, [1, 1]);
 });
 
+test('Mini re-export replaces textures and removes stale files only for the exported screen', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'mini-textures-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = join(root, 'UIEditorWorkspace');
+  await mkdir(workspace);
+  const save = (name: string, version: string) =>
+    writeMiniExport(workspace, name, 'doc-' + name, ['root'], async () => {
+      const dir = 'Assets/UIEditor/' + name + '/';
+      const files = new Map([
+        ['StudioNodes/ServiceNodes/StarterGui/' + name + '.json', Buffer.from('{}')],
+        [dir + 'icon.png', Buffer.from(version)],
+        [dir + 'icon.png.meta', Buffer.from(version)],
+      ]);
+      if (version === 'old') files.set(dir + 'removed.png', Buffer.from('old'));
+      return files;
+    });
+  await save('Rewards', 'old');
+  await save('Inventory', 'old');
+  await save('Rewards', 'new');
+  const assets = join(root, 'Assets', 'UIEditor');
+  for (const file of ['icon.png', 'icon.png.meta']) {
+    assert.equal(await readFile(join(assets, 'Rewards', file), 'utf8'), 'new');
+    assert.equal(await readFile(join(assets, 'Inventory', file), 'utf8'), 'old');
+  }
+  await assert.rejects(readFile(join(assets, 'Rewards', 'removed.png')), { code: 'ENOENT' });
+});
+
 test('Mini reserves whole batches including existing node files and child indexes', async t => {
   const root = await mkdtemp(join(tmpdir(), 'mini-ids-'));
   t.after(() => rm(root, { recursive: true, force: true }));

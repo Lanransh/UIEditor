@@ -21,7 +21,7 @@ Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路�
 2. 工程创建后进入工作台，通过“文件 → 新建界面”创建 ScreenGui 或在底部“模板参考”中打开独立副本。鼠标移到左侧节点行，点击右侧“+”展开类型列表，选择类型即添加子节点；右侧编辑名称、父节点和属性，中间为 1280×720 画布。
 3. 点击“打开工程”选择已有的 `UIEditorWorkspace` 文件夹，或点击最近工程卡片。
 4. 同一父目录已有有效工程时，会询问是否打开；已有无效目录时不覆盖内容。
-5. 创建 Mini 工程时选择游戏项目根目录作为父文件夹。在设计模式点击“导出”，一次写入当前界面的节点、贴图、Lua View 和共享 CUIView。节点位于游戏项目的 `StudioNodes/ServiceNodes/StarterGui/`，贴图位于 `Assets/UI/UIEditor/`。详见 [MiniStudio 工程导出](Docs/design/mini-export.md)。
+5. 创建 Mini 工程时选择游戏项目根目录作为父文件夹。在设计模式点击“导出”，一次写入当前界面的节点、贴图、Lua View 和共享 CUIView。节点位于游戏项目的 `StudioNodes/ServiceNodes/StarterGui/`，贴图位于 `Assets/UIEditor/`。详见 [MiniStudio 工程导出](Docs/design/mini-export.md)。
 6. 历史卡片的垃圾桶仅移出记录，不删除工程。工程移动后使用“打开工程”重新登记。
 
 创建或打开工程会生成工作区 `Run.bat`，双击可直接打开该工程；移动工程或更换编辑器位置后，重新打开工程以更新启动路径。工作区 `.gitignore` 追加 `/Run.bat`、`/AGENTS.md`、`/AGENTS.PROJECT.md`、`/Docs/` 和 `/.agents/skills/`；这些入口、平台规则、Docs 和技能均由当前编辑器维护，不提交到工程 Git。工程 `project.json`、`interfaces`、`styles/`、同步清单和项目图片资产可提交。已有忽略规则保留，用户自建 Run.bat 不会被覆盖。

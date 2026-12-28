@@ -54,6 +54,9 @@ try {
   constraint.properties.MinTextSize = 31; constraint.properties.MaxTextSize = 31;
   hidden.children.push(constraint);
   const copy = structuredClone(icon); copy.id = crypto.randomUUID(); copy.properties.ZIndex = 3; copy.name = 'DropCopy';
+  doc.root.imageResources = [{ kind: 'image', key: 'StudTile', assetId: icon.imageAssetId }];
+  copy.imageFields = { Image: 'StudTile' };
+  Object.assign(copy.properties, { ScaleType: 'Tile', TileSize: dim2(27, 27), Size: dim2(162, 54) });
   doc.root.children.push(title, icon, copy, button, hidden);
   doc.scripts.source = `local View = FX.Class("CRewardsView","CUIView")
 function View:BindControls()
@@ -151,6 +154,8 @@ return View`;
   assert.equal(fields('TitleBox/Trim/Title').Title, '奖励');
   assert.ok(fields('TitleBox/Trim').Icon);
   assert.notEqual(fields('Drop').Icon, fields('DropCopy').Icon);
+  const tiles = files.get('Assets/UIEditor/Rewards/DropCopy.png')!;
+  assert.deepEqual([tiles.readUInt32BE(16), tiles.readUInt32BE(20)], [162, 54]);
   assert.equal([...files.keys()].filter(name => name.endsWith('.png')).length, 5);
   assert.equal(fields('Title').Visible, false);
   assert.equal(fields('Title').FontSize, 31);
@@ -159,7 +164,7 @@ return View`;
     const colors = new Set<number>();
     for (let i = 0; i < pixels.length; i += 4) colors.add(pixels.readUInt32LE(i));
     return [...colors].sort();
-  }, 'data:image/png;base64,' + files.get('Assets/UI/UIEditor/Rewards/' + name + '.png')!.toString('base64'));
+  }, 'data:image/png;base64,' + files.get('Assets/UIEditor/Rewards/' + name + '.png')!.toString('base64'));
   assert.deepEqual(await bitmapColors('ClaimBtn'), [0xffff0000]);
   assert.deepEqual(await bitmapColors('TitleBox'), [0xffff0000]);
   assert.deepEqual(await bitmapColors('Trim'), [0xff0000ff]);
@@ -258,7 +263,7 @@ return View`;
   await collect('Assets');
   await collect('StudioNodes');
   for (const [name, w, h] of [['TitleBox', 160, 48], ['ClaimBtn', 224, 68]] as const) {
-    const png = files.get('Assets/UI/UIEditor/Rewards/' + name + '.png')!;
+    const png = files.get('Assets/UIEditor/Rewards/' + name + '.png')!;
     assert.equal(png.readUInt32BE(16), w);
     assert.equal(png.readUInt32BE(20), h);
     assert.deepEqual(await bitmapColors(name), [0xff00ff00]);
