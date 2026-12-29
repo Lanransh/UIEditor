@@ -374,10 +374,10 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
             <input type="checkbox" checked={checked} disabled={busy} onChange={() => toggle(asset.path)} />
             <span className="batch-export-check"><Check size={12} aria-hidden="true" /></span>
             <span className="batch-export-copy">
-              <strong>{asset.name}</strong>
+              <strong title={asset.name}>{asset.name}</strong>
               <small title={asset.path}>{location?.relativePath ?? asset.name}</small>
-              {(mini || eggy) && item?.message && <small title={item.message}>{item.message}</small>}
-              {!!item?.warnings?.length && <small title={item.warnings.join('\n')}>警告（{item.warnings.length}）{item.warnings.join('、')}</small>}
+              {(mini || eggy) && item?.message && <small className="batch-export-message" title={item.message}>{item.message}</small>}
+              {!!item?.warnings?.length && <small className="batch-export-warning" title={item.warnings.join('\n')}>警告（{item.warnings.length}）{item.warnings.join('、')}</small>}
             </span>
             {item ? <span className={`batch-export-status ${item.status}`} title={item.message}>
               <StatusIcon status={item.status} />

@@ -158,7 +158,7 @@ test('Mini reserves whole batches including existing node files and child indexe
   }
   assert.deepEqual(await readFile(ledger), before);
   assert.deepEqual(JSON.parse(await readFile(join(starter, 'Rewards.json'), 'utf8')), next);
-  assert.equal(await readFile(join(starter, 'childrenIndex'), 'utf8'), '1201;Other\n' + next['label:' + keys[0]] + ';Rewards\n1500;Inventory\n');
+  assert.equal(await readFile(join(starter, 'childrenIndex'), 'utf8'), '1201;Other\r\n' + next['label:' + keys[0]] + ';Rewards\r\n1500;Inventory\r\n');
   await assert.rejects(save('Existing', ['root']), /同名/);
   await assert.rejects(save('Other', ['root']), /同名/);
   await assert.rejects(save('Oversized', Array.from({ length: 8901 }, (_, i) => String(i))), /空位/);

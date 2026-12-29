@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, rename, writeFile, unlink, open, mkdtemp, rm, lstat } from 'node:fs/promises';
 import { join, dirname, relative, sep } from 'node:path';
-import { baseKey, folderKey, modulePath, readIndex, stageClient, uiKey, viewKey } from './client';
+import { baseKey, folderKey, modulePath, readIndex, stageClient, uiKey, viewKey, windowsText } from './client';
 import type { Presentation } from './presentation';
 import { textureDirectory } from './package';
 
@@ -48,7 +48,8 @@ async function installFiles(root: string, workspace: string, files: Map<string, 
     for (const [path, data] of files) {
       const staged = join(stage, 'new', path);
       await mkdir(dirname(staged), { recursive: true });
-      await writeFile(staged, data, { flag: 'wx' });
+      const content = /(?:\.(?:json|lua|meta)|\/childrenIndex)$/.test(path) ? windowsText(data.toString()) : data;
+      await writeFile(staged, content, { flag: 'wx' });
     }
     for (const [i, path] of targets.entries()) {
       const target = join(root, path), staged = join(stage, 'new', path);

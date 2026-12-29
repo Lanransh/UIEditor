@@ -40,6 +40,21 @@ try {
   assert.equal(await panel.locator('.batch-export-item').count(), 2);
   assert.equal(await panel.locator('input:checked').count(), 1);
   await page.screenshot({ path: resolve(output, 'menu-open.png') });
+  const fits = await panel.locator('.batch-export-list').evaluate(list => {
+    const row = list.firstElementChild.cloneNode(true);
+    const copy = row.querySelector('.batch-export-copy');
+    for (const text of ['StudioNodes/'.repeat(30), '警告（1）子节点无法保留容器裁剪']) {
+      copy.appendChild(document.createElement('small')).textContent = text;
+    }
+    const rows = Array.from({ length: 20 }, () => row.cloneNode(true));
+    list.append(...rows);
+    list.scrollTop = list.scrollHeight;
+    const fits = rows.every(item => item.scrollHeight <= item.clientHeight && item.scrollWidth <= item.clientWidth);
+    rows.forEach(item => item.remove());
+    list.scrollTop = 0;
+    return fits;
+  });
+  assert.ok(fits, 'Long export lists must keep paths and warnings inside each row');
   await panel.getByRole('button', { name: '全选' }).click();
   await page.keyboard.press('Escape');
   await panel.waitFor({ state: 'detached' });

@@ -73,8 +73,8 @@ svg { flex-shrink: 0; }
 .batch-export-refresh:not(:disabled):hover { border-color: #8fc4bf; background: #f1faf8; color: var(--accent); }
 .batch-export-selection { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px 7px; color: #6c7d7b; font-size: 11px; }
 .batch-export-selection button { padding: 2px 0; border: 0; background: transparent; color: var(--accent); font-size: 11px; font-weight: 650; }
-.batch-export-list { min-height: 0; flex-shrink: 1; display: flex; flex-direction: column; gap: 4px; max-height: 304px; overflow: auto; padding: 4px 10px 10px; }
-.batch-export-item { position: relative; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 7px 8px; border: 1px solid transparent; border-radius: 7px; cursor: pointer; transition: border-color .12s ease, background .12s ease; }
+.batch-export-list { min-height: 0; display: flex; flex-direction: column; gap: 6px; max-height: 304px; overflow: auto; padding: 4px 10px 10px; }
+.batch-export-item { position: relative; display: flex; flex-shrink: 0; align-items: center; gap: 10px; min-height: 48px; padding: 9px 8px; border: 1px solid transparent; border-radius: 7px; cursor: pointer; transition: border-color .12s ease, background .12s ease; }
 .batch-export-item:hover { border-color: #dbe9e7; background: #f7fbfa; }
 .batch-export-item.selected { border-color: #b9dcd7; background: #f0faf8; }
 .batch-export-item.failed { border-color: #f0c7c2; background: #fff7f6; }
@@ -83,10 +83,12 @@ svg { flex-shrink: 0; }
 .batch-export-item input:checked + .batch-export-check { border-color: var(--accent); background: var(--accent); color: #fff; }
 .batch-export-item input:focus-visible + .batch-export-check { outline: 2px solid #76bab6; outline-offset: 2px; }
 .batch-export-item:has(input:disabled) { cursor: default; }
-.batch-export-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.batch-export-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; line-height: 1.45; }
 .batch-export-copy strong, .batch-export-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .batch-export-copy strong { font-size: 12px; font-weight: 650; }
-.batch-export-copy small { color: #82908e; font-size: 10px; }
+.batch-export-copy small { color: #647572; font-size: 11px; }
+.batch-export-copy .batch-export-warning { color: #895615; }
+.batch-export-item.failed .batch-export-message { color: #b23d33; }
 .batch-export-status { display: inline-flex; align-items: center; justify-self: end; gap: 4px; flex: 0 0 auto; color: #84928f; font-size: 10px; white-space: nowrap; }
 .batch-export-status.succeeded { color: #167764; }
 .batch-export-status.failed { color: #b23d33; }
