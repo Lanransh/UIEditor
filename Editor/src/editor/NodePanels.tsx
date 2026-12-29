@@ -12,7 +12,8 @@ import { layoutComponent } from './roblox';
 import { axes, adaptFields } from './eggyAdapt';
 import { eggyPaths } from './eggyList';
 import { eggyFields } from '../shared/imageAssets';
-import { layoutOwner } from './eggy';
+import { renameCanvas } from '../shared/eggyView';
+import { eggyFonts, layoutOwner } from './eggy';
 import { moveNode, nodeDropParent, type NodeDropPosition } from './commands';
 import { BakeImageDialog } from './BakeImageDialog';
 import { SkinPanel } from './SkinPanel';
@@ -289,7 +290,8 @@ function StringInput({ value, onChange, label, disabled, robux }: { robux?: bool
 const autoSizeLabels: Record<string, string> = { IsAutoSize: '自动调整大小', NONE: '固定尺寸', BOTH: '自动宽高', HEIGHT: '自动高度', SHRINK: '缩小文字' };
 
 function PropertyField({ name, definition, value, change, disabled, robux, list }: { list?: boolean; robux: boolean; name: string; definition: PropertyDefinition; value: PropertyValue; change: (value: PropertyValue) => void; disabled: boolean }) {
-  const labels = list ? listLabels : name === 'IsAutoSize' ? autoSizeLabels : undefined;
+  const labels = list ? listLabels : name === 'IsAutoSize' ? autoSizeLabels
+    : !robux && (name === 'Font' || name === 'ButtonTextFont') ? eggyFonts : undefined;
   let input: ReactNode;
   if (definition.kind === 'boolean') input = <input type="checkbox" aria-label={name} checked={value as boolean} disabled={disabled} onChange={event => change(event.target.checked)} />;
   else if (definition.kind === 'enum') input = <select aria-label={name} value={value as string} disabled={disabled} onChange={event => change(event.target.value)}>{definition.choices!.map(choice => <option key={choice} value={choice}>{labels?.[choice] ? labels[choice] + ' · ' : ''}{choice}</option>)}</select>;
@@ -464,7 +466,7 @@ export function NodeProperties({ editor, locateImage }: NodeProps) {
   const parents = allNodes(editor.inspectionDocument.root).filter(value => !descendants.has(value.id) && editor.strategy.canParent(value, node, node.id));
   return <fieldset className="editor-fields property-list" disabled={editor.inspectionBusy} key={`${node.id}-${editor.runtime.active}`}>
     {editor.runtime.active && <p className="property-note">运行属性仅临时生效，停止或重置后恢复，不保存。</p>}
-    <div className="property-field"><span>界面名称</span><StringInput disabled={editor.runtime.active} label="界面名称" value={editor.document.name} onChange={name => editor.execute('修改界面名称', document => ({ ...document, name }))} /></div>
+    <div className="property-field"><span>界面名称</span><StringInput disabled={editor.runtime.active} label="界面名称" value={editor.document.name} onChange={name => editor.execute('修改界面名称', document => renameCanvas(document, name))} /></div>
     <div className="property-field"><span>节点名称</span><StringInput label="节点名称" value={node.name} onChange={name => editor.editProperty(node.id, 'Name', name)} /></div>
     <p className="property-note">{node.className} · <span title={node.id}>{node.id.slice(0, 8)}</span></p>
     {editor.strategy.mode !== 'roblox' && ['ImageLabel', 'EUIImage'].includes(node.className) && <label className="property-field">用途<select disabled={editor.runtime.active} value={node.editorRole ?? ''} onChange={() => toggleRole(editor, node)}>
@@ -477,6 +479,8 @@ export function NodeProperties({ editor, locateImage }: NodeProps) {
       : 'AutoLayout 已关闭，需在运行时调用 ApplyLayout()。'}</p>}
     {editor.strategy.mode === 'eggy' && parent && <p className="property-note">左下原点，Y 向上。TouchEnabled 接收触摸，TouchDragEnabled 允许拖动，SwallowTouchEnabled 阻止下层响应。透明节点仍可挡住操作。</p>}
     {node.className === 'EUIListView' && !editor.runtime.active && <EggyTemplates editor={editor} />}
+    {editor.strategy.mode === 'eggy' && (node.properties.Font || node.properties.ButtonTextFont) ?
+      <p className="property-note">预览使用替代字体，所选字体在蛋仔编辑器中生效。</p> : null}
     {editor.strategy.mode === 'eggy' && parent && !layout && <EggyConstraints editor={editor} />}
     {node.className === 'UIList' && <ListTemplates editor={editor} />}
     {Object.entries(editor.strategy.nodes[node.className].properties).filter(([name]) => !Object.hasOwn(adaptFields, name)

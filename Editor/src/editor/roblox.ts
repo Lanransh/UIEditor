@@ -171,7 +171,7 @@ class DocumentStrategy implements ProjectStrategy {
       if (value.className.startsWith('Image') && isRecord(value.properties) && !Object.hasOwn(value.properties, 'TileSize')) value.properties.TileSize = structuredClone(image.TileSize.value);
       if (value.className === 'ScrollingFrame' && isRecord(value.properties) && !Object.hasOwn(value.properties, 'ScrollingDirection')) value.properties.ScrollingDirection = definition.properties.ScrollingDirection.value;
       if (this.mode === 'eggy' && isRecord(value.properties)) {
-        for (const key of [...Object.keys(adaptFields), 'AutomaticSize', 'TextHorizontalAlignment', 'TextVerticalAlignment', 'GradientAngle', 'GradientEnabled', 'GradientColors']) {
+        for (const key of [...Object.keys(adaptFields), 'AutomaticSize', 'Font', 'ButtonTextFont', 'TextHorizontalAlignment', 'TextVerticalAlignment', 'GradientAngle', 'GradientEnabled', 'GradientColors']) {
           if (definition.properties[key] && !Object.hasOwn(value.properties, key)) value.properties[key] = structuredClone(definition.properties[key].value);
         }
       }

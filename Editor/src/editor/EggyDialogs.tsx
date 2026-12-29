@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { legacyImages, type EggyTarget, type EggyTask, type EggyRequest, type ImageGroup } from '../shared/eggyExport';
-import { bindGroup, connectEggy, deliveryPlan, imageRequest, planBatch, retirementMessage, sendEggy, taskMessage, verifyReopened } from './eggyDelivery';
+import { bindGroup, canResumeEggy, connectEggy, deliveryPlan, imageRequest, planBatch, retirementMessage, sendEggy, taskMessage, verifyReopened } from './eggyDelivery';
 import type { DocumentEditor } from './useDocumentEditor';
 import { UploadModal } from './ImageUploadDialog';
 import { MissingImages } from './RobloxImportDialog';
 import { ExportReport, ExportDetails, RepairDetails } from './EggyExportReport';
 
 type Props = { editor: DocumentEditor; onClose(): void };
-type Delivery = { request: EggyRequest; task: EggyTask };
+type Delivery = { request: EggyRequest; task: EggyTask; revision?: number; oldSnapshot?: boolean };
 // Remember unfinished work while the project is open, including a closed wait dialog.
 const pending = new Map<string, Delivery>();
 
@@ -46,12 +46,14 @@ function useDelivery(editor: DocumentEditor, key: string, initial?: EggyTarget) 
     setOperation(delivery);
   }
   async function deliver(request: EggyRequest, previous?: EggyTask) {
+    const sameTask = operation?.request.taskId === request.taskId;
+    const revision = sameTask ? operation.revision : editor.history.inspect().revision;
     const action = request.action === 'apply' || request.action === 'resume' || request.action === 'restore'
-      ? previous?.phase && previous.state === 'unknown' ? 'resume' : 'progress'
+      ? canResumeEggy(previous) ? 'resume' : 'progress'
       : previous?.state === 'saveFailed' ? 'retry-save' : 'task';
     const result = previous?.state === 'success' ? previous : await sendEggy(previous
       ? { action, taskId: request.taskId, target: request.target } : request);
-    record({ request, task: result });
+    record({ request, task: result, revision, oldSnapshot: sameTask && operation.oldSnapshot });
     return result;
   }
   const label = target ? editor.projectName + ' · ' + target.mapName + ' · 地图 ID ' + target.mapId : '正在准备连接…';
@@ -125,17 +127,29 @@ export function EggyExportDialog({ editor, onClose }: Props) {
   const [preview, setPreview] = useState<EggyTask>();
   const [recovered, setRecovered] = useState(false);
   const [verification, setVerification] = useState<string>();
+  const [preparing, setPreparing] = useState('');
   const waiting = task?.state === 'running' || task?.state === 'unknown';
   useEffect(() => {
     // Refresh and submit already use the project channel. Submit runs its own preflight.
-    if (uploads || task || busy) return;
+    if (!target || uploads || task || busy) return;
     let active = true;
     setPlan(undefined); setProblem('');
-    void deliveryPlan(editor.document, editor.imageAssets, editor.projectId, target).then(result => {
+    void deliveryPlan(editor.document, editor.imageAssets, editor.projectId, target, undefined,
+      step => { if (active) setPreparing(step); }).then(result => {
       if (active) setPlan(result);
-    }).catch(error => { if (active) setProblem(String(error)); });
+    }).catch(error => { if (active) setProblem(String(error)); })
+      .finally(() => { if (active) setPreparing(''); });
     return () => { active = false; };
   }, [editor.document, editor.imageAssets, uploads, task, target, busy]);
+  async function continueTask(request: EggyRequest, previous?: EggyTask) {
+    const result = await d.deliver(request, previous);
+    const changed = d.operation?.revision !== undefined && d.operation.revision !== editor.history.inspect().revision;
+    if ((d.operation?.oldSnapshot || changed) && result.state === 'success') {
+      d.record();
+      setPreview(undefined);
+      setRecovered(true);
+    }
+  }
   function submit() {
     return d.run(async () => {
       if (!target) return;
@@ -144,26 +158,24 @@ export function EggyExportDialog({ editor, onClose }: Props) {
       if (d.operation && !(target.overwrite && task?.state === 'failed')) {
         const original = d.operation.request;
         if (task?.state === 'failed') await d.deliver({ ...original, taskId: crypto.randomUUID() });
-        else {
-          const result = await d.deliver({ ...original, target }, task);
-          if (original.action === 'resume' && !preview?.autoResume && result.state === 'success') {
-            d.record();
-            setPreview(undefined);
-            setRecovered(true);
-          }
-        }
+        else await continueTask({ ...original, target }, task);
         return;
       }
       setPreview(undefined);
       if (task?.state === 'failed') d.record();
+      setPreparing('正在刷新项目图片');
       const images = await editor.refreshImages();
       const { state: design, revision } = editor.history.inspect();
-      const fresh = await deliveryPlan(design, images, editor.projectId, target);
+      const fresh = await deliveryPlan(design, images, editor.projectId, target, undefined, setPreparing);
       if (target.overwrite) {
+        setPreparing('正在准备普通画布并核对导出内容');
         const next = await planBatch(target, [fresh]);
+        setPreparing('正在提交界面和脚本');
         setPreview(next.preview);
         if (next.request.action === 'resume' && !next.preview.autoResume) {
-          d.record({ request: next.request, task: { ...next.preview, taskId: next.request.taskId, state: 'unknown', phase: 'paused' } });
+          d.record({ request: next.request, oldSnapshot: true,
+            task: { ...next.preview, taskId: next.request.taskId, state: 'unknown',
+              phase: next.preview.state === 'failed' ? next.preview.phase ?? 'paused' : undefined } });
           return;
         }
         if (!d.alive.current || revision !== editor.history.inspect().revision)
@@ -174,7 +186,7 @@ export function EggyExportDialog({ editor, onClose }: Props) {
       if (fresh.missing.length) { setPlan(fresh); return; }
       for (const group of fresh.reused) await bindGroup(editor, group, fresh.known.get(group.sha256)!);
       await d.deliver({ target, taskId: crypto.randomUUID(), action: 'export', document: fresh.snapshot, attributes: fresh.attributes });
-    });
+    }).finally(() => setPreparing(''));
   }
   useEffect(() => {
     if (task?.state !== 'running' || !target || busy || d.error) return;
@@ -190,15 +202,17 @@ export function EggyExportDialog({ editor, onClose }: Props) {
     <h2>导出到蛋仔 · {editor.document.name}</h2>
     <div className="eggy-body" ref={dialogBody}>
       {target && <div className="eggy-map">{editor.projectName} · {target.mapName}</div>}
+      {target && !uploads && <small>以 UIEditor 设计覆盖关联画布和生成脚本。没有记录时自动覆盖唯一同名画布，多个同名时需选择。重建会更换画布和节点 ID。</small>}
       {d.error && <p role="alert">{d.error}</p>}
       {problem && <p role="alert">{problem}</p>}
       {verification && <p role="status">{verification}</p>}
       {recovered && <p role="status">原任务已恢复，当前界面尚未导出。请重新点击“导出 UI 和脚本”。</p>}
-      <ExportReport task={task} plan={details} preview={preview} busy={busy} connected={!!target} />
+      <ExportReport task={task} plan={details} preview={preview} busy={busy} connected={!!target}
+        preparing={target && !uploads && !task && !problem ? preparing : undefined} />
       <RepairDetails task={task ?? preview} plan={details} documents={[editor.document]} />
       {target && !task && <section>
         <strong>导出准备</strong>
-        {target.overwrite && <p>请在 SE 打开普通 UI 画布。将自动预检并上传皮肤成图。</p>}
+        {target.overwrite && <p>预检前会自动打开蛋仔 UI 编辑器并切换到普通画布。</p>}
         <p>将提交画布与交互脚本。重复导出时由 Kit 核对画布和属性归属。原图和皮肤通过扩展属性交付。</p>
       </section>}
       {target && !waiting && <section>
@@ -208,13 +222,13 @@ export function EggyExportDialog({ editor, onClose }: Props) {
           <span>在 SE 保存地图并退出原进程，重新打开地图后再核验。</span>
           <button className="secondary" disabled={busy} onClick={() => d.run(async () => {
             setVerification(undefined);
-            const verified = await verifyReopened(target);
-            setVerification(verified.message);
-            if (task?.phase === 'waitingSave') { d.record(); setPreview(undefined); }
-            d.setTarget(verified.target);
+            const result = await verifyReopened(target, task?.phase === 'waitingSave' ? task.taskId : undefined);
+            setVerification(result.message);
+            if (result.verified && task?.phase === 'waitingSave') { d.record(); setPreview(undefined); }
+            d.setTarget(result.target);
           })}>核验重开地图</button>
           {target.overwrite && <button className="secondary" disabled={busy} onClick={() => d.run(async () => {
-            if (!window.confirm(`清除地图「${target.mapName}」中「${editor.document.name}」的导出记录？\n下次导出将重新检查资源，已有同名画布需确认接管。\n保留本地设计、蛋仔画布、脚本和图片。`)) return;
+            if (!window.confirm(`清除地图「${target.mapName}」中「${editor.document.name}」的导出记录？\n下次导出将重新检查资源并自动覆盖唯一同名画布，多个同名时需选择。\n保留本地设计、蛋仔画布、脚本和图片。`)) return;
             setVerification(undefined);
             const result = await sendEggy({ action: 'clear-record', target, taskId: crypto.randomUUID(), documentId: editor.document.id });
             if (result.state !== 'success' || result.phase !== 'cleared')
@@ -238,9 +252,9 @@ export function EggyExportDialog({ editor, onClose }: Props) {
     {!missing.length &&
       <div className="new-interface-actions">{d.reconnect}
         {task?.canRestore && target && <button disabled={busy} onClick={() => d.run(async () => {
-          await d.deliver({ action: 'restore', taskId: task.taskId, target });
+          await continueTask({ action: 'restore', taskId: task.taskId, target });
         })}>用备份重传旧图并修复</button>}
-        {task && task.state !== 'success' && <button disabled={busy || !target || task.state === 'running'} onClick={submit}>{task.state === 'unknown' && task.phase ? '重新核验并继续' : waiting ? '继续查询' : target?.overwrite ? '重新检查' : '重新投递 UI'}</button>}
+        {task && task.state !== 'success' && <button disabled={busy || !target || task.state === 'running'} onClick={submit}>{canResumeEggy(task) ? '重新核验并继续' : waiting ? '继续查询' : target?.overwrite ? '重新检查' : '重新投递 UI'}</button>}
         <button disabled={busy} onClick={onClose}>{waiting ? '取消等待' : '关闭'}</button>
         {!task && <button className="import-primary" disabled={busy || !target || !plan} onClick={submit}>导出 UI 和脚本</button>}
       </div>

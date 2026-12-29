@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { LuaFactory } from 'wasmoon';
 import { eggyBase } from '../src/shared/eggyView';
+import { eggyBatch, prepareEggy } from '../src/shared/eggyExport';
 import { readDocument, writeDocument } from '../electron/documents';
 import { RuntimeManager } from '../electron/runtime/manager';
 import { adaptedDocument, adaptFields, updateMargins } from '../src/editor/eggyAdapt';
@@ -540,6 +541,61 @@ test('inventory example swaps occupied slots, moves into empty slots, restores i
   assert.deepEqual(positions.slice(0,4), [{x:121,y:154}, {x:479,y:438}, {x:300,y:438}, {x:658,y:438}]);
   const log = final.find(n => n.name === 'History')!.children.map(n => n.children[0].properties.Text);
   assert.deepEqual(log.slice(0,2), ['琥珀  02 → 03  交换', '青晶  01 → 09  移动']);
+});
+
+test('free canvas children translate together in design, runtime and exported SE scripts', async t => {
+  const runtime = new RuntimeManager(resolve('native-bin'), () => {});
+  t.after(() => runtime.abort());
+  const doc = se.createDocument('ConfirmDialogUI');
+  const panel = se.createNode('EUILayout'), tabs = se.createNode('EUIImage'), pin = se.createNode('EUIImage');
+  panel.name = 'SmallWindowGroup';
+  tabs.name = '标签"\\u0041';
+  pin.name = 'Right';
+  panel.properties.Size = { x: 975, y: 570 };
+  tabs.properties.Position = { x: 468, y: 540.75 };
+  Object.assign(pin.properties, { RightAdaptMode: 1, RightAdaption: 20, Position: { x: 1800, y: 830 } });
+  panel.children.push(se.createNode('EUIButton'));
+  doc.root.children.push(panel, tabs, pin);
+  const wide = adaptedDocument(doc, { width: 2282, height: 1080 });
+  function check(frame: typeof doc, width: number, height: number) {
+    const [window, tab, pinned] = frame.root.children;
+    assert.deepEqual(window.properties.Position, { x: width / 2, y: height / 2 });
+    assert.deepEqual(window.properties.Size, panel.properties.Size);
+    assert.deepEqual(window.children[0].properties.Position, panel.children[0].properties.Position);
+    assert.deepEqual(tab.properties.Position, { x: width / 2 - 492, y: height / 2 + .75 });
+    assert.deepEqual(pinned.properties.Position, { x: width - 120, y: height / 2 + 290 });
+  }
+  check(wide, 2282, 1080);
+  check(doc, 1920, 1080);
+  assert.deepEqual(updateMargins(wide, wide.root.children[1], doc.canvas).properties.Position, tabs.properties.Position);
+  const initial = await runtime.start('eggy', wide, async () => []);
+  check(initial.frame.document, 2282, 1080);
+  for (const [width, height] of [[1920, 1080], [2280, 1080], [1920, 1440], [1920, 1080]]) {
+    const frame = await runtime.command(initial.session, { type: 'viewport', width, height }) as RuntimeFrame;
+    check(frame.document, width, height);
+  }
+  runtime.abort();
+  const plan = await prepareEggy(doc, [], 'test');
+  const exported = eggyBatch([plan]).documents[0].document;
+  assert.equal(plan.snapshot.scripts.source, doc.scripts.source);
+  assert.match(exported.scripts.source, /GetDeviceResolution/);
+  // Reproduce Kit's fixed margins and start with the old 16:9 positions on a wide device.
+  for (const width of [1920, 2282]) {
+    const copy = structuredClone(exported);
+    copy.canvas.width = width;
+    for (const node of copy.root.children) {
+      const p = node.properties, pos = p.Position as Vector2, size = p.Size as Vector2;
+      if (!p.RightAdaptMode) Object.assign(p, { LeftAdaptMode: 1, LeftAdaption: pos.x - size.x / 2 });
+      Object.assign(p, { BottomAdaptMode: 1, BottomAdaption: pos.y - size.y / 2 });
+    }
+    const result = await runtime.start('eggy', copy, async () => []);
+    check(result.frame.document, width, 1080);
+    await runtime.command(result.session, { type: 'hide' });
+    await runtime.command(result.session, { type: 'viewport', width: 2280, height: 1080 });
+    const shown = await runtime.command(result.session, { type: 'show' }) as RuntimeFrame;
+    check(shown.document, 2280, 1080);
+    runtime.abort();
+  }
 });
 
 test('SE constraints use percentage points, edge priority and inverse drag offsets; legacy files remain unchanged', () => {

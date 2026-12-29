@@ -66,7 +66,7 @@ try {
   await panel.getByText('小型窗口').waitFor();
   await button('运行').click();
   await page.waitForSelector('.runtime-preview-controls button:enabled');
-  await panel.getByText('×', { exact: true }).click();
+  await panel.getByText('×', { exact: true }).locator('..').locator(':scope > [data-eui-hit]').click();
   await panel.getByText('小型窗口').waitFor({ state: 'hidden' });
   await button('停止').click();
   await button('项目UI').click();
@@ -98,6 +98,15 @@ try {
   await page.waitForFunction(() => document.querySelector('[aria-label="Position.y"]').value === '540');
   const resolution = field('蛋仔预览分辨率');
   assert.equal(await resolution.inputValue(), '0');
+  await resolution.selectOption({ label: '2282 × 1080 · SE 19:9' });
+  assert.equal(await field('Position.x').inputValue(), '1141');
+  await field('Position.x').fill('1161');
+  await field('Position.x').press('Tab');
+  await resolution.selectOption('0');
+  assert.equal(await field('Position.x').inputValue(), '980');
+  await button('水平居中').focus();
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(() => document.querySelector('[aria-label="Position.x"]').value === '960');
   await button('水平居中').click();
   await button('垂直居中').click();
   assert.equal(await field('AnchorXAdaption').inputValue(), '50');
@@ -217,9 +226,11 @@ try {
   await menu('保存为项目UI');
   await page.getByText('界面已保存', { exact: true }).waitFor();
   await writeFile(join(parent, 'UIEditorWorkspace', 'interfaces', 'Bag', 'Bag.view.luau'), await readFile('tests/eggy-adapt.lua'));
+  // The previous viewport belonged to the stopped session, not the design canvas.
+  await resolution.selectOption('3');
   await button('运行').click();
   const hud = page.locator('.ui-artboard');
-  for (const [value, width, height] of [['3',1920,2254], ['0',1920,1080], ['1',2340,1080], ['4',1080,1920]]) {
+  for (const [value, width, height] of [['3',1920,2254], ['0',1920,1080], ['7',2282,1080], ['1',2340,1080], ['4',1080,1920]]) {
     if (value !== '3') await resolution.selectOption(value);
     await page.waitForFunction(height => document.querySelector('.ui-artboard').style.height === height + 'px' &&
       document.querySelectorAll('.ui-artboard [data-class-name="EUIImage"]').length === 4, height);

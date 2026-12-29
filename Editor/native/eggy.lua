@@ -429,6 +429,18 @@ function dispatch(data)
             end
         end
     elseif data.type == "viewport" then
+        -- The initial frame already uses the selected viewport. Preserve script movement on resize.
+        for _, node in ipairs(root:GetChildren()) do
+            local state = meta[node].state
+            local x, y = state.Position.x, state.Position.y
+            if node.LeftAdaptMode == 0 and node.RightAdaptMode == 0 and node.AnchorXAdaptMode == 0 then
+                x = x + (data.width - canvas.x) / 2
+            end
+            if node.BottomAdaptMode == 0 and node.TopAdaptMode == 0 and node.AnchorYAdaptMode == 0 then
+                y = y + (data.height - canvas.y) / 2
+            end
+            state.Position = vector(x, y)
+        end
         canvas = vector(data.width, data.height)
         meta[root].dirty = true
     elseif data.type == "scene" then

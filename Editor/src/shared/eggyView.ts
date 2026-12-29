@@ -1,3 +1,5 @@
+import type { UIDocument, Vector2 } from './uiDocument';
+
 // Embedded verbatim in the preview host and the delivery envelope.
 export const eggyBase = String.raw`local FX = require("common.Framework.FShared")
 local Parent = require("client.Framework.Client.Player.FCUICompClass")
@@ -195,6 +197,71 @@ end`,
   };
 }
 
+export function renameCanvas(document: UIDocument, name: string): UIDocument {
+  if (document.format !== 'eggy-ui') return { ...document, name };
+  const source = document.scripts.source.replace(
+    /^(\s*local FX = require\("common\.Framework\.FShared"\)\s+local CUIView = require\("client\.UI\.Generated\.CUIView"\)\s+local (C\w+View) = FX\.Class\("\2", CUIView\)\s+\2\.CanvasName = )("(?:\\.|[^"\\])*")/,
+    (line, prefix, _cls, value) => value === JSON.stringify(document.name) ? prefix + JSON.stringify(name) : line,
+  );
+  return { ...document, name, scripts: { ...document.scripts, source } };
+}
+
 export function usesEggyView(source: string) {
   return /\bCUIView\b|\bFX\s*\.\s*Class\b/.test(source);
+}
+
+// Generate only into the frozen delivery copy. Kit pins unconstrained axes to
+// left/bottom, so record which axes were free before Kit converts them.
+export function responsiveEggySource({ scripts: { source }, root, canvas }: UIDocument) {
+  const end = /\breturn\s+(C\w+View)\s*;?\s*$/.exec(source);
+  if (!end || !usesEggyView(source)) return source;
+  const byName = new Map<string, string[]>();
+  let needed = false;
+  for (const { name, properties: p } of root.children) {
+    const pos = p.Position as Vector2;
+    const x = p.LeftAdaptMode || p.RightAdaptMode || p.AnchorXAdaptMode ? 'nil' : pos.x - canvas.width / 2;
+    const y = p.BottomAdaptMode || p.TopAdaptMode || p.AnchorYAdaptMode ? 'nil' : pos.y - canvas.height / 2;
+    if (x !== 'nil' || y !== 'nil') needed = true;
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name)!.push(`{${x}, ${y}}`);
+  }
+  if (!needed) return source;
+  const entries = Array.from(byName, ([name, rows]) => {
+    const key = JSON.stringify(name).replace(/\\(?:u([0-9a-f]{4})|.)/gi, (escaped, code) => code ? `\\u{${code}}` : escaped);
+    return `        [${key}] = {${rows.join(', ')}},`;
+  });
+  const cls = end[1];
+  return source.slice(0, end.index) + `
+-- UIEditor: preserve offsets from the design center on unconstrained axes.
+do
+    local offsets = {
+${entries.join('\n')}
+    }
+    local function adapt(self)
+        local size = self:GetOwner():GetPlayerNode().PlayerGui.EuiManager:GetDeviceResolution()
+        if self._uieWidth == size.x and self._uieHeight == size.y then return end
+        local seen = {}
+        for _, node in ipairs(self.Root:GetChildren()) do
+            local name = node.Name
+            seen[name] = (seen[name] or 0) + 1
+            local row = offsets[name] and offsets[name][seen[name]]
+            if row then
+                if row[1] then node.LeftAdaption = size.x / 2 + row[1] - node.Anchor.x * node.Size.x end
+                if row[2] then node.BottomAdaption = size.y / 2 + row[2] - node.Anchor.y * node.Size.y end
+            end
+        end
+        self._uieWidth, self._uieHeight = size.x, size.y
+    end
+    local bind, show = ${cls}.BindControls, ${cls}.Show
+    function ${cls}:BindControls(...)
+        adapt(self)
+        return bind(self, ...)
+    end
+    function ${cls}:Show(...)
+        adapt(self)
+        return show(self, ...)
+    end
+end
+
+` + end[0];
 }

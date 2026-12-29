@@ -1,4 +1,6 @@
 import { test } from 'node:test';
+import childProcess from 'node:child_process';
+import { LuaFactory } from 'wasmoon';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -7,6 +9,7 @@ import { eggySend, eggyTarget, skinReceipts, viewBundle } from '../electron/eggy
 import { imageRequest, planBatch, repairSummary, retirementMessage, taskMessage, verifyReopened } from '../src/editor/eggyDelivery';
 import { applyImageAsset, resolveImageAssets, studId, type ImageAsset } from '../src/shared/imageAssets';
 import { eggyBatch, prepareEggy } from '../src/shared/eggyExport';
+import { renameCanvas } from '../src/shared/eggyView';
 import { projectStrategy } from '../src/editor/roblox';
 import { eggyNodes } from '../src/editor/eggy';
 import { runSequentialExport } from '../src/editor/batchExport';
@@ -14,6 +17,25 @@ import { readDocument, writeDocument } from '../electron/documents';
 import { allNodes } from '../src/shared/uiDocument';
 
 const strategy = projectStrategy('eggy');
+test('旧蛋仔界面补齐默认字体，导出保留标签和按钮字体，拒绝未知字体', async () => {
+  const doc = strategy.createDocument('FontUI');
+  const label = strategy.createNode('EUITextLabel'), button = strategy.createNode('EUIButton');
+  doc.root.children.push(label, button);
+  delete label.properties.Font;
+  delete button.properties.ButtonTextFont;
+  const migrated = strategy.validate(doc);
+  const [text, action] = migrated.root.children;
+  assert.equal(text.properties.Font, 'hkxzyt_w9_gb.ttf');
+  assert.equal(action.properties.ButtonTextFont, 'hkxzyt_w9_gb.ttf');
+  text.properties.Font = 'Huakangweibei_w7.ttf';
+  action.properties.ButtonTextFont = 'HuaWenYuanTi-Bold-2.ttf';
+  const { snapshot } = await prepareEggy(strategy.validate(migrated), [], 'p');
+  assert.equal(snapshot.root.children[0].properties.Font, text.properties.Font);
+  assert.equal(snapshot.root.children[1].properties.ButtonTextFont, action.properties.ButtonTextFont);
+  text.properties.Font = 'unknown.ttf';
+  assert.throws(() => strategy.validate(migrated), /Font/);
+});
+
 test('原图和皮肤共用属性导出，保留动态键、默认字段和脚本，按内容去重', async () => {
   const doc = strategy.createDocument('AttributeUI');
   const button = strategy.createNode('EUIButton');
@@ -50,6 +72,18 @@ test('补传按内容计入上传总数，跨页绑定逐项统计，兼容旧 K
   assert.deepEqual([summary.uploads, summary.repairs, summary.bindings], [20, 20, 48]);
   const message = taskMessage({ taskId: 't', phase: 'paused', state: 'unknown', plan: { ...plan, repairs }, uploaded: 1 });
   assert.match(message, /复用 9.*预计上传 20 张，其中补传 20 张.*48 处绑定.*已获上传回执 1/);
+});
+
+test('画布改名保留文档 ID、View 和组件归属，只更新模板声明', async () => {
+  const doc = strategy.createDocument('OldUI');
+  const renamed = renameCanvas(doc, 'NewUI');
+  assert.equal(renamed.id, doc.id);
+  assert.equal(renamed.scripts.source, doc.scripts.source.replace('CanvasName = "OldUI"', 'CanvasName = "NewUI"'));
+  const target = { workspace: '', projectId: 'p', mapId: 'm', mapName: '', pid: 1, overwrite: 1 as const, viewProtocol: 1 as const };
+  const { viewBundle: bundle } = await viewBundle(target, [{ name: renamed.name, documentId: renamed.id, source: renamed.scripts.source }]);
+  assert.equal(bundle!.pages[0].cls, 'COldView');
+  assert.equal(bundle!.pages[0].canvas, 'NewUI');
+  assert.equal(renameCanvas({ ...doc, name: 'Mismatch' }, 'Other').scripts.source, doc.scripts.source);
 });
 
 test('CUIView v1 按批次校验父类、返回值、语法与版本，只交付一个公共类', async () => {
@@ -310,7 +344,7 @@ test('整批快照保留四状态键，按成图字节跨页合并，忽略本�
   assert.deepEqual(eggyBatch([shop]).documents[0], batch.documents[0]);
 });
 
-test('同名画布先选择再确认，取消不投递，自动化只返回候选', async t => {
+test('多个同名画布由用户选择，重建前提示 ID 变化，自动化不猜', async t => {
   const target = { workspace: '', projectId: 'kit', mapId: 'map', mapName: '测试', pid: 1 };
   const page = await prepareEggy(strategy.createDocument('Test'), [], 'p', new Map(), []);
   const uid = page.snapshot.id;
@@ -328,7 +362,7 @@ test('同名画布先选择再确认，取消不投递，自动化只返回候�
       if (!canvasIds) return { ok: true, value: { taskId, state: 'failed',
         candidates: { [uid]: { name: 'Test', ids: ['1', '2'] } } } };
       assert.deepEqual(canvasIds, { [uid]: '2' });
-      const adoptions = { [uid]: { canvasId: '2', name: 'Test', nodes: 2, properties: ['Title / Text'] } };
+      const adoptions = { [uid]: { canvasId: '2', name: 'Test', nodes: 2, properties: [], automatic: false, replaceExisting: true } };
       return { ok: true, value: { taskId, state: 'success', plan: { changes: [], adoptions }, planId: 'p', digest: 'd' } };
     } },
   } });
@@ -336,10 +370,44 @@ test('同名画布先选择再确认，取消不投递，自动化只返回候�
   assert.equal(preview.request.action, 'plan');
   assert.equal(prompts.length, 0);
   choices.push(false, true, false);
-  await assert.rejects(planBatch(target, [page]), /取消接管/);
-  assert.match(prompts.at(-1)!, /Title \/ Text/);
+  await assert.rejects(planBatch(target, [page]), /取消重建/);
+  assert.match(prompts.at(-1)!, /画布 ID 2.*节点 ID 将变化/);
   choices.push(false, true, true);
   assert.equal((await planBatch(target, [page])).request.action, 'apply');
+  const chosen = await planBatch(target, [page], undefined, { canvasIds: { [uid]: '2' } });
+  assert.match(Object.values(chosen.preview.warnings!)[0], /节点 ID 将变化/);
+});
+
+test('桌面和 MCP 自动采用新旧 Kit 唯一同名画布，拒绝复检换号', async t => {
+  const target = { workspace: '', projectId: 'kit', mapId: 'map', mapName: '测试', pid: 1 };
+  const page = await prepareEggy(strategy.createDocument('Test'), [], 'p', new Map(), []);
+  const uid = page.snapshot.id;
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'window', original);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+  let modern = false, id = '42', calls = 0;
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    confirm() { assert.fail('不应弹窗'); },
+    eggyKit: { async send({ action, canvasIds, taskId }: any) {
+      calls++;
+      assert.equal(action, 'plan');
+      if (!modern && !canvasIds) return { ok: true, value: { taskId, state: 'failed',
+        candidates: { [uid]: { name: 'Test', ids: ['42'] } } } };
+      if (!modern) assert.deepEqual(canvasIds, { [uid]: '42' });
+      const adoptions = { [uid]: { canvasId: id, name: 'Test', nodes: 2, properties: [],
+        ...(modern && { automatic: true, replaceExisting: true }) } };
+      return { ok: true, value: { taskId, state: 'success', plan: { changes: [], adoptions }, planId: 'p', digest: 'd' } };
+    } },
+  } });
+  for (modern of [true, false]) for (const mode of [undefined, {}]) {
+    calls = 0;
+    assert.equal((await planBatch(target, [page], undefined, mode)).request.action, 'apply');
+    assert.equal(calls, modern ? 1 : 2);
+  }
+  id = '43';
+  await assert.rejects(planBatch(target, [page]), /选定画布已变化/);
 });
 
 test('原画布已删除时自动重建，复检必须对应原 ID，后续导出不重复确认', async t => {
@@ -390,11 +458,42 @@ test('取消整批预检不会投递，缺失界面读回不能标为成功', as
   const taskId = crypto.randomUUID();
   const page = await prepareEggy(strategy.createDocument('Test'), [], 'p', new Map(), []);
   const plan = { changes: [], blocked: {} };
-  t.mock.method(globalThis, 'fetch', async (url: string) => Response.json(url.endsWith('/plan')
+  const lua = await new LuaFactory().createEngine();
+  t.after(() => lua.global.close());
+  await lua.doString(`
+    editor = {}
+    function editor:GetService(name) assert(name == "EUIService") return self end
+    function editor:IsInEUIEditMode() return opened end
+    function editor:IsInSceneUICanvasEditMode() return scene end
+    function editor:OpenEUIEditor() assert(not opened) opened = true end
+    function editor:SwitchToNormalCanvasEditMode() assert(opened and scene) scene = blocked end
+    opened, scene, blocked = false, true, true
+  `);
+  const calls: string[] = [];
+  t.mock.method(childProcess, 'execFile', async (_file: string, args: string[], _opts: object, done: Function) => {
+    calls.push('exec');
+    assert.deepEqual(args.slice(0, -1), ['--json', '--editor-instance', '1', 'exec', '--expect-edit-mode']);
+    done(null, JSON.stringify({ execution_mode: 'sync_eval', result: await lua.doString(args.at(-1)!) }));
+  });
+  let pid = 2;
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    calls.push(url.split('/').at(-1)!);
+    if (url.endsWith('/target')) return Response.json({ ...target, pid });
+    return Response.json(url.endsWith('/plan')
     ? { taskId, plan, state: 'success', planId: 'id', digest: 'digest' }
-    : { taskId, plan, state: 'success', phase: 'waitingSave', uris: {}, results: { wrong: { attributes: [] } } }));
-  const first = await eggySend(workspace, store(), { action: 'plan', taskId, target, batch: eggyBatch([page]) });
-  assert.equal(first.state, 'success');
+    : { taskId, plan, state: 'success', phase: 'waitingSave', uris: {}, results: { wrong: { attributes: [] } } });
+  });
+  const prepare = () => eggySend(workspace, store(), { action: 'plan', taskId, target, batch: eggyBatch([page]) });
+  assert.match((await prepare()).message!, /窗口已变化/);
+  assert.deepEqual(calls.splice(0), ['target']);
+  pid = 1;
+  assert.match((await prepare()).message!, /无法切换/);
+  assert.deepEqual(calls.splice(0), ['target', 'exec']);
+  await lua.doString('blocked = false');
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await prepare()).state, 'success');
+    assert.deepEqual(calls.splice(0), ['target', 'exec', 'plan']);
+  }
   const result = await eggySend(workspace, store(), { action: 'apply', taskId, target, planId: 'id', digest: 'digest' });
   assert.equal(result.state, 'unknown');
   assert.match(result.message!, /原快照/);
@@ -416,7 +515,10 @@ test('预检拒绝计划外的补传、无效历史 ID 和非本批受管图片'
   const plan = { changes: [{ documentId: doc.id, nodeId: node.id, key: '正常', sha256 }], blocked: {},
     stats: stats as typeof stats | undefined, protected: {},
     uploads: [] as string[], repairs: { [sha256]: { missingIds: ['old'] } } };
+  t.mock.method(childProcess, 'execFile', (_file: string, _args: string[], _opts: object, done: Function) =>
+    done(null, JSON.stringify({ execution_mode: 'sync_eval', result: 'ready' })));
   t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.endsWith('/target')) return Response.json(target);
     assert.ok(url.endsWith('/plan'));
     return Response.json({ taskId, plan, state: 'success', planId: 'id', digest: 'digest' });
   });
@@ -470,8 +572,10 @@ test('首次投递断连后仅在 Kit 明确查无任务时允许重新预检', 
   assert.equal((await progress()).state, 'unknown');
   detail = '任务目标已变化';
   assert.equal((await progress()).state, 'unknown');
+  assert.equal((await eggySend(workspace, images, { action: 'resume', taskId, target })).state, 'unknown');
   detail = '没有对应任务或计划已过期，请重新预检';
   assert.equal((await progress()).state, 'failed');
+  assert.equal((await eggySend(workspace, images, { action: 'resume', taskId, target })).state, 'failed');
 });
 
 test('批量遇到缺图继续，断连暂停，恢复查询后仅提交剩余项', async () => {

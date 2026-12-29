@@ -31,12 +31,15 @@ export function createEggyExport() {
       return { operation, target, task };
     }
     if (operation === 'progress' || operation === 'resume') {
+      if (operation === 'resume') pending = undefined;
       const task = await sendEggy({ action: operation, target, taskId: String(args.taskId) });
       return { operation, target, task, repairSummary: repairSummary(task.plan) };
     }
     if (editor.assetConfigurationDirty) throw Error('请先保存或放弃图片资产属性修改。');
     if (plan) {
       // A lost response must be resolved via progress, never by starting a second job.
+      if (pending !== plan || editor.history.inspect().revision !== revision)
+        throw Error('预检已失效或已投递，请先查询原任务。');
       pending = undefined;
       const task = await sendEggy(plan.request);
       return { operation, target, task, repairSummary: repairSummary(task.plan) };
@@ -63,7 +66,9 @@ export function createEggyExport() {
     verify();
     const pages = [...plans.map(({ snapshot, warnings }) => ({ documentId: snapshot.id, name: snapshot.name, preflight: 'passed', warnings })), ...failures];
     if (request.action === 'resume') {
-      return { operation, target, pages, canApply: false, repairSummary: repairSummary(preview.plan), task: { ...preview, taskId: request.taskId } };
+      const recovery = preview.autoResume ? '可续跑同一快照的原任务。' : '原任务只恢复冻结快照，当前设计尚未交付，请恢复后重新预检。';
+      return { operation, target, pages, canApply: false, recovery, repairSummary: repairSummary(preview.plan),
+        task: { ...preview, taskId: request.taskId } };
     }
     // Do not silently submit a partial selection when Kit blocks one of the pages.
     if (request.action === 'apply' && preview.plan && !Object.keys(preview.plan.blocked).length)

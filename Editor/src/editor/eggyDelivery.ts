@@ -26,10 +26,17 @@ export async function sendEggy(request: EggyRequest): Promise<EggyTask> {
   }
 }
 
-export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], project: string, target?: EggyTarget, known = new Map<string, string>()) {
+// Only a Kit report identifies a resumable phase. A lost response needs progress first.
+export function canResumeEggy(task?: EggyTask) {
+  return task?.state === 'unknown' && ['paused', 'running', 'repair'].includes(task.phase ?? '');
+}
+
+export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], project: string, target?: EggyTarget,
+  known = new Map<string, string>(), onStep?: (step: string) => void) {
   if (!usesEggyView(document.scripts.source)) throw Error(document.name + ' 旧协议请先备份脚本并迁移到 CUIView，再导出。');
   if (target && (!target.overwrite || target.viewProtocol !== 1))
     throw Error('请升级 Kit 以支持 CUIView v1，再导出界面。');
+  onStep?.('正在检查界面初始化和脚本');
   const checked = await window.eggyKit.preflight(document);
   if (!checked.ok) throw Error(checked.error);
   const bound = allNodes(document.root).some(n => n.imageResources?.length || n.skinBinding || n.assetBindings);
@@ -37,9 +44,11 @@ export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], p
   let renders: SkinRender[] = [];
   if (bound) {
     if (!target.nativeSkin || !target.overwrite) throw Error('请升级 Kit 以支持静态皮肤图片写入和读回。');
+    onStep?.('正在读取原图并生成皮肤图片');
     const result = await window.imageAssets.skinImages(document);
     if (!result.ok) throw Error(result.error);
     renders = result.value;
+    onStep?.(`正在核对 ${renders.length} 个图片绑定并去重`);
     if (target.overwrite) return prepareEggy(document, assets, project, new Map(), renders);
     const receipts = await window.eggyKit.receipts(target);
     if (!receipts.ok) throw Error(receipts.error);
@@ -55,46 +64,49 @@ export async function planBatch(target: EggyTarget, plans: Awaited<ReturnType<ty
   const request: EggyRequest = { action: 'plan', target, taskId, batch: eggyBatch(plans), canvasIds: automation?.canvasIds };
   let result = await sendEggy(request);
   signal?.throwIfAborted();
-  const rebuilds = new Map<string, string>();
+  const canvasIds = { ...automation?.canvasIds };
+  const multiple = new Set<string>();
   if (result.candidates) {
-    if (automation) return { preview: result, request };
-    const canvasIds: Record<string, string> = {};
+    if (result.resumeId || result.state === 'unknown' || !Object.keys(result.candidates).length)
+      throw Error(result.message || '候选画布状态异常，请核对原任务。');
+    if (automation) {
+      const ambiguous = Object.entries(result.candidates).filter(([, c]) => c.ids.length > 1);
+      if (ambiguous.length) return { preview: { ...result, candidates: Object.fromEntries(ambiguous) }, request };
+    }
     for (const [uid, { name, ids, missingId }] of Object.entries(result.candidates)) {
-      if (missingId && ids.length === 1 && ids[0] === 'rebuild-' + missingId) {
-        rebuilds.set(uid, ids[0]);
-        canvasIds[uid] = ids[0];
-        continue;
-      }
+      if (Object.hasOwn(canvasIds, uid) || ids.some(id => id.startsWith('rebuild-')
+        && (!missingId || ids.length !== 1 || id !== 'rebuild-' + missingId)))
+        throw Error('候选画布已变化，请重新预检。');
+      if (ids.length > 1) multiple.add(uid);
       const selected = ids.length === 1 ? ids[0] : ids.find(id =>
-        window.confirm(`地图「${target.mapName}」有多个同名画布「${name}」。\n选择 ID ${id} 查看覆盖差异？取消可查看下一个候选。`));
-      if (!selected) throw Error('未选择接管画布，未写入地图。');
+        window.confirm(`地图「${target.mapName}」有多个同名画布「${name}」。\n按 UIEditor 设计覆盖 ID ${id}？取消可查看下一个候选。`));
+      if (!selected) throw Error('未选择画布，未写入地图。');
       canvasIds[uid] = selected;
     }
     result = await sendEggy({ ...request, canvasIds });
     signal?.throwIfAborted();
     if (result.candidates) throw Error('候选画布已变化，请重新预检。');
   }
-  if (result.resumeId) return { preview: result, request: { action: 'resume', target, taskId: result.resumeId } as EggyRequest };
+  if (result.resumeId) {
+    const autoResume = result.state === 'failed' && result.autoResume === true;
+    return { preview: { ...result, autoResume }, request: { action: 'resume', target, taskId: result.resumeId } as EggyRequest };
+  }
   if (result.state !== 'success' || !result.planId || !result.digest || !result.plan) throw Error(result.message || 'Kit 预检失败');
-  if (!automation) {
-    const adoptions = result.plan.adoptions ?? {};
-    for (const [uid, id] of rebuilds) {
-      if (!adoptions[uid]?.rebuild || adoptions[uid].canvasId !== id)
-        throw Error('重建目标已变化，请重新预检。');
-    }
-    const details: string[] = [];
-    for (const [uid, item] of Object.entries(adoptions)) {
-      if (item.rebuild) {
-        if (!rebuilds.has(uid)) throw Error('重建目标已变化，请重新预检。');
-        continue;
-      }
-      const bindings = result.plan!.changes.filter(row => row.documentId === uid && row.kind !== 'same').length;
-      details.push([`${item.name} · ID ${item.canvasId} · 保留 ${item.nodes} 个节点`,
-        `更新 ${item.properties.length} 个属性、${bindings} 个图片绑定`, ...item.properties.slice(0, 8)].join('\n'));
-    }
-    if (details.length && !window.confirm([`确认接管「${target.mapName}」中的画布？地图 ID ${target.mapId}`,
-      ...details, '确认后将按当前设计写入，后续导出按画布 ID 更新。'].join('\n\n')))
-      throw Error('已取消接管，未写入地图。');
+  const adoptions = result.plan.adoptions ?? {};
+  for (const [uid, id] of Object.entries(canvasIds)) {
+    const item = adoptions[uid];
+    if (result.plan.blocked?.[uid]) continue;
+    if (id.startsWith('rebuild-') && (!item?.rebuild || item.canvasId !== id))
+      throw Error('重建目标已变化，请重新预检。');
+    if (item?.canvasId !== id) throw Error('选定画布已变化，请重新预检。');
+  }
+  for (const [uid, item] of Object.entries(adoptions)) {
+    if (item.rebuild && canvasIds[uid] !== item.canvasId) throw Error('重建目标已变化，请重新预检。');
+    if (!item.rebuild && !item.automatic && !canvasIds[uid]) throw Error('缺少画布选择，请重新预检。');
+    if (!item.replaceExisting) continue;
+    const warning = `「${item.name}」结构不匹配，将重建并替换画布 ID ${item.canvasId}。画布和节点 ID 将变化，请核对外部引用。`;
+    if (automation) result.warnings = { ...result.warnings, ['replacement-' + uid]: warning };
+    else if (multiple.has(uid) && !window.confirm(warning + '\n继续覆盖？')) throw Error('已取消重建，未写入地图。');
   }
   return { preview: result, request: { action: 'apply', target, taskId, planId: result.planId, digest: result.digest } as EggyRequest };
 }
@@ -175,15 +187,22 @@ export function retirementMessage(target: EggyTarget) {
   return '真实回收未启用，旧图保留。' + (target.deletionReason ?? '');
 }
 
-export async function verifyReopened(target: EggyTarget) {
+export async function verifyReopened(target: EggyTarget, taskId?: string) {
   const current = await connectEggy(target.workspace);
   if (current.projectId !== target.projectId || current.mapId !== target.mapId || current.saveVerification !== 'reopen')
     throw Error('请重开原工程绑定的地图并检查 Kit 版本。');
-  const result = await sendEggy({ action: 'verify-save', target: current, taskId: crypto.randomUUID() });
+  const result = await sendEggy({ action: 'verify-save', target: current, taskId: taskId ?? crypto.randomUUID() });
   if (result.state !== 'success' && result.message === '同名画布需选择并确认接管')
-    throw Error('待核验的原画布已找不到。请重新导出对应界面以自动重建或确认接管同名画布，再保存并重开地图。');
+    throw Error('待核验的原画布已找不到。请重新导出对应界面，唯一同名画布会自动覆盖，多个同名时需选择。完成后请保存并重开地图。');
   if (result.state !== 'success') throw Error(result.message || '未确认重开结果。');
-  return { target: current, message: result.message };
+  return { target: current, message: result.message, verified: result.phase === 'verified' };
+}
+
+export function canvasReplacement(task: EggyTask, id: string) {
+  const row = task.results?.[id];
+  if (!row?.replacedCanvasId) return '';
+  const next = row.record?.ids?.[0];
+  return `${row.canvasName ?? id} 已重建，画布 ID ${row.replacedCanvasId} → ${next ?? '未返回新 ID'}，请核对外部引用。`;
 }
 
 export function taskMessage(task: EggyTask) {

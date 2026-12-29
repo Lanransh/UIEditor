@@ -214,7 +214,7 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
           delta = { x: ax * Math.cos(angle) - ay * Math.sin(angle), y: ax * Math.sin(angle) + ay * Math.cos(angle) };
         }
         properties.Position = { x: Math.round(pos.x + delta.x), y: Math.round(pos.y - delta.y) };
-        return updateMargins(editor.preview, { ...value, properties });
+        return updateMargins(editor.preview, { ...value, properties }, active.document.canvas);
       }
       const property = active.kind === 'move' ? 'Position' : 'Size';
       const dimensions = structuredClone(value.properties[property] as UDim2);
@@ -262,7 +262,7 @@ export function DocumentCanvas({ editor, visible = true }: { editor: DocumentEdi
         disabled={!editor.hasDocument || (editor.runtime.active ? !editor.runtime.ready : editor.busy)}
         value={eggyCanvases.findIndex(c => c.width === cw && c.height === ch)}
         onChange={event => editor.changeResolution(eggyCanvases[Number(event.target.value)])}>
-        {eggyCanvases.map((c, i) => <option key={i} value={i}>{c.width} × {c.height}{c.width === editor.document.canvas.width && c.height === editor.document.canvas.height ? ' · 设计' : ''}</option>)}
+        {eggyCanvases.map((c, i) => <option key={i} value={i}>{c.width} × {c.height}{c.width === 1920 && c.height === 1080 ? ' · 16:9' : c.width === 2280 ? ' · 19:9' : c.width === 2282 ? ' · SE 19:9' : ''}{c.width === editor.document.canvas.width && c.height === editor.document.canvas.height ? ' · 设计' : ''}</option>)}
       </select>}
       <button disabled={editor.busy || editor.runtime.active} onClick={fit}>适应窗口</button><select aria-label="画布缩放" disabled={editor.busy || editor.runtime.active} value={zoomLevel} onChange={event => {
       const next = Number(event.target.value), area = viewport.current!;

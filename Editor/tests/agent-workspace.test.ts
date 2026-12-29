@@ -19,6 +19,21 @@ async function snapshot(root: string): Promise<Record<string, string>> {
   return result;
 }
 
+test('蛋仔导出记录随游戏工程进入 Git，模板同步保留原内容', async t => {
+  await mkdir('test-results', { recursive: true });
+  const root = await mkdtemp(resolve('test-results/eggy-history-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { project } = await createProject(root, undefined, undefined, 'eggy');
+  const folder = join(project.path, 'eggy-export');
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'history.json'), '{"id":"42"}');
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  await syncAgentWorkspace(project.path, 'eggy');
+  assert.equal(await readFile(join(folder, 'history.json'), 'utf8'), '{"id":"42"}');
+  const files = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' });
+  assert.match(files, /^UIEditorWorkspace\/eggy-export\/history\.json$/m);
+});
+
 test('Git 检出只含同步清单时，首次打开恢复全部编辑器维护文件并保护后续定制', async t => {
   await mkdir('test-results', { recursive: true });
   const root = await mkdtemp(resolve('test-results/agent-checkout-'));

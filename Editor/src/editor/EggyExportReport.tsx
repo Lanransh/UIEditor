@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { EggyPlan, EggyTask } from '../shared/eggyExport';
 import { findNode, type UIDocument } from '../shared/uiDocument';
-import { repairSummary, taskMessage } from './eggyDelivery';
+import { canvasReplacement, repairSummary, taskMessage } from './eggyDelivery';
 import './eggyExport.css';
 
 type Report = { task?: EggyTask; plan?: EggyPlan };
@@ -67,7 +67,9 @@ export function RepairDetails({ task, plan, documents }: Report & { documents: U
   </section>;
 }
 
-export function ExportReport({ task, plan, preview, busy, connected }: Report & { preview?: EggyTask; busy: boolean; connected: boolean }) {
+export function ExportReport({ task, plan, preview, busy, connected, preparing }: Report & {
+  preview?: EggyTask; busy: boolean; connected: boolean; preparing?: string;
+}) {
   const stats = plan?.stats;
   const warnings = Object.entries(task?.warnings ?? preview?.warnings ?? {}).map(([id, message]) => message.startsWith(id) ? message : id + ' · ' + message);
   const pending = Object.values(task?.imageSteps ?? {}).filter(status => status === 'pending').length;
@@ -79,8 +81,8 @@ export function ExportReport({ task, plan, preview, busy, connected }: Report & 
     ['新增', stats.added], ['替换', stats.replaced], ['可回收', stats.recyclable],
   ];
   return <>
-    {running || busy ? <Progress step={running ? task.step : undefined}
-      fallback={!connected ? '连接编辑器' : running ? '正在写入界面' : !task ? '正在处理请求' : '等待编辑器响应'} />
+    {running || busy || preparing ? <Progress step={running ? task.step : undefined}
+      fallback={preparing || (!connected ? '连接编辑器' : running ? '正在写入界面' : !task ? '正在处理请求' : '等待编辑器响应')} />
       : success ? <section className="eggy-success" role="status">
         <strong>{message || (task.phase === 'saved' ? '已核验保存' : '界面已写入，等待保存地图')}</strong>
         <progress aria-label="界面写入" value={1} max={1} />
@@ -101,6 +103,8 @@ export function ExportReport({ task, plan, preview, busy, connected }: Report & 
         {task.uploaded !== undefined && <span>已获上传回执 {task.uploaded}</span>}
         {pending > 0 && <span>新图待核验 {pending}</span>}
         {success && task.results && <span>已读回绑定 {stats.collected}</span>}
+        {Object.entries(task.results ?? {}).map(([id, row]) => row.replacedCanvasId &&
+          <span key={id}>{canvasReplacement(task, id)}</span>)}
         {task.deleted && <span>已确认回收 {task.deleted.length}</span>}
       </div>}
     </section>}

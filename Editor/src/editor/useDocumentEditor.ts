@@ -122,7 +122,7 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
       }, '替换皮肤图片');
     } else if (strategy.mode === 'eggy' && (property === 'Position' || property === 'Size')) {
       const current = findNode(preview.root, id)!;
-      editNode(id, node => ({ ...node, properties: updateMargins(preview, { ...current, properties: { ...current.properties, [property]: value } }).properties }));
+      editNode(id, node => ({ ...node, properties: updateMargins(preview, { ...current, properties: { ...current.properties, [property]: value } }, document.canvas).properties }));
     } else editNode(id, node => property === 'Name' ? { ...node, name: value as string } : { ...node, properties: { ...node.properties, [property]: value } }, property === 'Name' ? '节点改名' : '修改属性');
   }
   async function save(saveAs = false, projectUI = false): Promise<boolean> {

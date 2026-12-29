@@ -1,4 +1,6 @@
 import type { UIDocument, UINode } from './uiDocument';
+import { responsiveEggySource } from './eggyView';
+import { validateScripts } from './runtime';
 import { checkEggyImageFields, checkEggyImageScripts, eggyFields, eggyUri, type ImageAsset } from './imageAssets';
 import type { Result } from './project';
 
@@ -17,7 +19,8 @@ export interface EggyBatch {
 export interface EggyPlan {
   uploads?: string[];
   repairs?: Record<string, { missingIds: string[] }>;
-  adoptions?: Record<string, { name: string; canvasId: string; nodes: number; properties: string[]; rebuild?: boolean }>;
+  adoptions?: Record<string, { name: string; canvasId: string; nodes: number; properties: string[];
+    rebuild?: boolean; automatic?: boolean; replaceExisting?: boolean }>;
   stats: { collected: number; unique: number; reused: number; added: number; replaced: number; recyclable: number; writes: number; unbinds: number };
   protected: Record<string, string>;
   blocked: Record<string, string>;
@@ -32,7 +35,9 @@ export interface EggyTask {
   uploaded?: number; warnings?: Record<string, string>; step?: string;
   imageSteps?: Record<string, 'unknown' | 'pending' | 'verified' | 'rejected'>;
   deleted?: string[]; canRestore?: boolean;
-  uris?: Record<string, string>; results?: Record<string, { attributes: AttributeRow[] }>;
+  uris?: Record<string, string>; results?: Record<string, {
+    attributes: AttributeRow[]; canvasName?: string; replacedCanvasId?: string; record?: { ids: string[] };
+  }>;
   attributes?: AttributeRow[];
   taskId: string;
   state: 'running' | 'success' | 'failed' | 'unknown' | 'saveFailed';
@@ -93,6 +98,9 @@ export async function prepareEggy(document: UIDocument, _assets: ImageAsset[], _
   checkEggyImageScripts(document.scripts);
   const snapshot = structuredClone(document);
   delete snapshot.skinDrafts;
+  // Validate the exact batch payload while the caller can still isolate this page.
+  const exportScripts = validateScripts({ ...snapshot.scripts, source: responsiveEggySource(snapshot) });
+  checkEggyImageScripts(exportScripts);
   const groups = new Map<string, ImageGroup>();
   const warnings: string[] = [];
   const values = new Map<string, Map<string, string>>();
@@ -144,7 +152,7 @@ export async function prepareEggy(document: UIDocument, _assets: ImageAsset[], _
     const index = missing.indexOf(group);
     if (index >= 0) missing.splice(index, 1);
   }
-  return { snapshot, native, missing, warnings, reused, known, resolveGroup, groups: [...groups.values()],
+  return { snapshot, exportScripts, native, missing, warnings, reused, known, resolveGroup, groups: [...groups.values()],
     get attributes() {
       if (!renders) return undefined;
       if (missing.length) throw Error('图片上传尚未完成。');
@@ -162,7 +170,8 @@ export function eggyBatch(plans: Awaited<ReturnType<typeof prepareEggy>>[]): Egg
       rows.get(use.node)!.set(use.key, group.sha256);
       images[group.sha256] = group.preview.split(',')[1];
     }
-    return { document: plan.snapshot, native: Object.fromEntries(plan.native),
+    const document = { ...plan.snapshot, scripts: plan.exportScripts };
+    return { document, native: Object.fromEntries(plan.native),
       attributes: [...rows].map(([nodeId, values]) => ({ nodeId, attributes: Object.fromEntries(values) })) };
   });
   return { documents, images };

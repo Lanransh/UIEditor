@@ -7,14 +7,15 @@ import type { BatchExportItem, BatchExportStatus } from './batchExport';
 import { createBatchExportSnapshot, runSequentialExport } from './batchExport';
 import type { DocumentEditor } from './useDocumentEditor';
 import { legacyImages, type EggyTarget, type EggyTask } from '../shared/eggyExport';
-import { connectEggy, deliveryPlan, EggyBatchDelivery, planBatch, retirementMessage, sendEggy, taskMessage } from './eggyDelivery';
+import { canResumeEggy, canvasReplacement, connectEggy, deliveryPlan, EggyBatchDelivery, planBatch, retirementMessage, sendEggy, taskMessage } from './eggyDelivery';
 import { RepairDetails } from './EggyExportReport';
 import type { BatchTask } from './batchExport';
 import { snapshotFontSizes } from './text';
 import type { UIDocument } from '../shared/uiDocument';
 
-function batchTask(task: EggyTask, name: string): BatchTask {
-  return { id: task.taskId, name, message: taskMessage(task),
+function batchTask(task: EggyTask, name: string, documentId?: string): BatchTask {
+  const message = [documentId && canvasReplacement(task, documentId), taskMessage(task)].filter(Boolean).join(' · ');
+  return { id: task.taskId, name, message,
     status: task.state === 'success' ? 'succeeded' : task.state === 'saveFailed' ? 'failed' : task.state };
 }
 
@@ -209,23 +210,25 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
           if (next) priorTaskId.current = next.request.action === 'resume' && !next.preview.autoResume ? next.request.taskId : undefined;
           const taskId = previous?.id ?? next!.request.taskId;
           const show = (result: EggyTask) => {
-            if (result.plan) setSummary(result);
+            setSummary(result);
             for (const item of items) {
-              const task = batchTask(result, item.name);
               const id = item.document?.id ?? '';
-              const blocked = result.plan?.blocked[id];
+              const task = batchTask(result, item.name, id);
+              const blocked = priorTaskId.current === taskId ? undefined : result.plan?.blocked[id];
               const missing = result.state === 'success' && (priorTaskId.current === taskId || !result.results?.[id]);
               updateItem({ ...item, task, status: blocked || missing ? 'failed' : result.state === 'success' ? 'succeeded'
                 : result.state === 'running' ? 'waiting' : result.state === 'unknown' ? 'uncertain' : 'failed',
-                message: blocked || (missing ? '原任务已恢复，请重新导出当前界面。' : task.message) });
+                message: blocked || (missing ? '原任务已恢复，当前设计未交付，请重新导出。' : task.message) });
             }
           };
           if (next?.request.action === 'resume' && !next.preview.autoResume) {
-            show({ ...next.preview, taskId, state: 'unknown' });
+            show({ ...next.preview, taskId, state: 'unknown',
+              phase: next.preview.state === 'failed' ? next.preview.phase ?? 'paused' : undefined });
             return;
           }
           signal.throwIfAborted();
-          let result = await sendEggy(next?.request ?? { action: restore ? 'restore' : 'resume', target, taskId });
+          const action = restore ? 'restore' : summary?.taskId === taskId && canResumeEggy(summary) ? 'resume' : 'progress';
+          let result = await sendEggy(next?.request ?? { action, target, taskId });
           while (result.state === 'running') {
             show(result);
             if (signal.aborted) {
@@ -346,7 +349,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
         <div>
           <strong>多选导出</strong>
           <span>按顺序导出项目UI的已保存版本</span>
-          {eggy && <small>导出时会上传缺少地址的皮肤成图。{original.current && retirementMessage(original.current)}</small>}
+          {eggy && <small>导出会覆盖关联画布和生成脚本，并上传缺少地址的皮肤成图。没有记录时自动覆盖唯一同名画布，多个同名时需选择。重建会更换画布和节点 ID。{original.current && retirementMessage(original.current)}</small>}
           {eggy && summary?.phase === 'waitingSave' && original.current?.saveVerification === 'reopen'
             && <small>保存并重开 SE 后，在“导出到蛋仔”中核验重开地图。</small>}
           {eggy && targetId && <small>{targetId}</small>}
@@ -389,6 +392,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
       </div>
       {error && <div className="batch-export-error" role="alert">{error}</div>}
       {eggy && summary?.plan && <details><summary>整批图片统计与保护原因</summary>
+        <small>{Object.keys(summary.results ?? {}).map(id => canvasReplacement(summary, id)).filter(Boolean).join(' ')}</small>
         <small>{taskMessage(summary)}</small>
         <RepairDetails task={summary} plan={summary.plan} documents={queue.flatMap(item => item.document ?? [])} />
         {Object.entries(summary.plan.protected).map(([id, reason]) => <p key={id}>{id} · {reason}</p>)}
@@ -415,7 +419,8 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
               {eggy && summary?.canRestore && summary.taskId === pending.task?.id &&
                 <button disabled={busy} onClick={() => void start(true, false, true)}>用备份修复</button>}
               {!eggy && pending.task && <button type="button" disabled={busy} onClick={() => void cancelTask()}>取消当前任务</button>}
-              <button type="button" className="batch-export-start" disabled={busy} onClick={() => void start(true)}>{eggy && summary?.phase === 'paused' ? '重新核验并继续' : mini || pending.task ? '继续队列' : '重试当前项'}</button>
+              <button type="button" className="batch-export-start" disabled={busy} onClick={() => void start(true)}>{eggy && original.current?.overwrite && pending.task
+                ? canResumeEggy(summary) ? '重新核验并继续' : '继续查询' : mini || pending.task ? '继续队列' : '重试当前项'}</button>
             </> : <button type="button" className="batch-export-start" disabled={busy || loading || chosen.length === 0} onClick={() => void start()}>
               {`开始导出${chosen.length ? `（${chosen.length}）` : ''}`}
             </button>}

@@ -17,9 +17,15 @@ const base = {
 const node = (extra: NodeDefinition['properties'], flip = true): NodeDefinition => ({
   category: 'object', properties: { ...base, ...(flip ? { FlippedX: bool(), FlippedY: bool() } : {}), ...extra },
 });
+export const eggyFonts: Record<string, string> = {
+  'hkxzyt_w9_gb.ttf': '综艺体', 'HuaWenYuanTi-Bold-2.ttf': '粗圆体', 'HuaWenYuanTi-REGULAR-2.ttf': '细圆体',
+  'Huakangbiaotisong_w9.ttf': '宋体', 'Huakangweibei_w7.ttf': '魏碑体', 'FZLongKSXSJW.ttf': '行书',
+  'Shangshouzhuiguang.ttf': '手写体',
+};
+const font: PropertyDefinition = { kind: 'enum', value: 'hkxzyt_w9_gb.ttf', choices: Object.keys(eggyFonts) };
 const text = {
   TextHorizontalAlignment: int(1, 0, 2), TextVerticalAlignment: int(1, 0, 2),
-  Text: string('文字'), FontSize: int(28, 1), TextColor: color('#243348'), ItalicEnabled: bool(),
+  Text: string('文字'), Font: font, FontSize: int(28, 1), TextColor: color('#243348'), ItalicEnabled: bool(),
   OutlineEnabled: bool(), OutlineColor: color('#ffffff'), OutlineWidth: int(1, 0),
   ShadowEnabled: bool(), ShadowOffset: vector(2, -2), ShadowColor: color('#566070'),
 };
@@ -35,7 +41,7 @@ export const eggyNodes: Record<string, NodeDefinition> = {
   EUILayout: node({ ...container, ClippingEnabled: bool() }),
   EUIImage: node({ Color: color('#88b6da'), Image: string() }),
   EUIButton: node({
-    Disabled: bool(), ButtonText: string('按钮'), ButtonTextFontSize: int(26, 1),
+    Disabled: bool(), ButtonText: string('按钮'), ButtonTextFont: font, ButtonTextFontSize: int(26, 1),
     ButtonTextColor: color('#ffffff'), ButtonNormalColor: color('#168b85'), ButtonDisableColor: color('#909aaa'),
     ButtonPressColor: color('#116b65'), NormalImage: string(), PressImage: string(), DisableImage: string(),
   }),

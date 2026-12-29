@@ -1,4 +1,6 @@
 import { dirname, join } from 'node:path';
+import childProcess from 'node:child_process';
+import { homedir } from 'node:os';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { allNodes } from '../src/shared/uiDocument';
@@ -23,7 +25,7 @@ async function post(workspace: string, action: string, fields: object) {
   if (!response.ok) {
     const message = value.detail || 'Kit 请求失败 ' + response.status;
     // Kit shares this 409 with expired plans. A progress query carries only a task ID.
-    if (action === 'progress' && response.status === 409 && value.detail === '没有对应任务或计划已过期，请重新预检')
+    if (['progress', 'resume', 'apply'].includes(action) && response.status === 409 && value.detail === '没有对应任务或计划已过期，请重新预检')
       throw new MissingTask(message);
     if (response.status >= 500 || response.status === 408) throw new Error(message);
     throw new Rejected(message);
@@ -40,6 +42,40 @@ export async function eggyTarget(workspace: string): Promise<EggyTarget> {
     ...(skinAttributes === 1 && overwrite === 1 && { overwrite, deletion: deletion === true,
       deletionReason: typeof deletionReason === 'string' ? deletionReason : undefined,
       saveVerification: saveVerification === 'reopen' ? saveVerification : undefined }) };
+}
+
+const prepareCanvas = `
+local service = editor:GetService("EUIService")
+if not service:IsInEUIEditMode() then
+    service:OpenEUIEditor()
+end
+if not service:IsInEUIEditMode() then return "无法打开 UI 编辑器" end
+if service:IsInSceneUICanvasEditMode() then
+    service:SwitchToNormalCanvasEditMode()
+end
+if not service:IsInEUIEditMode() or service:IsInSceneUICanvasEditMode() ~= false then
+    return "无法切换到普通画布"
+end
+return "ready"
+`;
+
+async function ensureNormalCanvas(target: EggyTarget) {
+  // Recheck the binding with Kit before targeting a local editor process.
+  const current = await eggyTarget(target.workspace);
+  if (current.projectId !== target.projectId || current.mapId !== target.mapId || current.pid !== target.pid)
+    throw Error('工程、地图或 SE 窗口已变化，请刷新连接。');
+  const cli = join(homedir(), '.eggitor', 'cli', 'editor-cli.exe');
+  const args = ['--json', '--editor-instance', String(current.pid), 'exec', '--expect-edit-mode', prepareCanvas];
+  const output = await new Promise<string>((resolve, reject) => {
+    childProcess.execFile(cli, args, { windowsHide: true, timeout: 15000 }, (error, stdout) => {
+      if (error) reject(Error('无法准备普通画布，请检查蛋仔 editor-cli 和 SE 编辑状态。'));
+      else resolve(stdout);
+    });
+  });
+  const reply = JSON.parse(output);
+  if (reply.execution_mode !== 'sync_eval' || reply.result !== 'ready')
+    throw Error(reply.result === '无法打开 UI 编辑器' || reply.result === '无法切换到普通画布'
+      ? reply.result : '未能确认 SE 普通画布状态，请刷新连接后重试。');
 }
 
 const sha = (source: string) => createHash('sha256').update(source).digest('hex');
@@ -164,7 +200,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
       if (request.canvasIds && Object.keys(request.canvasIds).length) {
         for (const [uid, id] of Object.entries(request.canvasIds)) {
           if (!documents.some(doc => doc.documentId === uid) || typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id))
-            throw Error('接管画布与预检界面不匹配。');
+            throw Error('所选画布与预检界面不匹配。');
         }
         Object.assign(payload, { canvasIds: request.canvasIds });
       }
@@ -208,6 +244,13 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
     }
     Object.assign(payload, { name, canvas, tree: root, source: scripts.source });
   }
+  if (action === 'plan') {
+    try {
+      await ensureNormalCanvas(target);
+    } catch (error) {
+      return { taskId, state: 'failed', message: error instanceof Error ? error.message : String(error) };
+    }
+  }
   try {
     const task: EggyTask = await post(workspace, action, payload);
     if (task.taskId !== taskId || !['running','unknown','success','failed','saveFailed'].includes(task.state))
@@ -228,7 +271,8 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
           throw Error('Kit 补传项与受管图片或上传计划不匹配。');
       }
     }
-    if (task.state === 'success' && action === 'verify-save' && task.phase !== 'verified')
+    if (task.state === 'success' && action === 'verify-save' && task.phase !== 'verified'
+      && !(task.phase === 'partial' && task.message && Object.keys(task.warnings ?? {}).length))
       throw Error('缺少地图重开核验结果。');
     if (request.action === 'plan' && task.state === 'success') {
       if (!task.plan?.blocked || !Array.isArray(task.plan.changes)) throw Error('缺少整批预检结果。');
@@ -294,7 +338,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
       return { taskId, state: 'failed', message: error.message };
     }
     if (error instanceof Rejected && (action === 'image' || action === 'export')) pending.delete(key);
-    return { taskId, state: error instanceof Rejected && ['image','export','plan','apply','resume'].includes(action) ? 'failed' : 'unknown',
+    return { taskId, state: error instanceof Rejected && ['image','export','plan','apply'].includes(action) ? 'failed' : 'unknown',
       message: error instanceof Error ? error.message : String(error) };
   }
 }
