@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, rename, writeFile, unlink, open, mkdtemp, rm, lstat } from 'node:fs/promises';
 import { join, dirname, relative, sep } from 'node:path';
-import { baseKey, folderKey, modulePath, readIndex, stageClient, uiKey, viewKey } from './client';
+import { baseKey, folderKey, modulePath, readIndex, stageClient, uiKey, viewKey, windowsText } from './client';
 import type { Presentation } from './presentation';
 import { textureDirectory } from './package';
 
@@ -48,7 +48,8 @@ async function installFiles(root: string, workspace: string, files: Map<string, 
     for (const [path, data] of files) {
       const staged = join(stage, 'new', path);
       await mkdir(dirname(staged), { recursive: true });
-      await writeFile(staged, data, { flag: 'wx' });
+      const content = /(?:\.(?:json|lua|meta)|\/childrenIndex)$/.test(path) ? windowsText(data.toString()) : data;
+      await writeFile(staged, content, { flag: 'wx' });
     }
     for (const [i, path] of targets.entries()) {
       const target = join(root, path), staged = join(stage, 'new', path);
@@ -112,8 +113,18 @@ async function commitMini(workspace:string, name:string, documentId:string, keys
     if (presentation) {
       keys = [...keys,baseKey,viewKey(presentation.view)];
       for (const key of [uiKey,folderKey]) {
-        if (ranges.some(range => range.ids?.[key] !== undefined) || !await exists(join(root,modulePath(key)+'.json')))
+        const path = join(root,modulePath(key)+'.json');
+        if (!await exists(path)) {
           keys.push(key);
+          continue;
+        }
+        const range = ranges.find(range => range.ids?.[key] !== undefined);
+        if (range?.ids) {
+          const node = JSON.parse((await readFile(path,'utf8')).replace(/^\uFEFF/,''));
+          // A recreated game folder must pass stageClient's existing-directory checks.
+          if (String(node.NodeId) !== String(range.ids[key])) delete range.ids[key];
+          else keys.push(key);
+        }
       }
     }
     const used = await occupiedIds(join(dirname(workspace), 'StudioNodes', 'ServiceNodes'));

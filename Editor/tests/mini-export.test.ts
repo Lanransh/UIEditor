@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writeMiniExport } from '../electron/mini/nodeIds';
-import { baseKey, folderKey, modulePath, uiDirectory } from '../electron/mini/client';
+import { baseKey, folderKey, modulePath, uiDirectory, uiKey } from '../electron/mini/client';
 import { miniTree, miniFiles, nodeKeys } from '../electron/mini/nodes';
 import { projectStrategy } from '../src/editor/roblox';
 import { dim, dim2 } from '../src/shared/uiDocument';
@@ -158,7 +158,7 @@ test('Mini reserves whole batches including existing node files and child indexe
   }
   assert.deepEqual(await readFile(ledger), before);
   assert.deepEqual(JSON.parse(await readFile(join(starter, 'Rewards.json'), 'utf8')), next);
-  assert.equal(await readFile(join(starter, 'childrenIndex'), 'utf8'), '1201;Other\n' + next['label:' + keys[0]] + ';Rewards\n1500;Inventory\n');
+  assert.equal(await readFile(join(starter, 'childrenIndex'), 'utf8'), '1201;Other\r\n' + next['label:' + keys[0]] + ';Rewards\r\n1500;Inventory\r\n');
   await assert.rejects(save('Existing', ['root']), /同名/);
   await assert.rejects(save('Other', ['root']), /同名/);
   await assert.rejects(save('Oversized', Array.from({ length: 8901 }, (_, i) => String(i))), /空位/);
@@ -248,6 +248,38 @@ test('a second Mini page checks shared module owners before writing', async t =>
   }
   await writeFile(other, JSON.stringify({ NodeId: 1102 }));
   await assert.rejects(save(), /reached build/);
+});
+
+test('Mini reuses renumbered client folders only when their indexes agree', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'mini-folders-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = join(root, 'UIEditorWorkspace');
+  await mkdir(workspace);
+  const ledger = join(workspace, 'mini-node-batches.json');
+  const old = JSON.stringify([{ name: 'First', start: 1100, size: 100, ids: { root: 1100, [uiKey]: 1101, [folderKey]: 1102 } }]);
+  await writeFile(ledger, old);
+  const player = join(root, modulePath(baseKey), '..');
+  await mkdir(player, { recursive: true });
+  await writeFile(join(player, 'FCUICompClass.lua'), '-- framework');
+  await writeFile(join(player, '../../FClient.lua'), 'FXLoader:RequireFromParent(script, "Client.Player.FCUICompClass")');
+  const ui = join(root, modulePath(uiKey));
+  await mkdir(join(ui, 'View'), { recursive: true });
+  const directory = JSON.stringify({ ClassType: 'SandboxNode', NodeId: '4742182', custom: true });
+  await writeFile(ui + '.json', directory);
+  await writeFile(join(ui, 'View.json'), JSON.stringify({ ClassType: 'SandboxNode', NodeId: '4742183' }));
+  await writeFile(join(ui, 'childrenIndex'), '4742183;View\n');
+  const index = join(ui, '../childrenIndex');
+  await writeFile(index, '1101;UI\n');
+  const presentation = { name: 'Second', component: 'CSecondUICompClass', view: 'CSecondView', source: '-- UIEditor View\n', online: false };
+  const save = () => writeMiniExport(workspace, 'Second', 'doc2', ['root'], async () => new Map(), presentation);
+  await assert.rejects(save(), /客户端模块登记冲突/);
+  assert.equal(await readFile(ledger, 'utf8'), old);
+  await writeFile(index, '4742182;UI\n');
+  await save();
+  await save();
+  assert.equal(await readFile(ui + '.json', 'utf8'), directory);
+  assert.deepEqual(JSON.parse(await readFile(ledger, 'utf8'))[0].ids, { root: 1100 });
+  assert.equal(await readFile(join(ui, 'View/CSecondView.lua'), 'utf8'), '-- UIEditor View\r\n');
 });
 
 test('missing framework during a reward export preserves the game and workspace', async t => {

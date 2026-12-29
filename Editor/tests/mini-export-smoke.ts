@@ -120,19 +120,19 @@ return View`;
   await collect('StudioNodes');
   await collect('Assets');
   assert.ok(files.has('StudioNodes/ServiceNodes/StartPlayer/StarterPlayerScripts/ClientMain/UI/View/CRewardsView.lua'));
-  assert.match(await readFile(join(client,'childrenIndex'),'utf8'),/^4742181;CPlayerObjectClass\n\d+;UI\n$/);
-  assert.match(await readFile(join(framework,'Client/Player/childrenIndex'),'utf8'),/^4742182;FCUICompClass\n\d+;CUIView\n$/);
+  assert.match(await readFile(join(client,'childrenIndex'),'utf8'),/^4742181;CPlayerObjectClass\r\n\d+;UI\r\n$/);
+  assert.match(await readFile(join(framework,'Client/Player/childrenIndex'),'utf8'),/^4742182;FCUICompClass\r\n\d+;CUIView\r\n$/);
   assert.ok(!files.has('StudioNodes/ServiceNodes/StartPlayer/StarterPlayerScripts/ClientMain/UI/CRewardsCompClass.lua'));
   assert.equal(await readFile(client+'.lua','utf8'),'FXLoader:Require(UI, "CCommonUICompClass")\n');
   assert.equal(await readFile(join(client,'CPlayerObjectClass.lua'),'utf8'),'    self:AddComponent("CCommonUICompClass")\n');
-  assert.ok((await readFile(join(client,'UI/View/CRewardsView.lua'),'utf8')).includes(doc.scripts.source));
+  assert.ok((await readFile(join(client,'UI/View/CRewardsView.lua'),'utf8')).includes(doc.scripts.source.replace(/\r?\n/g,'\r\n')));
   assert.ok(!(await readFile(join(client,'UI/View/CRewardsView.lua'),'utf8')).includes('CRewardsPreview'));
   assert.ok(!(await readdir(workspace)).includes('exports'));
   const dir = 'StudioNodes/ServiceNodes/StarterGui/Rewards';
   const json = (path: string) => JSON.parse(files.get(path)!.toString());
   const fields = (path: string) => Object.assign({}, ...json(dir + '/' + path + '.json').reflex);
   for (const [name, data] of files) {
-    if (name.endsWith('/childrenIndex')) for (const line of data.toString().trim().split('\n')) {
+    if (name.endsWith('/childrenIndex')) for (const line of data.toString().trim().split('\r\n')) {
       const [id, child] = line.split(';');
       assert.equal(json(name.slice(0, -13) + child + '.json').NodeId, id);
     }
@@ -188,8 +188,13 @@ return View`;
   hiddenFrame.properties.Visible = false;
   hiddenFrame.properties.BackgroundColor3 = '#ffaabb';
   doc.root.children.push(hiddenFrame);
+  const viewPath = join(client,'UI/View/CRewardsView.lua');
   const repeated = await page.evaluate(doc => window.projects.exportMini(doc, {}), doc);
-  assert.ok(repeated.ok);
+  assert.ok(repeated.ok, JSON.stringify(repeated));
+  await writeFile(viewPath, (await readFile(viewPath,'utf8')).replace(/\r?\n/g,'\n'));
+  const fromLF = await page.evaluate(doc => window.projects.exportMini(doc, {}), doc);
+  assert.ok(fromLF.ok, JSON.stringify(fromLF));
+  assert.match(await readFile(viewPath,'utf8'), /^-- UIEditor View\r\n/);
   await collect('Assets');
   assert.deepEqual(await bitmapColors('HiddenFrame'), [0xffffaabb]);
   const batches = JSON.parse(await readFile(ledger, 'utf8'));

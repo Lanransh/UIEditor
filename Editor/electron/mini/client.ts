@@ -4,6 +4,7 @@ import { miniBase } from '../../src/shared/miniView';
 import type { Presentation } from './presentation';
 
 const services = 'StudioNodes/ServiceNodes/';
+export const windowsText = (text:string) => text.replace(/\r?\n/g, '\r\n');
 export const uiDirectory = services + 'StartPlayer/StarterPlayerScripts/ClientMain/UI/';
 const framework = services + 'MainStorage/Scripts/Framework/';
 const player = framework + 'Client/Player/';
@@ -75,7 +76,7 @@ export async function stageClient(root:string, p:Presentation | undefined, files
         lines.some(line => line.startsWith(id+';') && line !== entry) ||
         !reuse && !owned.has(key) && (matches.length || json !== undefined || lua !== undefined) ||
         json !== undefined && String(node.NodeId) !== id ||
-        lua !== undefined && !lua.startsWith(key === baseKey ? '-- UIEditor CUIView ' : '-- UIEditor View\n'))
+        lua !== undefined && !(key === baseKey ? lua.startsWith('-- UIEditor CUIView ') : /^-- UIEditor View\r?\n/.test(lua)))
       throw Error('客户端模块登记冲突 '+path);
     if (!matches.length) {
       const nl = previous.includes('\r\n') ? '\r\n' : '\n';
@@ -88,8 +89,8 @@ export async function stageClient(root:string, p:Presentation | undefined, files
       .map(([k,v]) => ({[k]:v}));
     const next = JSON.stringify({ClassID:folder ? 1 : 87, ClassType:folder ? 'SandboxNode' : 'ModuleScript', NodeId:id,
       attribute:[], flags:0, realNodeName:name, reflex}, null,'\t')+'\n';
-    if (json !== next) put(path+'.json',next);
-    if (source !== undefined && source !== lua) put(path+'.lua',source);
+    if (json !== windowsText(next)) put(path+'.json',next);
+    if (source !== undefined && windowsText(source) !== lua) put(path+'.lua',source);
   }
   const loader = framework+'FClient.lua';
   const code = await read(root,loader);
