@@ -80,6 +80,35 @@ async function ensureNormalCanvas(target: EggyTarget) {
 
 const sha = (source: string) => createHash('sha256').update(source).digest('hex');
 
+// Kit v1 eggy_views.page_source signs the input but writes a canvas image adapter.
+export function pageScriptDigest(source: string, cls: string, root: UINode, attributes: AttributeRow[]) {
+  const keys = Object.keys(attributes.find(row => row.nodeId === root.id)?.attributes ?? {});
+  if (!keys.length) return sha(source);
+  const storage = root.children[0]?.name;
+  const end = new RegExp('\\breturn\\s+' + cls + '\\s*;?\\s*$').exec(source);
+  if (!storage || !end) throw Error(cls + ' 缺少页面图片节点或返回类。');
+  const literal = (value: string) => '"' + value.replace(/["\\\x00-\x1f]/g,
+    char => '\\' + String(char.charCodeAt(0)).padStart(3, '0')) + '"';
+  // Match Python's Unicode code point ordering, including supplementary characters.
+  keys.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+  const adapter = `
+-- SE drops canvas attributes when entering play. Restore them before BindControls.
+function ${cls}:GetRootNode()
+    local root = CUIView.GetRootNode(self)
+    if not self.Root then
+        local storage = assert(root:FindFirstChild(${literal(storage)}), "缺少页面图片节点")
+        for _, key in ipairs({${keys.map(literal).join(',')}}) do
+            local uri = assert(storage:GetAttribute("SGTK_Page_" .. key), "缺少页面图片 " .. key)
+            root:SetAttribute(key, uri)
+        end
+    end
+    return root
+end
+
+`;
+  return sha(source.slice(0, end.index) + adapter + source.slice(end.index));
+}
+
 export async function viewBundle(target: EggyTarget, docs: { name: string; source: string; documentId: string }[]) {
   const pages = docs.filter(doc => usesEggyView(doc.source));
   if (!pages.length) return {};
@@ -149,7 +178,19 @@ function attributeMap(rows: AttributeRow[], nodes?: UINode[]) {
   return result;
 }
 const pending = new Map<string, { sha256?: string; attributes?: AttributeRow[] }>();
-const batches = new Map<string, { id: string; attributes: AttributeRow[]; script?: string }[]>();
+interface FrozenPage { id: string; attributes: AttributeRow[]; script?: string }
+const batches = new Map<string, FrozenPage[]>();
+
+export function verifyViewScripts(ids: string[], scripts: EggyTask['scripts'] = [], frozen?: FrozenPage[]) {
+  if (!frozen?.some(d => d.script) && !scripts.length) return;
+  if (scripts.length !== ids.length + 1 || scripts[0]?.cls !== 'CUIView'
+    || (frozen && scripts[0].target !== sha(eggyBase))
+    || scripts.some(s => s.target !== s.readback || !/^[a-f0-9]{64}$/.test(s.target))
+    || ids.some(id => !scripts.some(s => s.documentId === id
+      && (!frozen || s.target === frozen.find(d => d.id === id)?.script))))
+    throw Error('公共类或页面脚本与原快照不一致。');
+}
+
 export async function eggySend(workspace: string, store: ImageAssetStore, request: EggyRequest, runtime?: string): Promise<EggyTask> {
   const { action, target, taskId } = request;
   if (!target || workspace !== target.workspace || !/^[\da-f-]{36}$/i.test(taskId)
@@ -158,6 +199,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
   const payload = { projectId, mapId, pid, taskId };
   const key = JSON.stringify([workspace, projectId, mapId, pid, taskId]);
   const batchKey = JSON.stringify([workspace, projectId, mapId, taskId]);
+  let planned: FrozenPage[] = [];
   if (['plan', 'apply', 'progress', 'resume', 'restore', 'verify-save', 'clear-record'].includes(action)) {
     if (!target.overwrite) throw Error('请升级 Kit 后重试覆盖导出。');
     const { id, mode } = JSON.parse(await readFile(join(workspace, 'project.json'), 'utf8'));
@@ -196,7 +238,12 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
         }
         return { name, canvas, tree: root, source: scripts.source, documentId: document.id, attributes, native };
       });
-      Object.assign(payload, { images, documents }, await viewBundle(target, documents));
+      const bundle = await viewBundle(target, documents);
+      Object.assign(payload, { images, documents }, bundle);
+      planned = documents.map(({ documentId, attributes, tree, source }, index) => ({
+        id: documentId, attributes, script: bundle.viewBundle
+          ? pageScriptDigest(source, bundle.viewBundle.pages[index].cls, tree, attributes) : undefined,
+      }));
       if (request.canvasIds && Object.keys(request.canvasIds).length) {
         for (const [uid, id] of Object.entries(request.canvasIds)) {
           if (!documents.some(doc => doc.documentId === uid) || typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id))
@@ -278,9 +325,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
       if (!task.plan?.blocked || !Array.isArray(task.plan.changes)) throw Error('缺少整批预检结果。');
       const blocked = task.plan.blocked;
       batches.clear();
-      batches.set(batchKey, request.batch.documents.filter(d => !Object.hasOwn(blocked, d.document.id))
-        .map(({ document, attributes }) => ({ id: document.id, attributes,
-          script: usesEggyView(document.scripts.source) ? sha(document.scripts.source) : undefined })));
+      batches.set(batchKey, planned.filter(d => !Object.hasOwn(blocked, d.id)));
     }
     if (task.state === 'success' && ['apply','progress','resume'].includes(action)) {
       if (!task.plan || !task.uris || !task.results || !['waitingSave','saved'].includes(task.phase ?? ''))
@@ -293,15 +338,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
           Object.entries(row.attributes).map(([k, h]) => [k, task.uris![h]])) }));
         if (!isDeepStrictEqual(attributeMap(rows), actual.get(doc.id))) throw Error(doc.id + ' 与原快照不一致。');
       }
-      if (frozen?.some(d => d.script) || task.scripts?.length) {
-        const scripts = task.scripts ?? [];
-        if (scripts.length !== actual.size + 1 || scripts[0]?.cls !== 'CUIView'
-          || (frozen && scripts[0].target !== sha(eggyBase))
-          || scripts.some(s => s.target !== s.readback || !/^[a-f0-9]{64}$/.test(s.target))
-          || [...actual.keys()].some(id => !scripts.some(s => s.documentId === id
-            && (!frozen || s.target === frozen.find(d => d.id === id)?.script))))
-          throw Error('公共类或页面脚本与原快照不一致。');
-      }
+      verifyViewScripts([...actual.keys()], task.scripts, frozen);
       for (const row of task.plan.changes) {
         const uri = row.sha256 ? task.uris[row.sha256] : undefined;
         if (!actual.has(row.documentId) || (row.sha256 && !uri) || actual.get(row.documentId)?.get(row.nodeId)?.[row.key] !== uri)

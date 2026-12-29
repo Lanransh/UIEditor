@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { ImageAssetStore } from '../electron/image-assets';
-import { eggySend, eggyTarget, skinReceipts, viewBundle } from '../electron/eggy-export';
+import { eggySend, eggyTarget, pageScriptDigest, skinReceipts, verifyViewScripts, viewBundle } from '../electron/eggy-export';
+import { createHash } from 'node:crypto';
 import { imageRequest, planBatch, repairSummary, retirementMessage, taskMessage, verifyReopened } from '../src/editor/eggyDelivery';
 import { applyImageAsset, resolveImageAssets, studId, type ImageAsset } from '../src/shared/imageAssets';
 import { eggyBatch, prepareEggy } from '../src/shared/eggyExport';
-import { renameCanvas } from '../src/shared/eggyView';
+import { eggyBase, renameCanvas } from '../src/shared/eggyView';
 import { projectStrategy } from '../src/editor/roblox';
 import { eggyNodes } from '../src/editor/eggy';
 import { runSequentialExport } from '../src/editor/batchExport';
@@ -84,6 +85,25 @@ test('画布改名保留文档 ID、View 和组件归属，只更新模板声明
   assert.equal(bundle!.pages[0].cls, 'COldView');
   assert.equal(bundle!.pages[0].canvas, 'NewUI');
   assert.equal(renameCanvas({ ...doc, name: 'Mismatch' }, 'Other').scripts.source, doc.scripts.source);
+});
+
+test('画布图片按 Kit 实际生成的 View 校验，目标和读回均须符合快照', () => {
+  const { root, id } = strategy.createDocument('TestUI');
+  const child = strategy.createNode('EUIButton');
+  child.name = 'Panel"1';
+  root.children = [child];
+  const attributes = [{ nodeId: root.id, attributes: { 标题: 'a', Button: 'b' } }];
+  const source = 'return CTestView;\n';
+  const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+  assert.equal(pageScriptDigest(source, 'CTestView', root, [{ ...attributes[0], nodeId: child.id }]), sha(source));
+  // Reference output from Kit v1 eggy_views.page_source, including sorted keys and Lua escaping.
+  const target = '25c6b37104195363f76b43f183f064d43cd2e1e5f227616856cf14c312855cc2';
+  const frozen = [{ id, attributes, script: pageScriptDigest(source, 'CTestView', root, attributes) }];
+  const base = { cls: 'CUIView', documentId: null, path: 'CUIView.lua', old: null, target: sha(eggyBase), readback: sha(eggyBase) };
+  const page = { cls: 'CTestView', documentId: id, path: 'CTestView.lua', old: null, target, readback: target };
+  verifyViewScripts([id], [base, page], frozen);
+  assert.throws(() => verifyViewScripts([id], [base, { ...page, readback: sha(source) }], frozen), /原快照/);
+  assert.throws(() => verifyViewScripts([id], [base, { ...page, target: sha(source), readback: sha(source) }], frozen), /原快照/);
 });
 
 test('CUIView v1 按批次校验父类、返回值、语法与版本，只交付一个公共类', async () => {
