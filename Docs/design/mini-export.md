@@ -34,6 +34,6 @@ Mini 的设计基准为 1280 × 720。AI 默认检查这一种尺寸，游戏端
 
 Mini 导出依赖 FX 框架。FClient.lua 须已有 FCUICompClass 加载登记。编辑器维护 Framework/Client/Player/CUIView.lua、加载登记以及 ClientMain/UI/View 下的 View 模块和节点索引。游戏项目自行创建和挂载真实业务子类，维护 ClientMain.lua 和 CPlayerObjectClass.lua。模拟接入代码不进入游戏。
 
-首次导出自动创建缺少的 UI 和 View 目录节点，复用游戏已有的 SandboxNode 目录。ClientMain、UI、View、Framework/Client/Player 或 StarterGui 缺失 childrenIndex 时，编辑器先按同目录节点 JSON 恢复索引，再登记新增节点。编号冲突或框架依赖缺失时停止导出。
+导出自动创建缺少的 UI 和 View 目录节点，复用游戏已有的 SandboxNode 目录。游戏重建目录后，若编号与批次记录不同，编辑器会校验现有目录和索引，保留游戏目录，并在导出成功时移除过期的目录编号记录。ClientMain、UI、View、Framework/Client/Player 或 StarterGui 缺失 childrenIndex 时，编辑器先按同目录节点 JSON 恢复索引，再登记新增节点。索引与节点编号不一致、目录存在同名 Lua 脚本或框架依赖缺失时停止导出。
 
 交互源码在隔离 VM 中验证后按返回类名写入，模块在返回前设置 ScreenGuiName。根和节点使用英文字母开头的英文、数字、下划线，同级名称必须唯一。导出根初始隐藏。旧脚本需先迁移至类模式。交互接口与奖励示例见 [Mini Lua 预览](ui-runtime.md#mini-lua-预览)。

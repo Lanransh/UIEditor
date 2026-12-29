@@ -113,8 +113,18 @@ async function commitMini(workspace:string, name:string, documentId:string, keys
     if (presentation) {
       keys = [...keys,baseKey,viewKey(presentation.view)];
       for (const key of [uiKey,folderKey]) {
-        if (ranges.some(range => range.ids?.[key] !== undefined) || !await exists(join(root,modulePath(key)+'.json')))
+        const path = join(root,modulePath(key)+'.json');
+        if (!await exists(path)) {
           keys.push(key);
+          continue;
+        }
+        const range = ranges.find(range => range.ids?.[key] !== undefined);
+        if (range?.ids) {
+          const node = JSON.parse((await readFile(path,'utf8')).replace(/^\uFEFF/,''));
+          // A recreated game folder must pass stageClient's existing-directory checks.
+          if (String(node.NodeId) !== String(range.ids[key])) delete range.ids[key];
+          else keys.push(key);
+        }
       }
     }
     const used = await occupiedIds(join(dirname(workspace), 'StudioNodes', 'ServiceNodes'));
