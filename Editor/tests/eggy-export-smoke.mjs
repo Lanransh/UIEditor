@@ -44,12 +44,7 @@ try {
   await menu('新建界面');
   await field('新界面名称').fill('TestUI');
   await button('创建').click();
-  // Exercise the legacy delivery path with a v0 page and a v0 Kit.
-  await button('交互脚本').click();
-  await page.getByRole('textbox', { name: '交互脚本', exact: true }).focus();
-  await page.keyboard.press('Control+a');
-  await page.keyboard.insertText('local CTestView = {}\nreturn CTestView');
-  await button('界面').click();
+  // Keep the generated CUIView so the Kit capability check runs before export.
   await button('图片资产').click();
   await button('项目图片').click();
   const source = join(root, 'Local.png');
@@ -83,7 +78,7 @@ try {
   await field('节点名称').press('Tab');
   await page.getByRole('button', { name: '解除原图绑定' }).waitFor();
   await button('导出到蛋仔').click();
-  await page.getByText(/需要 Kit 支持节点 Attribute/).waitFor();
+  await page.getByText(/请升级 Kit 以支持 CUIView v1/).waitFor();
   assert.equal(await button('导出 UI 和脚本').isEnabled(), false);
   await button('关闭').click();
   assert.equal((await calls()).filter(call => call.action === 'export').length, 0);
@@ -113,7 +108,7 @@ try {
   await app.evaluate(() => {
     const previous = globalThis.fetch;
     globalThis.fetch = async (url, options) => url.endsWith('/target')
-      ? Response.json({ projectId: 'kit', mapId: '2', pid: 3, mapName: '测试', skinAttributes: 1, nativeSkin: 1, overwrite: 1 })
+      ? Response.json({ projectId: 'kit', mapId: '2', pid: 3, mapName: '测试', skinAttributes: 1, nativeSkin: 1, overwrite: 1, viewProtocol: 1 })
       : previous(url, options);
   });
   await button('导出到蛋仔').click();
@@ -122,7 +117,7 @@ try {
   await button('关闭').click();
   console.log('Eggy export smoke passed');
 } catch (error) {
-  console.error((await (await app.firstWindow()).locator('body').innerText()).slice(-900));
+  console.error((await (await app.firstWindow()).locator('body').innerText()).slice(-1500));
   throw error;
 } finally {
   await app.evaluate(({ app }) => app.exit(0)).catch(() => {});

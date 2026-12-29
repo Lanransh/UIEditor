@@ -73,14 +73,15 @@ export async function openInterface(projectPath: string, target: unknown, librar
   if (version && version !== await fileVersion(path)) throw new Error('模板读取期间发生变化，请重试。');
   return { path, document, version };
 }
-export async function listInterfaces(projectPath: string) {
+export async function listInterfaces(projectPath: string, strict = false) {
   const project = await realpath(projectPath), root = join(project, 'interfaces');
   try { if (await realpath(root) !== root) throw new Error('interfaces 不允许符号链接。'); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
+  catch (error) { if (!strict && (error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
   const result: { name: string; relativePath: string }[] = [];
   async function visit(directory: string) {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const file = join(directory, entry.name);
+      if (entry.isSymbolicLink() && strict) throw Error('无法核验链接中的界面 ' + file);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) await visit(file);
       else if (entry.isFile() && entry.name.toLowerCase().endsWith('.json')) result.push({ name: documentStem(entry.name), relativePath: relative(root, file).replaceAll('\\', '/') });

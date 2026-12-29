@@ -7,6 +7,7 @@ import type { Result } from './project';
 import type { SkinRender } from './skinBinding';
 export interface AttributeRow { nodeId: string; attributes: Record<string, string> }
 export interface EggyTarget {
+  workspaceImages?: 1; commonFolder?: string;
   viewProtocol?: 1;
   nativeSkin?: 1;
   projectId: string; mapId: string; mapName: string; pid: number; workspace: string; skinAttributes?: 1; overwrite?: 1;
@@ -17,6 +18,7 @@ export interface EggyBatch {
   images: Record<string, string>;
 }
 export interface EggyPlan {
+  recycle?: string[]; folders?: Record<string,string>; workspacePages?: number; scenePages?: number; resourceOnly?: string[];
   uploads?: string[];
   repairs?: Record<string, { missingIds: string[] }>;
   adoptions?: Record<string, { name: string; canvasId: string; nodes: number; properties: string[];
@@ -32,6 +34,7 @@ export interface EggyTask {
   autoResume?: boolean;
   scripts?: { cls: string; documentId: string | null; path: string; old: string | null; target: string; intent?: boolean; readback?: string }[];
   plan?: EggyPlan; planId?: string; digest?: string; phase?: string; resumeId?: string;
+  placed?: Record<string,string>;
   uploaded?: number; warnings?: Record<string, string>; step?: string;
   imageSteps?: Record<string, 'unknown' | 'pending' | 'verified' | 'rejected'>;
   deleted?: string[]; canRestore?: boolean;
@@ -42,7 +45,7 @@ export interface EggyTask {
   taskId: string;
   state: 'running' | 'success' | 'failed' | 'unknown' | 'saveFailed';
   message?: string; scriptPath?: string; canvasName?: string;
-  receipt?: { assetId: string; uri: string; sha256: string; uploadedAt: string; assetType: string };
+  receipt?: { uploadedFolder?: string; assetId: string; uri: string; sha256: string; uploadedAt: string; assetType: string };
 }
 export type EggyRequest = { target: EggyTarget; taskId: string } & (
   { action: 'plan'; batch: EggyBatch; canvasIds?: Record<string, string> } |
@@ -93,6 +96,11 @@ async function digest(dataUrl: string) {
   return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('');
 }
 
+// SE rejects this runtime property in edit mode. It has no effect while touch is off.
+export function omitInactiveSwallow(node: UINode) {
+  return node.properties.TouchEnabled === false && node.properties.SwallowTouchEnabled === false;
+}
+
 // Only use hashes of sources actually encountered by this export.
 export async function prepareEggy(document: UIDocument, _assets: ImageAsset[], _project: string, known = new Map<string, string>(), renders?: SkinRender[]) {
   checkEggyImageScripts(document.scripts);
@@ -103,12 +111,14 @@ export async function prepareEggy(document: UIDocument, _assets: ImageAsset[], _
   checkEggyImageScripts(exportScripts);
   const groups = new Map<string, ImageGroup>();
   const warnings: string[] = [];
+  let skippedSwallow = 0;
   const values = new Map<string, Map<string, string>>();
   const native = new Map<string, Record<string, string>>();
   const hashes = new Map<string, Promise<string>>();
   async function visit(node: UINode, path: string) {
     delete node.editorRole;
     delete node.eggyList;
+    if (omitInactiveSwallow(node)) skippedSwallow++;
     checkEggyImageFields(node, path);
     if (node.imageFields) {
       native.set(node.id,{...node.imageFields});
@@ -137,6 +147,7 @@ export async function prepareEggy(document: UIDocument, _assets: ImageAsset[], _
     for (const child of node.children) await visit(child, path + ' / ' + child.name);
   }
   await visit(snapshot.root, document.name);
+  if (skippedSwallow) warnings.push(`${skippedSwallow} 个关闭触摸的节点已省略 SwallowTouchEnabled=false。脚本开启触摸时，请同时设置吞触属性。`);
   const missing: ImageGroup[] = [], reused: ImageGroup[] = [];
   for (const group of groups.values()) {
     const uri = known.get(group.sha256);

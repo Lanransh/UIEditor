@@ -1,10 +1,13 @@
+import { listInterfaces } from './automation-files';
+import { readDocument } from './documents';
+import type { SkinRender } from '../src/shared/skinBinding';
 import { dirname, join } from 'node:path';
 import childProcess from 'node:child_process';
 import { homedir } from 'node:os';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { allNodes } from '../src/shared/uiDocument';
-import type { AttributeRow } from '../src/shared/eggyExport';
+import { omitInactiveSwallow, type AttributeRow } from '../src/shared/eggyExport';
 import { createHash } from 'node:crypto';
 import { LuaFactory } from 'wasmoon';
 import { eggyBase, usesEggyView } from '../src/shared/eggyView';
@@ -16,11 +19,20 @@ import type { UINode } from '../src/shared/uiDocument';
 class Rejected extends Error {}
 class MissingTask extends Rejected {}
 
+function stripEditorFields(node: UINode) {
+  delete node.eggyList;
+  if (omitInactiveSwallow(node)) delete node.properties.SwallowTouchEnabled;
+}
+
 async function post(workspace: string, action: string, fields: object) {
   const response = await fetch('http://127.0.0.1:34872/ui/' + action, {
     method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ root: dirname(workspace), ...fields }), signal: AbortSignal.timeout(['plan', 'apply', 'verify-save', 'clear-record'].includes(action) ? 120000 : 15000),
-  }).catch(() => { throw new Error('无法连接 Kit，请打开 Kit、绑定地图并检查 SE 编辑窗口。'); });
+  }).catch(error => {
+    const code = error.cause?.code || error.name;
+    const reason = error.name === 'TimeoutError' ? 'Kit 请求超时' : '无法连接 Kit，请检查 Kit 服务';
+    throw new Error(`${reason} [${code}] · /ui/${action}`);
+  });
   const value = await response.json();
   if (!response.ok) {
     const message = value.detail || 'Kit 请求失败 ' + response.status;
@@ -34,9 +46,10 @@ async function post(workspace: string, action: string, fields: object) {
 }
 
 export async function eggyTarget(workspace: string): Promise<EggyTarget> {
-  const { projectId, mapId, mapName, pid, skinAttributes, nativeSkin, overwrite, deletion, deletionReason, saveVerification, viewProtocol } = await post(workspace, 'target', {});
+  const { projectId, mapId, mapName, pid, skinAttributes, nativeSkin, overwrite, deletion, deletionReason, saveVerification, viewProtocol, workspaceImages, commonFolder } = await post(workspace, 'target', {});
   if (!projectId || !mapId || !Number.isSafeInteger(pid) || pid <= 0) throw new Error('Kit 未返回唯一地图窗口，请检查工程绑定。');
   return { workspace, projectId, mapId, mapName, pid, ...(skinAttributes === 1 && { skinAttributes }),
+    ...(workspaceImages === 1 && { workspaceImages, commonFolder }),
     ...(nativeSkin === 1 && { nativeSkin }),
     ...(viewProtocol === 1 && { viewProtocol }),
     ...(skinAttributes === 1 && overwrite === 1 && { overwrite, deletion: deletion === true,
@@ -68,14 +81,15 @@ async function ensureNormalCanvas(target: EggyTarget) {
   const args = ['--json', '--editor-instance', String(current.pid), 'exec', '--expect-edit-mode', prepareCanvas];
   const output = await new Promise<string>((resolve, reject) => {
     childProcess.execFile(cli, args, { windowsHide: true, timeout: 15000 }, (error, stdout) => {
-      if (error) reject(Error('无法准备普通画布，请检查蛋仔 editor-cli 和 SE 编辑状态。'));
+      if (error && !stdout) reject(Error(`无法准备普通画布 [${error.killed ? 'CLI_TIMEOUT' : error.code}]，请检查蛋仔 editor-cli 和 SE 编辑状态。`));
       else resolve(stdout);
     });
   });
   const reply = JSON.parse(output);
+  if (reply.error) throw Error(`准备普通画布 [${reply.error.code ?? reply.code ?? 'CLI_ERROR'}] ${reply.error.message ?? reply.message ?? reply.error}`);
   if (reply.execution_mode !== 'sync_eval' || reply.result !== 'ready')
     throw Error(reply.result === '无法打开 UI 编辑器' || reply.result === '无法切换到普通画布'
-      ? reply.result : '未能确认 SE 普通画布状态，请刷新连接后重试。');
+      ? reply.result : '未能确认 SE 普通画布状态，请刷新连接后重试。' + (reply.fallback_reason ?? ''));
 }
 
 const sha = (source: string) => createHash('sha256').update(source).digest('hex');
@@ -191,7 +205,40 @@ export function verifyViewScripts(ids: string[], scripts: EggyTask['scripts'] = 
     throw Error('公共类或页面脚本与原快照不一致。');
 }
 
-export async function eggySend(workspace: string, store: ImageAssetStore, request: EggyRequest, runtime?: string): Promise<EggyTask> {
+type RenderImages = (doc: Awaited<ReturnType<typeof readDocument>>, assets: Awaited<ReturnType<ImageAssetStore['list']>>,
+  workspace: string, mode: 'eggy') => Promise<SkinRender[]>;
+
+async function collectImages(workspace: string, store: ImageAssetStore, render: RenderImages | undefined,
+  selected: Set<string>, images: Record<string, string>) {
+  if (!render) throw Error('无法核验整个工作区的图片。');
+  const pages: Record<string, { name: string; hashes: string[] }> = Object.create(null);
+  const seen = new Set<string>(), references = new Set<string>();
+  const assets = await store.list();
+  for (const { relativePath } of await listInterfaces(workspace, true)) {
+    if (/\.tests\.json$/i.test(relativePath)) continue;
+    try {
+      const doc = await readDocument(join(workspace, 'interfaces', relativePath), 'eggy');
+      if (seen.has(doc.id)) throw Error('界面 ID 重复');
+      seen.add(doc.id);
+      if (selected.has(doc.id)) continue;
+      for (const uri of JSON.stringify(doc).match(/custom:\/\/[A-Za-z0-9_-]+/g) ?? []) references.add(uri);
+      const hashes = new Set<string>();
+      for (const { png } of await render(doc, assets, workspace, 'eggy')) {
+        const data = png.split(',')[1] ?? '';
+        const bytes = Buffer.from(data, 'base64');
+        if (!png.startsWith('data:image/png;base64,iVBORw0KGgo') || bytes.length > 8 * 1024 * 1024 || bytes.toString('base64') !== data)
+          throw Error('PNG 无效或超过 8 MiB');
+        const hash = createHash('sha256').update(bytes).digest('hex');
+        images[hash] = data;
+        hashes.add(hash);
+      }
+      pages[doc.id] = { name: doc.name, hashes: [...hashes] };
+    } catch (error) { throw Error(relativePath + ' 图片核验失败 ' + error); }
+  }
+  return { resourcePages: pages, workspaceReferences: [...references] };
+}
+
+export async function eggySend(workspace: string, store: ImageAssetStore, request: EggyRequest, runtime?: string, render?: RenderImages): Promise<EggyTask> {
   const { action, target, taskId } = request;
   if (!target || workspace !== target.workspace || !/^[\da-f-]{36}$/i.test(taskId)
     || !['task', 'retry-save', 'image', 'export', 'plan', 'apply', 'progress', 'resume', 'restore', 'verify-save', 'clear-record'].includes(action)) throw new Error('工程或任务无效，请重新连接。');
@@ -199,6 +246,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
   const payload = { projectId, mapId, pid, taskId };
   const key = JSON.stringify([workspace, projectId, mapId, pid, taskId]);
   const batchKey = JSON.stringify([workspace, projectId, mapId, taskId]);
+  const images: Record<string, string> = {};
   let planned: FrozenPage[] = [];
   if (['plan', 'apply', 'progress', 'resume', 'restore', 'verify-save', 'clear-record'].includes(action)) {
     if (!target.overwrite) throw Error('请升级 Kit 后重试覆盖导出。');
@@ -210,7 +258,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
       Object.assign(payload, { documentId: request.documentId });
     }
     if (action === 'plan') {
-      const { images } = request.batch;
+      Object.assign(images, request.batch.images);
       for (const [hash, data] of Object.entries(images)) {
         const bytes = Buffer.from(data, 'base64');
         if (!data.startsWith('iVBORw0KGgo') || bytes.length > 8 * 1024 * 1024 || bytes.toString('base64') !== data
@@ -219,7 +267,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
       const documents = request.batch.documents.map(({ document, attributes, native = {} }) => {
         const { name, canvas, root, scripts } = projectStrategy('eggy').validate(document);
         const nodes = allNodes(root);
-        for (const node of nodes) delete node.eggyList;
+        nodes.forEach(stripEditorFields);
         if (nodes.some(n => n.skinBinding || n.assetBindings))
           throw Error('请先解析图片和皮肤。');
         attributeMap(attributes.map(row => ({ nodeId: row.nodeId, attributes: Object.fromEntries(
@@ -239,6 +287,8 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
         return { name, canvas, tree: root, source: scripts.source, documentId: document.id, attributes, native };
       });
       const bundle = await viewBundle(target, documents);
+      if (target.workspaceImages) Object.assign(payload, await collectImages(workspace, store, render,
+        new Set(documents.map(doc => doc.documentId)), images));
       Object.assign(payload, { images, documents }, bundle);
       planned = documents.map(({ documentId, attributes, tree, source }, index) => ({
         id: documentId, attributes, script: bundle.viewBundle
@@ -281,7 +331,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
     const input = structuredClone(request.document);
     const { name, canvas, root, scripts } = projectStrategy('eggy').validate(input);
     if (usesEggyView(scripts.source)) throw Error('请升级 Kit 并使用整批预检交付 CUIView。');
-    for (const node of allNodes(root)) delete node.eggyList;
+    allNodes(root).forEach(stripEditorFields);
     if (allNodes(root).some(n => n.skinBinding || n.assetBindings)) throw Error('图片扩展属性尚未解析。');
     if (request.attributes !== undefined) {
       attributeMap(request.attributes, allNodes(root));
@@ -312,9 +362,9 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
         throw Error('Kit 补传计划统计缺失或无效。');
       for (const [hash, item] of Object.entries(repairs)) {
         if (!/^[a-f0-9]{64}$/.test(hash) || !Array.isArray(uploads) || !uploads.includes(hash)
-          || !changes.some(row => row.sha256 === hash) || !Array.isArray(item?.missingIds) || !item.missingIds.length
+          || (!changes.some(row => row.sha256 === hash) && !(target.workspaceImages && task.plan.resourceOnly?.includes(hash))) || !Array.isArray(item?.missingIds) || !item.missingIds.length
           || item.missingIds.some(id => typeof id !== 'string' || !/^[\w-]+$/.test(id))
-          || (request.action === 'plan' && !task.resumeId && !Object.hasOwn(request.batch.images, hash)))
+          || (request.action === 'plan' && !task.resumeId && !Object.hasOwn(images, hash)))
           throw Error('Kit 补传项与受管图片或上传计划不匹配。');
       }
     }
@@ -339,6 +389,10 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
         if (!isDeepStrictEqual(attributeMap(rows), actual.get(doc.id))) throw Error(doc.id + ' 与原快照不一致。');
       }
       verifyViewScripts([...actual.keys()], task.scripts, frozen);
+      for (const sha of task.plan.resourceOnly ?? []) {
+        if (!/^[a-f0-9]{64}$/.test(sha) || !/^custom:\/\/[A-Za-z0-9_-]+$/.test(task.uris[sha] ?? ''))
+          throw Error('缺少工作区图片的云端地址 ' + sha);
+      }
       for (const row of task.plan.changes) {
         const uri = row.sha256 ? task.uris[row.sha256] : undefined;
         if (!actual.has(row.documentId) || (row.sha256 && !uri) || actual.get(row.documentId)?.get(row.nodeId)?.[row.key] !== uri)

@@ -107,10 +107,11 @@ function UploadStep({ editor, group, initial, index, total, next, onClose }: Pro
     <img width={64} height={64} style={{ objectFit: 'contain' }} src={group.preview} alt={group.name} />
     <p>{group.name} · 第 {index + 1} / {total} 张</p>
     {d.info}
+    {target?.commonFolder && <p>{task?.receipt?.uploadedFolder ? '已归类到 ' + task.receipt.uploadedFolder : '新上传图片的目标目录为 ' + target.commonFolder}</p>}
     {task?.receipt && <input aria-label="上传地址" readOnly value={task.receipt.uri} onFocus={event => event.target.select()} />}
     <p>关闭不会撤销已发起的上传。界面通过扩展属性引用图片。</p>
     <div className="new-interface-actions">{d.reconnect}
-      <button type="button" disabled={busy || !target || waiting} onClick={submit}>{saved || task?.state === 'saveFailed' ? '重试保存地址'
+      <button type="button" disabled={busy || !target || waiting} onClick={submit}>{task?.state === 'saveFailed' && task.message?.includes('归类') ? '重试归类' : saved || task?.state === 'saveFailed' ? '重试保存地址'
         : task?.state === 'unknown' ? '继续查询' : waiting ? '正在上传…' : task ? '重试上传' : '上传图片'}</button>
       <button type="button" disabled={busy} onClick={onClose}>关闭</button>
     </div>
@@ -168,7 +169,7 @@ export function EggyExportDialog({ editor, onClose }: Props) {
       const { state: design, revision } = editor.history.inspect();
       const fresh = await deliveryPlan(design, images, editor.projectId, target, undefined, setPreparing);
       if (target.overwrite) {
-        setPreparing('正在准备普通画布并核对导出内容');
+        setPreparing(target.workspaceImages ? '正在核对全工程图片，仅写入当前页面节点' : '正在准备普通画布并核对导出内容');
         const next = await planBatch(target, [fresh]);
         setPreparing('正在提交界面和脚本');
         setPreview(next.preview);

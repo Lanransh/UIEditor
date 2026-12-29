@@ -908,7 +908,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       return true;
     });
     handle('eggy:receipts', target => skinReceipts(runtime, eggyWorkspace(), target as import('../src/shared/eggyExport').EggyTarget));
-    handle('eggy:send', request => eggySend(eggyWorkspace(), imageStore(), request as import('../src/shared/eggyExport').EggyRequest, runtime));
+    handle('eggy:send', request => eggySend(eggyWorkspace(), imageStore(), request as import('../src/shared/eggyExport').EggyRequest, runtime, renderBindings));
     handle('project:check-mini', async input => {
       const project = requireProject(), value = input as { document: unknown; projectId: string };
       if (project.manifest.mode !== 'mini' || project.manifest.id !== value.projectId) throw Error('Mini 工程已切换。');

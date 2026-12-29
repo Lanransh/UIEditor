@@ -14,7 +14,7 @@ const imageStates = { unknown: '待核对上传回执', pending: '已取得 ID�
 
 // Kit reports counts for the current step only. Other steps have no known duration.
 function Progress({ step = '', fallback }: { step?: string; fallback: string }) {
-  const match = step.match(/(?:^| · )(上传图片|创建节点) (\d+)\/(\d+)/);
+  const match = step.match(/(?:^| · )(上传图片|创建节点|清理工作区未引用图片) (\d+)\/(\d+)/);
   const stage = stages[step.split(' · ').at(-1) ?? ''];
   const label = match?.[1] ?? stage ?? (step.startsWith('delete:') ? '回收旧图' : fallback);
   const total = Number(match?.[3]);
@@ -24,6 +24,7 @@ function Progress({ step = '', fallback }: { step?: string; fallback: string }) 
     <strong>{label}</strong>
     {counted && <b>{done} / {total}</b>}
     <progress aria-label={label} max={counted ? total : 1} value={counted ? done : undefined} />
+    {step && <p>{step}</p>}
   </section>;
 }
 
@@ -98,6 +99,14 @@ export function ExportReport({ task, plan, preview, busy, connected, preparing }
     </section>}
     {metrics && <section>
       <strong>图片处理计划</strong>
+      {plan?.workspacePages && <p>资源扫描 {plan.workspacePages} 页，写入节点 {plan.scenePages} 页</p>}
+      {plan?.folders && <details>
+        <summary>图片归类与保留原因</summary>
+        {[...new Set(Object.values(plan.folders))].map(folder => <p key={folder}>{folder} · 计划 {Object.values(plan.folders!).filter(f => f === folder).length} 张，已记录归类 {Object.values(task?.placed ?? {}).filter(f => f === folder).length} 张</p>)}
+        {!!plan.recycle?.length && <p>待清理 ID（计划） {plan.recycle.join('、')}</p>}
+        {!!task?.deleted?.length && <p>确认已删除 ID {task.deleted.join('、')}</p>}
+        {Object.entries(plan.protected).map(([id, reason]) => <p key={id}>{id} · {reason}</p>)}
+      </details>}
       <dl>{metrics.map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
       {task && (task.uploaded !== undefined || task.deleted || pending > 0 || (success && task.results)) && <div className="eggy-receipts">
         {task.uploaded !== undefined && <span>已获上传回执 {task.uploaded}</span>}

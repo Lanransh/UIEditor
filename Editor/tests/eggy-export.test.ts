@@ -18,6 +18,35 @@ import { readDocument, writeDocument } from '../electron/documents';
 import { allNodes } from '../src/shared/uiDocument';
 
 const strategy = projectStrategy('eggy');
+test('仅在导出副本省略关闭触摸节点的非默认吞触属性', async t => {
+  const doc = strategy.createDocument('SettingsUI');
+  const group = strategy.createNode('EUILayout'), button = strategy.createNode('EUIButton');
+  Object.assign(group.properties, { TouchEnabled: false, SwallowTouchEnabled: false });
+  Object.assign(button.properties, { TouchEnabled: true, SwallowTouchEnabled: false });
+  group.children.push(button);
+  doc.root.children.push(group);
+  const plan = await prepareEggy(doc, [], 'p', new Map(), []);
+  const { workspace, store } = await fixture();
+  await writeFile(join(workspace, 'project.json'), JSON.stringify({ id: 'p', mode: 'eggy' }));
+  const target = { workspace, projectId: 'kit', mapId: '2', mapName: '测试', pid: 1, overwrite: 1 as const, viewProtocol: 1 as const };
+  const taskId = crypto.randomUUID();
+  let tree: typeof doc.root | undefined;
+  t.mock.method(childProcess, 'execFile', (_file: string, _args: string[], _opts: object, done: Function) =>
+    done(null, JSON.stringify({ execution_mode: 'sync_eval', result: 'ready' })));
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('/target')) return Response.json(target);
+    tree = JSON.parse(String(init.body)).documents[0].tree;
+    return Response.json({ taskId, state: 'success' });
+  });
+  await eggySend(workspace, store(), { action: 'plan', taskId, target, batch: eggyBatch([plan]) });
+  assert.ok(tree);
+  const copy = tree.children[0];
+  assert.equal(copy.properties.SwallowTouchEnabled, undefined);
+  assert.equal(copy.children[0].properties.SwallowTouchEnabled, false);
+  assert.equal(group.properties.SwallowTouchEnabled, false);
+  assert.match(plan.warnings.join(' '), /1.*SwallowTouchEnabled/);
+});
+
 test('旧蛋仔界面补齐默认字体，导出保留标签和按钮字体，拒绝未知字体', async () => {
   const doc = strategy.createDocument('FontUI');
   const label = strategy.createNode('EUITextLabel'), button = strategy.createNode('EUIButton');
@@ -153,6 +182,52 @@ async function fixture() {
   const preview = { name: '金币.png', dataUrl: stud };
   return { root, workspace, store, preview };
 }
+test('全工程计算图片摘要，只传当前页节点，读取失败时停止预检', async t => {
+  const { workspace, store, preview } = await fixture();
+  await writeFile(join(workspace, 'project.json'), JSON.stringify({ id: 'p', mode: 'eggy' }));
+  const dir = join(workspace, 'interfaces');
+  await mkdir(dir);
+  const doc = strategy.createDocument('SettingsUI'), other = strategy.createDocument('ShopUI');
+  await writeDocument(join(dir, 'SettingsUI.json'), doc, undefined, 'eggy');
+  await writeDocument(join(dir, 'ShopUI.json'), other, undefined, 'eggy');
+  await writeFile(join(dir, 'ShopUI.tests.json'), '{}');
+  const batch = eggyBatch([await prepareEggy(doc, [], 'p', new Map(), [])]);
+  const target = { workspace, projectId: 'kit', mapId: '2', mapName: '测试', pid: 1,
+    overwrite: 1 as const, workspaceImages: 1 as const, viewProtocol: 1 as const };
+  const taskId = crypto.randomUUID();
+  const request = { action: 'plan' as const, taskId, target, batch };
+  const data = preview.dataUrl.split(',')[1];
+  const hash = createHash('sha256').update(Buffer.from(data, 'base64')).digest('hex');
+  let calls = 0;
+  t.mock.method(childProcess, 'execFile', (_file: string, _args: string[], _opts: object, done: Function) =>
+    done(null, JSON.stringify({ execution_mode: 'sync_eval', result: 'ready' })));
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('/target')) return Response.json(target);
+    const body = JSON.parse(String(init.body));
+    if (url.endsWith('/verify-save')) {
+      assert.equal(body.workspaceHashes, undefined);
+      assert.equal(body.images, undefined);
+      return Response.json({ taskId, state: 'success', phase: 'verified' });
+    }
+    assert.deepEqual(body.documents.map((d: typeof doc) => d.name), ['SettingsUI']);
+    assert.deepEqual(body.resourcePages, { [other.id]: { name: 'ShopUI', hashes: [hash] } });
+    assert.deepEqual(body.images, { [hash]: data });
+    calls++;
+    return Response.json({ taskId, state: 'success', plan: { changes: [], blocked: {}, resourceOnly: [hash] } });
+  });
+  const send = () => eggySend(workspace, store(), request, undefined, async page => {
+    assert.equal(page.id, other.id);
+    return ['coin','icon'].map(key => ({ node: page.root.id, key, png: preview.dataUrl }));
+  });
+  assert.equal((await send()).state, 'success');
+  const result = await eggySend(workspace, store(), { action: 'verify-save', target, taskId });
+  assert.equal(result.phase, 'verified');
+  await writeFile(join(dir, 'Bad.json'), '{');
+  await assert.rejects(send(), /Bad.json/);
+  assert.equal(calls, 1);
+  assert.deepEqual(batch.images, {});
+});
+
 function config(asset: ImageAsset, eggyUri?: string) {
   return { id: asset.id, name: asset.name, tags: asset.tags, robloxId: '', project: asset.eggy!.project, sha256: asset.eggy!.sha256, eggyUri };
 }
@@ -490,8 +565,10 @@ test('取消整批预检不会投递，缺失界面读回不能标为成功', as
     opened, scene, blocked = false, true, true
   `);
   const calls: string[] = [];
+  let cliFailure = true;
   t.mock.method(childProcess, 'execFile', async (_file: string, args: string[], _opts: object, done: Function) => {
     calls.push('exec');
+    if (cliFailure) return done(Error('exit 1'), JSON.stringify({ error: { code: 'EXEC_TIMEOUT', message: 'editor busy' } }));
     assert.deepEqual(args.slice(0, -1), ['--json', '--editor-instance', '1', 'exec', '--expect-edit-mode']);
     done(null, JSON.stringify({ execution_mode: 'sync_eval', result: await lua.doString(args.at(-1)!) }));
   });
@@ -507,6 +584,9 @@ test('取消整批预检不会投递，缺失界面读回不能标为成功', as
   assert.match((await prepare()).message!, /窗口已变化/);
   assert.deepEqual(calls.splice(0), ['target']);
   pid = 1;
+  assert.match((await prepare()).message!, /EXEC_TIMEOUT.*editor busy/);
+  assert.deepEqual(calls.splice(0), ['target', 'exec']);
+  cliFailure = false;
   assert.match((await prepare()).message!, /无法切换/);
   assert.deepEqual(calls.splice(0), ['target', 'exec']);
   await lua.doString('blocked = false');
