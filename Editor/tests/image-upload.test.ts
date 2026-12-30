@@ -16,6 +16,13 @@ async function fixture() {
   await mkdir(ui); await mkdir(toolkit);
   return { root, ui, toolkit };
 }
+test("new Roblox export profile requires a Studio receipt", async () => {
+  const profile = { platform: "roblox", version: 1, receipt: "studio", ui: { nodes: 1 } };
+  const client = new ToolkitClient(async () => Response.json({ protocol: 3, export: profile, projects: [] }));
+  assert.deepEqual(await client.discover(), []);
+  profile.receipt = "submitted";
+  await assert.rejects(client.discover(), /导出协议/);
+});
 test('sibling Toolkit is matched by path ID, never display name or sole unrelated target', async () => {
   const { root, ui, toolkit } = await fixture();
   const id = toolkitProjectId(toolkit);

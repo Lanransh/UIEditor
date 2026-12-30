@@ -7,8 +7,8 @@ import type { Result } from './project';
 import type { SkinRender } from './skinBinding';
 export interface AttributeRow { nodeId: string; attributes: Record<string, string> }
 export interface EggyTarget {
-  workspaceImages?: 1; commonFolder?: string;
-  viewProtocol?: 1;
+  prepareCanvas?: 1; workspaceImages?: 1; retirementProtocol?: 2; commonFolder?: string;
+  viewProtocol?: 1; finalScripts?: 2;
   nativeSkin?: 1;
   projectId: string; mapId: string; mapName: string; pid: number; workspace: string; skinAttributes?: 1; overwrite?: 1;
   deletion?: boolean; deletionReason?: string; saveVerification?: 'reopen';
@@ -18,6 +18,7 @@ export interface EggyBatch {
   images: Record<string, string>;
 }
 export interface EggyPlan {
+  retirementHashes?: Record<string, string>;
   recycle?: string[]; folders?: Record<string,string>; workspacePages?: number; scenePages?: number; resourceOnly?: string[];
   uploads?: string[];
   repairs?: Record<string, { missingIds: string[] }>;

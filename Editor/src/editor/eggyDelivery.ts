@@ -183,6 +183,8 @@ export function repairSummary(plan?: EggyPlan) {
 
 export function retirementMessage(target: EggyTarget) {
   if (!target.overwrite) return '当前 Kit 使用旧协议，请升级以支持整批预检。不会回收旧图。';
+  if (target.deletion && target.workspaceImages && target.retirementProtocol === 2)
+    return '保存并核验重开地图后，才会复查并回收无引用的受管图片。未选页面仍在使用的旧图会保留。';
   if (target.deletion && target.workspaceImages) return '导出成功后自动清理本游戏 UI 导出目录内工作区未引用的托管图片，含公共图。旧地图引用不阻止删除，请先同步 Git 并保存其他页面。';
   if (target.deletion) return '自动回收已开启。保存并核验重开地图后，仅回收已获授权且核实独占的托管图片。';
   return '真实回收未启用，旧图保留。' + (target.deletionReason ?? '');

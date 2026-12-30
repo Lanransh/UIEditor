@@ -4,22 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Circle, LoaderCircle, RefreshCw, X } from 'lucide-react';
 import type { DocumentAsset } from '../shared/documents';
 import { documentLocation } from '../shared/documents';
-import { findUnconfiguredRobloxImages } from '../shared/robloxImport';
 import type { BatchExportItem, BatchExportStatus } from './batchExport';
-import { createBatchExportSnapshot, runSequentialExport } from './batchExport';
 import type { DocumentEditor } from './useDocumentEditor';
 import { legacyImages, type EggyTarget, type EggyTask } from '../shared/eggyExport';
-import { canResumeEggy, canvasReplacement, connectEggy, deliveryPlan, EggyBatchDelivery, planBatch, retirementMessage, sendEggy, taskMessage } from './eggyDelivery';
-import { RepairDetails, eggyStepLabel } from './EggyExportReport';
-import type { BatchTask } from './batchExport';
-import { snapshotFontSizes } from './text';
-import type { UIDocument } from '../shared/uiDocument';
-
-function batchTask(task: EggyTask, name: string, documentId?: string): BatchTask {
-  const message = [documentId && canvasReplacement(task, documentId), taskMessage(task)].filter(Boolean).join(' · ');
-  return { id: task.taskId, name, message,
-    status: task.state === 'success' ? 'succeeded' : task.state === 'saveFailed' ? 'failed' : task.state };
-}
+import { canResumeEggy, canvasReplacement, EggyBatchDelivery, retirementMessage, taskMessage } from './eggyDelivery';
+import { RepairDetails } from './EggyExportReport';
+import { exportEggyBatch } from './exportEggyBatch';
+import { exportRobloxBatch } from './exportRobloxBatch';
+import { exportMiniBatch } from './exportMiniBatch';
 
 const statusText: Record<BatchExportStatus, string> = {
   queued: '等待导出', loading: '读取界面', submitting: '提交中', waiting: '等待 Studio', succeeded: '已完成', failed: '失败',
@@ -184,160 +176,11 @@ export function BatchExportMenu({ editor, onCurrent }: { editor: DocumentEditor;
     }
     history.log('工作区', (resume ? '继续处理 ' : '已选择 ') + batch.length + ' 个已保存界面');
     try {
-      if (mini) {
-        await document.fonts.ready;
-        const entries: { item:BatchExportItem; document:UIDocument; view:string }[] = [];
-        const pause = (item:BatchExportItem) => updateItem({...item,status:'stopped',message:'尚未写入，继续时将重新读取已保存版本。'});
-        for (const item of batch) {
-          if (operation.signal.aborted) { pause(item); continue; }
-          updateItem({...item,status:'loading',message:'检查已保存的布局与脚本…'});
-          try {
-            const saved = await window.documents.previewAsset(item.path,'project');
-            if (!saved.ok) throw Error(saved.error);
-            const snapshot = saved.value.document;
-            if (snapshot.name.toLowerCase() === 'mainui') throw Error('MainUI 由游戏工程维护。');
-            const check = await window.projects.checkMini(snapshot,editor.projectId);
-            if (!check.ok) throw Error(check.error);
-            entries.push({item,document:snapshot,view:check.value});
-            updateItem({...item,status:'queued',message:'预检通过'});
-          } catch (error) { updateItem({...item,status:'failed',message:String(error)}); }
-        }
-        for (const entry of entries) {
-          const {item,document:snapshot,view} = entry;
-          if (operation.signal.aborted) { pause(item); continue; }
-          const conflict = entries.find(e => e !== entry && (e.document.name.toLowerCase() === snapshot.name.toLowerCase()
-            || e.view.toLowerCase() === view.toLowerCase()));
-          if (conflict) {
-            updateItem({...item,status:'failed',message:'界面或 View 与 '+conflict.item.path+' 重名'});
-            continue;
-          }
-          updateItem({...item,status:'submitting',message:'写入 '+snapshot.name});
-          try {
-            const result = await window.projects.exportMini(snapshot,snapshotFontSizes(snapshot),editor.projectId);
-            if (!result.ok) throw Error(result.error);
-            updateItem({...item,status:'succeeded',message:result.value.path,warnings:result.value.warnings});
-          } catch (error) { updateItem({...item,status:'failed',message:String(error)}); }
-        }
-        return;
-      }
-      if (eggy) {
-        if (!resume) { original.current = undefined; known.current.clear(); }
-        const target = await connectEggy(editor.projectPath, original.current, !!resume && !retry && !!pending?.task);
-        original.current = target;
-        setTargetId(editor.projectName + ' · ' + target.mapName + ' · ' + target.mapId);
-        const images = await editor.refreshImages();
-        if (target.overwrite) {
-          const signal = operation.signal;
-          const entries: { item: BatchExportItem; plan: Awaited<ReturnType<typeof deliveryPlan>> }[] = [];
-          const previous = resume && !retry ? pending?.task : undefined;
-          if (!previous) {
-            setSummary(undefined);
-            for (const item of batch) {
-              signal.throwIfAborted();
-              updateItem({ ...item, status: 'loading', message: '收集整批成图…' });
-              try {
-                const result = await window.documents.previewAsset(item.path, 'project');
-                if (!result.ok) throw Error(result.error);
-                const plan = await deliveryPlan(editor.strategy.validate(result.value.document), images, editor.projectId, target,
-                  undefined, step => history.log('收集界面与资源', step, '信息', item));
-                entries.push({ item: { ...item, document: plan.snapshot, warnings: plan.warnings }, plan });
-              } catch (error) {
-                updateItem({ ...item, status: 'failed', message: String(error) });
-              }
-            }
-            if (!entries.length) return;
-          }
-          if (!previous) history.log('核对贴图', target.workspaceImages ? '收集全工作区 UI 和皮肤，核对共享贴图' : '核对所选界面成图');
-          const next = previous ? undefined : await planBatch(target, entries.map(e => e.plan), signal);
-          const items = previous ? batch.filter(item => item.task?.id === previous.id) : entries.map(e => e.item);
-          if (next) {
-            setSummary(next.preview);
-            const stats = next.preview.plan?.stats;
-            if (stats) history.log('核对贴图', `去重后 ${stats.unique} 张，复用 ${stats.reused} 张，计划上传 ${stats.added + stats.replaced} 张`);
-          }
-          if (next) priorTaskId.current = next.request.action === 'resume' && !next.preview.autoResume ? next.request.taskId : undefined;
-          const taskId = previous?.id ?? next!.request.taskId;
-          const show = (result: EggyTask) => {
-            setSummary(result);
-            if (result.step) history.log(eggyStepLabel(result.step, '平台同步'), result.step);
-            if (result.warnings && result.state !== 'running') history.log('平台提示', Object.values(result.warnings).join('\n'), '警告');
-            for (const item of items) {
-              const id = item.document?.id ?? '';
-              const task = batchTask(result, item.name, id);
-              const blocked = priorTaskId.current === taskId ? undefined : result.plan?.blocked[id];
-              const missing = result.state === 'success' && (priorTaskId.current === taskId || !result.results?.[id]);
-              updateItem({ ...item, task, status: blocked || missing ? 'failed' : result.state === 'success' ? 'succeeded'
-                : result.state === 'running' ? 'waiting' : result.state === 'unknown' ? 'uncertain' : 'failed',
-                message: blocked || (missing ? '原任务已恢复，当前设计未交付，请重新导出。' : task.message) });
-            }
-          };
-          if (next?.request.action === 'resume' && !next.preview.autoResume) {
-            show({ ...next.preview, taskId, state: 'unknown',
-              phase: next.preview.state === 'failed' ? next.preview.phase ?? 'paused' : undefined });
-            return;
-          }
-          signal.throwIfAborted();
-          const action = restore ? 'restore' : summary?.taskId === taskId && canResumeEggy(summary) ? 'resume' : 'progress';
-          let result = await sendEggy(next?.request ?? { action, target, taskId });
-          while (result.state === 'running') {
-            show(result);
-            if (signal.aborted) {
-              show({ taskId, state: 'unknown', message: '已停止等待，已投递批次仍可能执行。' });
-              return;
-            }
-            await new Promise(resolve => setTimeout(resolve, 1200));
-            result = await sendEggy({ action: 'progress', target, taskId });
-          }
-          show(result);
-          return;
-        }
-        await runSequentialExport(batch, {
-          eggy: true, signal: operation.signal, onUpdate: updateItem,
-          load: async path => {
-            const result = await window.documents.previewAsset(path, 'project');
-            if (!result.ok) throw new Error(result.error);
-            const plan = await deliveryPlan(editor.strategy.validate(result.value.document), images, editor.projectId, target, known.current);
-            if (plan.missing.some(g => !g.uses.some(u => u.key !== undefined))) throw new Error(`有 ${plan.missing.length} 张图片未配置地址，请先用单界面导出处理。\n${plan.warnings.join('\n')}`);
-            delivery.current.remember(plan);
-            return { snapshot: plan.snapshot, warnings: plan.warnings };
-          },
-          validationError: () => '',
-          submit: async document => batchTask(await delivery.current.submit(target, document, operation.signal), document.name),
-          status: async task => batchTask(await delivery.current.status(target, task.id, operation.signal), task.name),
-        });
-        return;
-      }
-      const discovered = await window.toolkit.discover();
-      if (operation.signal.aborted) throw new Error('队列已停止。');
-      if (!discovered.ok) throw new Error(discovered.error);
-      if (!discovered.value.length) throw new Error('请在 Toolkit 打开目标游戏工程，并在项目设置填写 PlaceId。');
-      if (resume && !discovered.value.some(target => target.id === targetId)) throw new Error('原目标工程连接已失效，请重新连接原工程后继续。');
-      if (!resume && discovered.value.length !== 1) throw new Error('Toolkit 连接了多个游戏工程，请在 Toolkit 仅保留本次导出的工程连接。');
-      const target = resume ? targetId : discovered.value[0].id;
-      setTargetId(target);
-      await runSequentialExport(batch, {
-        signal: operation.signal,
-        load: async path => {
-          const result = await window.documents.previewAsset(path, 'project');
-          if (!result.ok) throw new Error(result.error);
-          return createBatchExportSnapshot(result.value.document, editor.inspectImages());
-        },
-        validationError: document => {
-          const missing = findUnconfiguredRobloxImages(document, editor.inspectImages());
-          return missing.length ? `有 ${missing.length} 张图片未配置 Roblox ID，请先用单界面导出处理。` : '';
-        },
-        submit: async document => {
-          const result = await window.toolkit.submit(target, document);
-          if (!result.ok) throw new Error(result.error);
-          return result.value;
-        },
-        status: async task => {
-          const result = await window.toolkit.task(target, task.id, 'status');
-          if (!result.ok) throw new Error(result.error);
-          return result.value;
-        },
-        onUpdate: updateItem,
-      });
+      const context = { batch, editor, updateItem, signal: operation.signal };
+      if (mini) await exportMiniBatch(context);
+      else if (eggy) await exportEggyBatch({ ...context, resume, retry, restore, original, known,
+        delivery, pending, history, summary, setSummary, priorTaskId, setTargetId });
+      else await exportRobloxBatch({ ...context, resume, targetId, setTargetId });
     } catch (cause) {
       if (!mounted.current) return;
       const message = cause instanceof Error ? cause.message : String(cause);

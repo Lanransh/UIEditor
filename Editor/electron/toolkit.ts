@@ -1,3 +1,4 @@
+import { robloxCapabilities } from './roblox-protocol.cjs';
 import { createRobloxImportPackage } from '../src/shared/robloxImport';
 import type { ToolkitTarget, RobloxImportTask, ImageUploadTask, ImageUploadTargets } from '../src/shared/toolkit';
 import { createHash } from 'node:crypto';
@@ -60,8 +61,9 @@ export class ToolkitClient {
   }
   private async discoverTargets(): Promise<ToolkitTarget[]> {
     const value = await this.exchange('/discover') as { protocol?: unknown; uiEditorImport?: unknown; uiEditorImageUpload?: unknown; projects?: unknown };
-    this.imageUploadSupported = value.uiEditorImageUpload === 1;
-    if (value.protocol !== 3 || value.uiEditorImport !== 1 || !Array.isArray(value.projects)) throw new Error('请更新并重启 StudioGameToolkit，当前服务不支持 UIEditor 导入。');
+    const { ui } = robloxCapabilities(value);
+    this.imageUploadSupported = ui?.images === 1;
+    if (value.protocol !== 3 || ui?.nodes !== 1 || !Array.isArray(value.projects)) throw new Error('请更新并重启 StudioGameToolkit，当前服务不支持 UIEditor 导入。');
     const targets = value.projects as TargetConnection[];
     if (targets.some(target => !target || typeof target.id !== 'string' || typeof target.name !== 'string' || typeof target.token !== 'string' || typeof target.placeId !== 'string')) throw new Error('Toolkit 工程信息无效。');
     this.targets = new Map(targets.filter(target => /^[1-9][0-9]*$/.test(target.placeId)).map(target => [target.id, target]));

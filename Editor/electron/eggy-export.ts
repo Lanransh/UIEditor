@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { LuaFactory } from 'wasmoon';
 import { eggyBase, usesEggyView } from '../src/shared/eggyView';
 import { projectStrategy } from '../src/editor/roblox';
-import type { EggyRequest, EggyTarget, EggyTask } from '../src/shared/eggyExport';
+import type { EggyPlan, EggyRequest, EggyTarget, EggyTask } from '../src/shared/eggyExport';
 import type { ImageAssetStore } from './image-assets';
 import type { UINode } from '../src/shared/uiDocument';
 
@@ -46,12 +46,15 @@ async function post(workspace: string, action: string, fields: object) {
 }
 
 export async function eggyTarget(workspace: string): Promise<EggyTarget> {
-  const { projectId, mapId, mapName, pid, skinAttributes, nativeSkin, overwrite, deletion, deletionReason, saveVerification, viewProtocol, workspaceImages, commonFolder } = await post(workspace, 'target', {});
+  const { projectId, mapId, mapName, pid, skinAttributes, nativeSkin, overwrite, deletion, deletionReason, saveVerification, viewProtocol, finalScripts, prepareCanvas, retirementProtocol, workspaceImages, commonFolder } = await post(workspace, 'target', {});
   if (!projectId || !mapId || !Number.isSafeInteger(pid) || pid <= 0) throw new Error('Kit 未返回唯一地图窗口，请检查工程绑定。');
   return { workspace, projectId, mapId, mapName, pid, ...(skinAttributes === 1 && { skinAttributes }),
+    ...(prepareCanvas === 1 && { prepareCanvas }),
+    ...(retirementProtocol === 2 && { retirementProtocol }),
     ...(workspaceImages === 1 && { workspaceImages, commonFolder }),
     ...(nativeSkin === 1 && { nativeSkin }),
     ...(viewProtocol === 1 && { viewProtocol }),
+    ...(finalScripts === 2 && { finalScripts }),
     ...(skinAttributes === 1 && overwrite === 1 && { overwrite, deletion: deletion === true,
       deletionReason: typeof deletionReason === 'string' ? deletionReason : undefined,
       saveVerification: saveVerification === 'reopen' ? saveVerification : undefined }) };
@@ -94,13 +97,15 @@ async function ensureNormalCanvas(target: EggyTarget) {
 
 const sha = (source: string) => createHash('sha256').update(source).digest('hex');
 
-// Kit v1 eggy_views.page_source signs the input but writes a canvas image adapter.
-export function pageScriptDigest(source: string, cls: string, root: UINode, attributes: AttributeRow[]) {
+// Keep v1 byte compatibility so old and new Kit receipts verify identically.
+export function pageScriptSource(source: string, cls: string, root: UINode, attributes: AttributeRow[]) {
   const keys = Object.keys(attributes.find(row => row.nodeId === root.id)?.attributes ?? {});
-  if (!keys.length) return sha(source);
+  if (!keys.length) return source;
   const storage = root.children[0]?.name;
   const end = new RegExp('\\breturn\\s+' + cls + '\\s*;?\\s*$').exec(source);
-  if (!storage || !end) throw Error(cls + ' 缺少页面图片节点或返回类。');
+  if (new RegExp('\\b' + cls + '\\s*[:.]\\s*GetRootNode\\b').test(source))
+    throw Error(cls + ' 页面图片不能覆盖自定义 GetRootNode。');
+  if (!storage || root.children.filter(child => child.name === storage).length !== 1 || !end) throw Error(cls + ' 缺少页面图片节点或返回类。');
   const literal = (value: string) => '"' + value.replace(/["\\\x00-\x1f]/g,
     char => '\\' + String(char.charCodeAt(0)).padStart(3, '0')) + '"';
   // Match Python's Unicode code point ordering, including supplementary characters.
@@ -120,10 +125,14 @@ function ${cls}:GetRootNode()
 end
 
 `;
-  return sha(source.slice(0, end.index) + adapter + source.slice(end.index));
+  return source.slice(0, end.index) + adapter + source.slice(end.index);
 }
 
-export async function viewBundle(target: EggyTarget, docs: { name: string; source: string; documentId: string }[]) {
+export function pageScriptDigest(...args: Parameters<typeof pageScriptSource>) {
+  return sha(pageScriptSource(...args));
+}
+
+export async function viewBundle(target: EggyTarget, docs: { name: string; source: string; documentId: string; tree?: UINode; attributes?: AttributeRow[] }[]) {
   const pages = docs.filter(doc => usesEggyView(doc.source));
   if (!pages.length) return {};
   if (target.viewProtocol !== 1 || !target.overwrite) throw Error('请升级 Kit 以支持 CUIView v1。');
@@ -139,7 +148,7 @@ export async function viewBundle(target: EggyTarget, docs: { name: string; sourc
     return sha(source);
   }
   try {
-    const views = pages.map(({ source, name, documentId }) => {
+    const views = pages.map(({ source, name, documentId, tree, attributes }) => {
       const header = /^\s*local FX = require\("common\.Framework\.FShared"\)\s+local CUIView = require\("client\.UI\.Generated\.CUIView"\)\s+local (C\w+View) = FX\.Class\("\1", CUIView\)\s+\1\.CanvasName = "(\w+)"\s+\1\.ComponentName = "(C\w+Comp)"\s/.exec(source);
       const cls = header?.[1];
       if (!header || !cls || cls.length > 120 || cls.toLowerCase() === 'cuiview' || header[2] !== name
@@ -151,9 +160,19 @@ export async function viewBundle(target: EggyTarget, docs: { name: string; sourc
         if (names.has(id)) throw Error('重复页面标识 ' + key);
         names.add(id);
       }
-      return { documentId, cls, component: header[3], canvas: name, sha256: compile(source) };
+      const final = target.finalScripts && tree && attributes ? pageScriptSource(source, cls, tree, attributes) : source;
+      return { documentId, cls, component: header[3], canvas: name, sha256: compile(final) };
     });
-    return { viewBundle: { version: 1, source: eggyBase, sha256: compile(eggyBase), pages: views } };
+    const modules = ['common/Framework/FShared', 'common/Framework/Shared/Object/FXObject',
+      'client/Framework/Client/Player/FCPlayerCompClass', 'client/Framework/Client/Player/FCUICompClass'];
+    if (pages.some(doc => doc.source.includes('SetAnimationTarget')))
+      modules.push('client/Framework/Client/FClient', 'client/Framework/Client/FCUIAnim', 'common/Framework/Shared/Core/FXTask');
+    const protocol = target.finalScripts === 2 ? { version: 2, modules, compatibleBases: [
+      '96f131d8ba34a5f17d31868df36dae17a5fa70bfcd9ce4c439399dbe73956d51',
+      'e688c8d3aab11dbbd23ea046a50498efa999745019fe88d8ac7bfa721eb7c26a',
+      '18a5a72f197c0b3397d5305f7359aa8fdcce7ea565ea5403e435b325329c1561',
+    ] } : { version: 1 };
+    return { viewBundle: { ...protocol, source: eggyBase, sha256: compile(eggyBase), pages: views } };
   } finally { engine.global.close(); }
 }
 
@@ -194,6 +213,18 @@ function attributeMap(rows: AttributeRow[], nodes?: UINode[]) {
 const pending = new Map<string, { sha256?: string; attributes?: AttributeRow[] }>();
 interface FrozenPage { id: string; attributes: AttributeRow[]; script?: string }
 const batches = new Map<string, FrozenPage[]>();
+let retirement: { key: string; planId: string; digest: string; ids: string[] } | undefined;
+
+export function retirementIds(plan: Pick<EggyPlan, 'recycle' | 'retirementHashes' | 'blocked'>, images: Record<string, string>) {
+  const ids = plan.recycle ?? [];
+  if (Object.keys(plan.blocked ?? {}).length && ids.length) throw Error('部分界面预检失败，禁止回收。');
+  for (const id of ids) {
+    const hash = plan.retirementHashes?.[id];
+    if (!/^[a-zA-Z0-9_-]+$/.test(id) || !hash || !/^[a-f0-9]{64}$/.test(hash) || Object.hasOwn(images, hash))
+      throw Error('不能确认旧图已无引用：' + id);
+  }
+  return [...ids];
+}
 
 export function verifyViewScripts(ids: string[], scripts: EggyTask['scripts'] = [], frozen?: FrozenPage[]) {
   if (!frozen?.some(d => d.script) && !scripts.length) return;
@@ -307,10 +338,13 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
       const bundle = await viewBundle(target, documents);
       if (target.workspaceImages) Object.assign(payload, await collectImages(workspace, store, render,
         new Set(documents.map(doc => doc.documentId)), images));
-      Object.assign(payload, { images, documents }, bundle);
+      const final = bundle.viewBundle?.version === 2 ? bundle.viewBundle.pages : undefined;
+      Object.assign(payload, { images, documents: final ? documents.map((doc, i) => ({
+        ...doc, source: pageScriptSource(doc.source, final[i].cls, doc.tree, doc.attributes),
+      })) : documents }, bundle);
       planned = documents.map(({ documentId, attributes, tree, source }, index) => ({
         id: documentId, attributes, script: bundle.viewBundle
-          ? pageScriptDigest(source, bundle.viewBundle.pages[index].cls, tree, attributes) : undefined,
+          ? final?.[index].sha256 ?? pageScriptDigest(source, bundle.viewBundle.pages[index].cls, tree, attributes) : undefined,
       }));
       if (request.canvasIds && Object.keys(request.canvasIds).length) {
         for (const [uid, id] of Object.entries(request.canvasIds)) {
@@ -320,7 +354,18 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
         Object.assign(payload, { canvasIds: request.canvasIds });
       }
     }
-    if (action === 'apply') Object.assign(payload, { planId: request.planId, digest: request.digest });
+    if (action === 'apply') {
+      Object.assign(payload, { planId: request.planId, digest: request.digest });
+      if (target.retirementProtocol === 2 && target.workspaceImages) {
+        if (retirement?.key !== key || retirement.planId !== request.planId || retirement.digest !== request.digest)
+          throw Error('回收计划已过期，请重新预检。');
+        Object.assign(payload, { retireIds: retirement.ids });
+      }
+    }
+    if (action === 'verify-save' && target.retirementProtocol === 2 && target.workspaceImages) {
+      const { workspaceReferences } = await collectImages(workspace, store, render, new Set(), images);
+      Object.assign(payload, { workspaceHashes: Object.keys(images), workspaceReferences });
+    }
   }
   if ((request.action === 'image' && request.generated) || (request.action === 'export' && request.attributes !== undefined)) {
     const actual = await eggyTarget(workspace);
@@ -361,7 +406,8 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
   }
   if (action === 'plan') {
     try {
-      await ensureNormalCanvas(target);
+      if (target.prepareCanvas === 1) Object.assign(payload, { prepareCanvas: true });
+      else await ensureNormalCanvas(target);
     } catch (error) {
       return { taskId, state: 'failed', message: error instanceof Error ? error.message : String(error) };
     }
@@ -391,6 +437,9 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
       throw Error('缺少地图重开核验结果。');
     if (request.action === 'plan' && task.state === 'success') {
       if (!task.plan?.blocked || !Array.isArray(task.plan.changes)) throw Error('缺少整批预检结果。');
+      if (target.retirementProtocol === 2 && target.workspaceImages && task.planId && task.digest) {
+        retirement = { key, planId: task.planId, digest: task.digest, ids: retirementIds(task.plan, images) };
+      }
       const blocked = task.plan.blocked;
       batches.clear();
       batches.set(batchKey, planned.filter(d => !Object.hasOwn(blocked, d.id)));

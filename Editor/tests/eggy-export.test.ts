@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { ImageAssetStore } from '../electron/image-assets';
-import { eggySend, eggyTarget, pageScriptDigest, skinReceipts, verifyViewScripts, viewBundle } from '../electron/eggy-export';
+import { eggySend, eggyTarget, pageScriptDigest, pageScriptSource, retirementIds, skinReceipts, verifyViewScripts, viewBundle } from '../electron/eggy-export';
 import { createHash } from 'node:crypto';
 import { imageRequest, planBatch, repairSummary, retirementMessage, taskMessage, verifyReopened } from '../src/editor/eggyDelivery';
 import { applyImageAsset, resolveImageAssets, studId, type ImageAsset } from '../src/shared/imageAssets';
@@ -127,6 +127,7 @@ test('画布图片按 Kit 实际生成的 View 校验，目标和读回均须符
   assert.equal(pageScriptDigest(source, 'CTestView', root, [{ ...attributes[0], nodeId: child.id }]), sha(source));
   // Reference output from Kit v1 eggy_views.page_source, including sorted keys and Lua escaping.
   const target = '25c6b37104195363f76b43f183f064d43cd2e1e5f227616856cf14c312855cc2';
+  assert.equal(sha(pageScriptSource(source, "CTestView", root, attributes)), target);
   const frozen = [{ id, attributes, script: pageScriptDigest(source, 'CTestView', root, attributes) }];
   const base = { cls: 'CUIView', documentId: null, path: 'CUIView.lua', old: null, target: sha(eggyBase), readback: sha(eggyBase) };
   const page = { cls: 'CTestView', documentId: id, path: 'CTestView.lua', old: null, target, readback: target };
@@ -139,6 +140,10 @@ test('CUIView v1 按批次校验父类、返回值、语法与版本，只交付
   const target = { workspace: '', projectId: 'p', mapId: 'm', mapName: '地图', pid: 1, overwrite: 1 as const, viewProtocol: 1 as const };
   const pages = ['RebirthUI', 'CollectionUI'].map(name => ({ name, documentId: crypto.randomUUID(), source: strategy.createDocument(name).scripts.source }));
   const bundle = (await viewBundle(target, pages)).viewBundle!;
+  const updated = (await viewBundle({ ...target, finalScripts: 2 }, pages)).viewBundle!;
+  assert.equal(updated.version, 2);
+  assert.ok(updated.modules?.includes('common/Framework/FShared'));
+  assert.deepEqual(updated.pages, bundle.pages);
   assert.deepEqual(bundle.pages.map(p => p.cls), ['CRebirthView', 'CCollectionView']);
   assert.equal(bundle.sha256, '18a5a72f197c0b3397d5305f7359aa8fdcce7ea565ea5403e435b325329c1561');
   await assert.rejects(viewBundle({ ...target, viewProtocol: undefined }, pages), /升级/);
@@ -222,6 +227,33 @@ test('全工程计算图片摘要，只传当前页节点，读取失败时停�
   assert.equal((await send()).state, 'success');
   const result = await eggySend(workspace, store(), { action: 'verify-save', target, taskId });
   assert.equal(result.phase, 'verified');
+  const current = { ...target, prepareCanvas: 1 as const, finalScripts: 2 as const, retirementProtocol: 2 as const };
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('/target')) return Response.json(current);
+    const body = JSON.parse(String(init.body));
+    if (url.endsWith('/plan')) {
+      assert.equal(body.prepareCanvas, true);
+      assert.equal(body.viewBundle.version, 2);
+      assert.equal(body.viewBundle.pages[0].sha256, createHash('sha256').update(body.documents[0].source).digest('hex'));
+      return Response.json({ taskId, state: 'success', planId: 'plan', digest: 'digest',
+        plan: { changes: [], blocked: {}, recycle: ['old'], retirementHashes: { old: 'a'.repeat(64) } } });
+    }
+    if (url.endsWith('/apply')) {
+      assert.deepEqual(body.retireIds, ['old']);
+      return Response.json({ taskId, state: 'running' });
+    }
+    assert.deepEqual(body.workspaceHashes, [hash]);
+    assert.deepEqual(body.workspaceReferences, []);
+    assert.equal(body.images, undefined);
+    return Response.json({ taskId, state: 'success', phase: 'verified' });
+  });
+  const previewV2 = await eggySend(workspace, store(), { ...request, target: current }, undefined, async () => []);
+  assert.equal(previewV2.state, 'success', previewV2.message ?? '新版预检失败');
+  const applied = await eggySend(workspace, store(), { action: 'apply', target: current, taskId, planId: 'plan', digest: 'digest' });
+  assert.equal(applied.state, 'running', applied.message ?? '投递失败');
+  const verified = await eggySend(workspace, store(), { action: 'verify-save', target: current, taskId },
+    undefined, async page => [{ node: page.root.id, key: 'coin', png: preview.dataUrl }]);
+  assert.equal(verified.phase, 'verified');
   await writeFile(join(dir, 'Bad.json'), '{');
   await assert.rejects(send(), /Bad.json/);
   assert.equal(calls, 1);
@@ -694,4 +726,13 @@ test('批量遇到缺图继续，断连暂停，恢复查询后仅提交剩余�
   assert.deepEqual(first.map(x => x.status), ['succeeded','failed','uncertain','skipped']);
   await runSequentialExport(first.slice(2), hooks);
   assert.deepEqual(events, ['First','Lost','query:Lost','Last']);
+});
+
+test('回收授权只接受工作区不再使用且可核对摘要的图片', () => {
+  const hash = 'a'.repeat(64);
+  const plan = { recycle: ['123'], retirementHashes: { '123': hash }, blocked: {} };
+  assert.deepEqual(retirementIds(plan, {}), ['123']);
+  assert.throws(() => retirementIds(plan, { [hash]: 'png' }), /引用/);
+  assert.throws(() => retirementIds({ ...plan, retirementHashes: {} }, {}), /引用/);
+  assert.throws(() => retirementIds({ ...plan, blocked: { shop: 'error' } }, {}), /预检失败/);
 });

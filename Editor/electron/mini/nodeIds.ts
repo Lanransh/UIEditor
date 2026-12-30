@@ -1,3 +1,4 @@
+import { indexEntry } from '../mini-index.cjs';
 import { mkdir, readFile, readdir, rename, writeFile, unlink, open, mkdtemp, rm, lstat } from 'node:fs/promises';
 import { join, dirname, relative, sep } from 'node:path';
 import { baseKey, folderKey, modulePath, readIndex, stageClient, uiKey, viewKey, windowsText } from './client';
@@ -185,10 +186,8 @@ async function commitMini(workspace:string, name:string, documentId:string, keys
     const index = starter + 'childrenIndex';
     const recovered = new Map<string,Buffer>();
     const previous = await readIndex(root,index,recovered);
-    const entry = ids.get(keys[0]) + ';' + name;
-    const existing = previous.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.split(';')[1]?.toLowerCase() === key);
+    const { entry, matches: existing } = indexEntry(previous, ids.get(keys[0])!, name);
     const reservation = ranges.find(range => range.name.toLowerCase() === key)!;
-    if (existing.length > 1) throw new Error('StarterGui 同名界面登记重复：' + name);
     const targets = [node + '.json', node, assets];
     if (!reservation.installed || !reservation.documentId) {
       const collisions: string[] = [];
