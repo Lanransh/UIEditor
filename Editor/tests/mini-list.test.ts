@@ -122,8 +122,8 @@ test('preview uses the current managed base without overwriting existing files a
   const {session} = await start();
   await session.stop();
   const file = resolve(player,'CUIView.lua');
-  assert.match(await readFile(file,'utf8'),/UIEditor CUIView/);
-  assert.equal((await readFile(resolve(framework,'FClient.lua'),'utf8')).match(/Player\.CUIView/g)?.length,1);
+  await assert.rejects(readFile(file), {code:'ENOENT'});
+  assert.doesNotMatch(await readFile(resolve(framework,'FClient.lua'),'utf8'), /Player\.CUIView/);
   await assert.rejects(readFile(resolve(dir,'StudioNodes/ServiceNodes/StarterGui/childrenIndex')), {code:'ENOENT'});
   const installed = '-- UIEditor CUIView v1\nerror("stale managed base")';
   await writeFile(file, installed);

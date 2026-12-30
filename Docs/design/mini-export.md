@@ -4,7 +4,9 @@ Mini 的 TextLabel、TextButton 和 TextBox 通过「自动调整大小」设置
 
 画布按文字层模拟 BOTH（1，按内容调整宽高）、HEIGHT（2，固定宽度并换行增高）和 SHRINK（3，保留显式换行，在框内缩小字号），不改写设计框或重排相邻节点。这三种模式导出受字号约束限制的 TextSize，运行时更换 Title 后由 Mini 重新适配。实际字体、换行与缩放以 Studio 为准。
 
-创建 Mini 工程时选择游戏项目根目录，编辑器在其中建立 `UIEditorWorkspace`。点击「导出」，保留默认选中的当前界面，点击「开始导出」后写入当前界面的节点、贴图、View 和共享 CUIView。节点写入同级的 `StudioNodes/ServiceNodes/StarterGui/<界面名>.json` 和同名子树目录，PNG 和纹理元数据写入 `Assets/UIEditor/<界面名>/`。游戏里其他界面仍可引用原有 Figma 贴图。编辑器同步维护 StarterGui 和子树的 `childrenIndex`，每行格式为 `NodeId;名称`。首次导出遇到已有同名界面或资源目录会提示冲突。重复导出会替换该界面的节点子树和编辑器贴图目录。
+先在 StudioGameToolkit 打开同一游戏目录的 GameKitWorkspace。UIEditor 验证 View，按布局准备逻辑节点和烘焙结果，通过 `127.0.0.1:34872/mini/ui` 发送 `plan` 和 `apply`。Kit 校验工程、分配编号，写入 `StudioNodes/ServiceNodes/StarterGui/<界面名>.json`、同名子树、View、共享 CUIView 和索引。首次接入遇到同名界面会列出冲突路径请求确认。Kit 未连接或版本不支持时停止交付。运行预览只读已有基类，缺失时使用内置实现。
+
+UIEditor 按图层外观、尺寸、原图内容缓存成图。Kit 按最终 PNG 的 SHA-256 在 `Assets/UIEditor/_shared/` 复用贴图和元数据，只传输缺失或损坏的 PNG。已安装页面共享引用记录，更新节点后仅回收本次失去引用且内容仍与摘要相符的托管文件。其他页面或工程脚本、节点仍引用的资源保留。旧版逐页贴图目录保持原样。
 
 底图按显式绑定生成。Frame、ImageLabel、ImageButton、TextButton 支持一张工程皮肤底图，绑定键固定为 `base`，省略 field。使用设计布局的最终尺寸向上取整。未绑定节点仅绘制自身，TitleBox 和 CloseBtn 同样保留独立子层。宿主文字独立导出，以 UITextLabel 保存文案、字号、颜色、对齐与已启用的文字描边。带文字的按钮清空自身标题。隐藏节点保留层级和初始 Visible，隐藏模板的图片在独立预览窗口烘焙。布局使用设计画布尺寸计算。旧 ScrollingFrame 带 UIListLayout 或 UIGridLayout 时兼容导出为 UIList，并在结果中提示方向转换。
 
@@ -32,8 +34,8 @@ Mini 的设计基准为 1280 × 720。AI 默认检查这一种尺寸，游戏端
 
 单个导出使用当前快照。批量导出读取已保存的布局和两份脚本，逐项报告预检、写入和失败状态。停止后等待当前写入完成或回退，继续时重新读取未处理项。MainUI 由游戏项目维护。
 
-Mini 导出依赖 FX 框架。FClient.lua 须已有 FCUICompClass 加载登记。编辑器维护 Framework/Client/Player/CUIView.lua、加载登记以及 ClientMain/UI/View 下的 View 模块和节点索引。游戏项目自行创建和挂载真实业务子类，维护 ClientMain.lua 和 CPlayerObjectClass.lua。模拟接入代码不进入游戏。
+Mini 导出依赖 FX 框架。FClient.lua 须已有 FCUICompClass 加载登记。Kit 维护 Framework/Client/Player/CUIView.lua、加载登记以及 ClientMain/UI/View 下的 View 模块和节点索引。游戏项目自行创建和挂载真实业务子类，维护 ClientMain.lua 和 CPlayerObjectClass.lua。模拟接入代码不进入游戏。
 
-导出自动创建缺少的 UI 和 View 目录节点，复用游戏已有的 SandboxNode 目录。游戏重建目录后，若编号与批次记录不同，编辑器会校验现有目录和索引，保留游戏目录，并在导出成功时移除过期的目录编号记录。ClientMain、UI、View、Framework/Client/Player 或 StarterGui 缺失 childrenIndex 时，编辑器先按同目录节点 JSON 恢复索引，再登记新增节点。索引与节点编号不一致、目录存在同名 Lua 脚本或框架依赖缺失时停止导出。
+导出自动创建缺少的 UI 和 View 目录节点，复用游戏已有的 SandboxNode 目录。游戏重建目录后，若编号与批次记录不同，Kit 会校验现有目录和索引，保留游戏目录，并在导出成功时移除过期的目录编号记录。ClientMain、UI、View、Framework/Client/Player 或 StarterGui 缺失 childrenIndex 时，Kit 先按同目录节点 JSON 恢复索引，再登记新增节点。索引与节点编号不一致、目录存在同名 Lua 脚本或框架依赖缺失时停止导出。
 
 交互源码在隔离 VM 中验证后按返回类名写入，模块在返回前设置 ScreenGuiName。根和节点使用英文字母开头的英文、数字、下划线，同级名称必须唯一。导出根初始隐藏。旧脚本需先迁移至类模式。交互接口与奖励示例见 [Mini Lua 预览](ui-runtime.md#mini-lua-预览)。

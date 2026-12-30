@@ -184,7 +184,7 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
     observer.observe(document.body, { childList: true, attributes: true, subtree: true });
   });
   await button('导出').click();
-  await button('开始导出（1）').click();
+  await button('核验与恢复').click();
   const dialog = page.getByRole('dialog', { name: '导出到蛋仔' });
   await dialog.locator('button.import-primary:enabled').waitFor();
   assert.equal(await page.evaluate(() => (window as any).sawPreparation), true);
@@ -205,7 +205,7 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   await dialog.getByText(/RebirthUI \/ Test .*正常图片/).waitFor();
   await button('取消等待').click();
   await button('导出').click();
-  await button('开始导出（1）').click();
+  await button('核验与恢复').click();
   await button('重新核验并继续').click();
   await dialog.getByText('已读回绑定 1').waitFor().catch(async error => {
     throw Error(`${error}\n${await dialog.innerText()}\n${(await read()).calls.join(', ')}`);
@@ -214,19 +214,19 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   await dialog.getByRole('button', { name: '关闭' }).click();
   await app.evaluate(() => Object.assign((globalThis as any).eggyQA, { interrupted: true, autoResume: true }));
   await button('导出').click();
-  await button('开始导出（1）').click();
+  await button('核验与恢复').click();
   await button('导出 UI 和脚本').click();
   await dialog.getByText('已读回绑定 1').waitFor();
   assert.deepEqual((await read()).calls.slice(-3), ['target', 'plan', 'resume']);
   await dialog.getByRole('button', { name: '关闭' }).click();
   await app.evaluate(() => { (globalThis as any).eggyQA.autoResume = false; });
   await button('导出').click();
-  await button('开始导出（1）').click();
+  await button('核验与恢复').click();
   await button('导出 UI 和脚本').click();
   await button('重新核验并继续').waitFor();
   await button('取消等待').click();
   await button('导出').click();
-  await button('开始导出（1）').click();
+  await button('核验与恢复').click();
   await button('重新核验并继续').click();
   await dialog.getByText(/当前界面尚未导出/).waitFor();
   assert.deepEqual((await read()).calls.slice(-3), ['plan', 'target', 'resume']);

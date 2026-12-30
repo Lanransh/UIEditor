@@ -1,5 +1,3 @@
-import templates from './templates.json';
-import { textureDirectory, textureMeta } from './package';
 import { auxiliary, isObject, miniAutoSizes } from '../../src/editor/roblox';
 import { canvasContentSize, layoutChildren } from '../../src/editor/layout';
 import { scrollGeometry } from '../../src/editor/appearance';
@@ -10,7 +8,7 @@ import { migrateLists } from '../../src/editor/miniMigration';
 import { checkLists, listFields } from '../../src/editor/miniList';
 import type { BakePreviewConfig } from '../../src/shared/imageAssets';
 
-type Kind = keyof typeof templates | 'List';
+type Kind = 'UIRoot' | 'Text' | 'Button' | 'Image' | 'List';
 export interface Node {
   key: string;
   kind: Kind;
@@ -134,48 +132,4 @@ export function miniTree(document: UIDocument, fontSizes: Record<string, number>
   }
   finalize(root);
   return root;
-}
-
-export function nodeKeys(node: Node): string[] {
-  return [node.key, ...node.children.flatMap(nodeKeys)];
-}
-
-export async function miniFiles(root: Node, ids: ReadonlyMap<string, number>, render: (config: BakePreviewConfig) => Promise<Buffer | null>) {
-  const files = new Map<string, Buffer>(), images = new Set<string>();
-  async function write(node: Node, path: string, name: string): Promise<string> {
-    const id = String(ids.get(node.key)!);
-    const fields = { ...node.fields, Name: name } as Record<string, unknown>;
-    if (node.bake) {
-      const png = await render(node.bake);
-      if (png) {
-        const filename = unique(name, images) + '.png';
-        const resource = textureDirectory(root.name) + '/' + filename;
-        if (node.kind === 'Image') fields.FillColor = [255, 255, 255, 255];
-        fields.Icon = 'sandboxId://' + resource;
-        files.set('Assets/' + resource, png);
-        files.set('Assets/' + resource + '.meta', Buffer.from(JSON.stringify(textureMeta(png), null, 4)));
-      }
-    }
-    const template = node.kind === 'List' ? {
-      ...templates.Image, ClassID: 146, ClassType: 'UIList',
-      reflex: [...templates.Image.reflex.slice(0, templates.Image.reflex.findIndex(item => 'Icon' in item)),
-        { Alpha: 1 }, { OverflowType: 3 }, { ScrollType: 2 }, { LineCount: 0 }, { ColumnCount: 1 },
-        { LineGap: 0 }, { ColumnGap: 0 }, { HorizontalAlign: 0 }, { VerticalAlign: 0 }, { AutoResizeItem: false },
-        { Padding: [0, 0, 0, 0] }, { FoldInvisibleItems: true }, { Bounceback: true }, { ScrollItemToViewOnClick: true }],
-    } : templates[node.kind];
-    const reflex = template.reflex.map(item => {
-      const key = Object.keys(item)[0];
-      return Object.hasOwn(fields, key) ? { [key]: fields[key] } : item;
-    });
-    files.set(path + '.json', Buffer.from(JSON.stringify({ ...template, NodeId: id, realNodeName: name, reflex }, null, '\t') + '\n'));
-    const index: string[] = [];
-    for (const child of node.children) {
-      const childName = child.name;
-      index.push(await write(child, path + '/' + childName, childName));
-    }
-    if (index.length) files.set(path + '/childrenIndex', Buffer.from(index.join('\n') + '\n'));
-    return id + ';' + name;
-  }
-  await write(root, 'StudioNodes/ServiceNodes/StarterGui/' + root.name, root.name);
-  return files;
 }

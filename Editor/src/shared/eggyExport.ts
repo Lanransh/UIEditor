@@ -1,7 +1,7 @@
 import type { UIDocument, UINode } from './uiDocument';
 import { responsiveEggySource } from './eggyView';
 import { validateScripts } from './runtime';
-import { checkEggyImageFields, checkEggyImageScripts, eggyFields, eggyUri, type ImageAsset } from './imageAssets';
+import { imageDigest, checkEggyImageFields, checkEggyImageScripts, eggyFields, eggyUri, type ImageAsset } from './imageAssets';
 import type { Result } from './project';
 
 import type { SkinRender } from './skinBinding';
@@ -91,12 +91,6 @@ export function assetGroup(asset: ImageAsset): ImageGroup {
   return { sha256: asset.eggy!.sha256, name: asset.name, preview: asset.previewImage.dataUrl, assets: [asset], uses: [] };
 }
 
-async function digest(dataUrl: string) {
-  const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]), c => c.charCodeAt(0));
-  const hash = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('');
-}
-
 // SE rejects this runtime property in edit mode. It has no effect while touch is off.
 export function omitInactiveSwallow(node: UINode) {
   return node.properties.TouchEnabled === false && node.properties.SwallowTouchEnabled === false;
@@ -135,7 +129,7 @@ export async function prepareEggy(document: UIDocument, _assets: ImageAsset[], _
         const label = path + ' / Attribute ' + key;
         const png = renders.find(r => r.node === node.id && r.key === key)?.png;
         if (!png?.startsWith('data:image/png;base64,')) throw Error(label + ' 缺少成图。');
-        if (!hashes.has(png)) hashes.set(png, digest(png));
+        if (!hashes.has(png)) hashes.set(png, imageDigest(png));
         const sha256 = await hashes.get(png)!;
         const group: ImageGroup = groups.get(sha256) ?? { sha256, name: node.name + ' · ' + key, preview: png, assets: [], uses: [] };
         group.uses.push({ node: node.id, path: label, key, documentId: document.id });

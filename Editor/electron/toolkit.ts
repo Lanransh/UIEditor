@@ -14,6 +14,7 @@ interface TargetConnection extends ToolkitTarget { token: string }
 export class ToolkitClient {
   private targets = new Map<string, TargetConnection>();
   private imageUploadSupported = false;
+  private imagePlanSupported = false;
   private connecting = false;
   private retryTimer?: ReturnType<typeof setTimeout>;
   private discovery?: Promise<ToolkitTarget[]>;
@@ -60,9 +61,10 @@ export class ToolkitClient {
     return this.discovery;
   }
   private async discoverTargets(): Promise<ToolkitTarget[]> {
-    const value = await this.exchange('/discover') as { protocol?: unknown; uiEditorImport?: unknown; uiEditorImageUpload?: unknown; projects?: unknown };
+    const value = await this.exchange('/discover') as { protocol?: unknown; uiEditorImport?: unknown; uiEditorImageUpload?: unknown; uiEditorImagePlan?: unknown; projects?: unknown };
     const { ui } = robloxCapabilities(value);
     this.imageUploadSupported = ui?.images === 1;
+    this.imagePlanSupported = value.uiEditorImagePlan === 1;
     if (value.protocol !== 3 || ui?.nodes !== 1 || !Array.isArray(value.projects)) throw new Error('请更新并重启 StudioGameToolkit，当前服务不支持 UIEditor 导入。');
     const targets = value.projects as TargetConnection[];
     if (targets.some(target => !target || typeof target.id !== 'string' || typeof target.name !== 'string' || typeof target.token !== 'string' || typeof target.placeId !== 'string')) throw new Error('Toolkit 工程信息无效。');
@@ -96,6 +98,22 @@ export class ToolkitClient {
     if (task.status === 'failed' && /连接已失效/.test(task.message)) this.retryConnection();
     return { taskId: task.taskId, status: task.status, message: task.message, pollAfterMs: task.pollAfterMs,
       ...(task.status === 'succeeded' ? { robloxId: task.robloxId } : {}) };
+  }
+  async imagePlan(id: string, hashes: string[]) {
+    const tasks: Record<string, ImageUploadTask> = {};
+    if (!this.imagePlanSupported) return tasks;
+    if (!Array.isArray(hashes) || hashes.some(hash => typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash)))
+      throw Error('图片摘要无效。');
+    for (let i = 0; i < hashes.length; i += 512) {
+      const page = hashes.slice(i, i + 512);
+      const result = await this.exchange('/ui-editor/image-plan', this.target(id), { hashes: page });
+      if (!result || typeof result !== 'object' || Array.isArray(result)) throw Error('Toolkit 图片计划无效。');
+      for (const [hash, value] of Object.entries(result)) {
+        if (!page.includes(hash)) throw Error('Toolkit 返回未知图片。');
+        tasks[hash] = this.imageResult(value);
+      }
+    }
+    return tasks;
   }
   async uploadImage(id: string, name: string, dataUrl: string): Promise<ImageUploadTask> {
     this.requireImageUpload();

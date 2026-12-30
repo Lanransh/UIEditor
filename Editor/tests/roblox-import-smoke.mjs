@@ -1,4 +1,4 @@
-import { _electron as electron } from 'playwright';
+import { launchEditor, capture } from './electronSmoke.ts';
 import { createServer } from 'vite';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -12,7 +12,7 @@ const url = `http://127.0.0.1:${address.port}/tests/fixtures/roblox-import.html`
 const env = { ...process.env, UI_EDITOR_BACKGROUND: '1', UI_EDITOR_USER_DATA: await mkdtemp(resolve(output, 'runtime-')) }; delete env.ELECTRON_RUN_AS_NODE;
 let app;
 try {
-  app = await electron.launch({ args: ['.'], env });
+  app = await launchEditor(env);
   let terminalErrors = '';
   app.process().stderr.on('data', chunk => { terminalErrors += chunk.toString(); });
   const mainPage = await app.firstWindow();
@@ -46,7 +46,7 @@ try {
   const alertStyle = await page.getByRole('alert').evaluate(element => { const style = getComputedStyle(element); return { color: style.color, background: style.backgroundColor, border: style.borderLeftWidth }; });
   assert.deepEqual(alertStyle, { color: 'rgb(165, 29, 29)', background: 'rgb(255, 240, 240)', border: '4px' });
   assert.ok(importErrors.some(message => message.includes('RewardsUI') && message.includes('同名文件不是生成文件，未覆盖：CWelfareView.luau')));
-  await page.screenshot({ path: resolve(output, 'failed.png') });
+  await capture(app, page, resolve(output, 'failed.png'));
   await page.evaluate(() => { window.importQA.submitError = ''; });
   await page.getByRole('button', { name: '导出 UI 和脚本' }).click();
   await page.getByRole('status').getByText('等待 Studio 回执', { exact: true }).waitFor();
@@ -56,9 +56,9 @@ try {
   await page.getByRole('alert').getByText('连接已失效', { exact: true }).waitFor();
   await page.getByRole('button', { name: '刷新连接' }).click();
   await page.getByRole('alert').getByText('目标工程连接已失效，请重新连接原工程。', { exact: true }).waitFor();
-  await page.evaluate(() => { window.importQA.targetAvailable = true; window.importQA.failTask = false; });
+  // Restore discovery first. A successful background poll would remove the retry button before the click.
+  await page.evaluate(() => { window.importQA.targetAvailable = true; });
   await page.getByRole('button', { name: '刷新连接' }).click();
-  await page.evaluate(() => { window.importQA.failTask = true; });
   await page.getByRole('alert').getByText('连接已失效', { exact: true }).waitFor();
   const connectionErrorCount = importErrors.filter(message => message.endsWith('；连接已失效')).length;
   assert.ok(connectionErrorCount > 0);
@@ -72,7 +72,7 @@ try {
   await page.getByRole('status').getByText('等待 Studio 回执', { exact: true }).waitFor();
   await page.evaluate(() => { window.importQA.failTask = false; window.importQA.succeed(); });
   await page.getByRole('status').getByText('UI 已导入 Studio', { exact: true }).waitFor();
-  await page.screenshot({ path: resolve(output, 'succeeded.png') });
+  await capture(app, page, resolve(output, 'succeeded.png'));
   await page.getByRole('button', { name: '关闭', exact: true }).click();
   await page.getByText('已关闭', { exact: true }).waitFor();
   await page.reload();

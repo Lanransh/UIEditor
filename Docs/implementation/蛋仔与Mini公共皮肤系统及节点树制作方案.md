@@ -196,7 +196,7 @@ flowchart TD
 | 桌面入口 | [main.ts](../../Editor/electron/main.ts) | 将仅蛋仔可用的工程皮肤查询、预览、保存入口改为由能力表授权。保留蛋仔资源交付的独立入口。Mini 导出使用 Mini 文档校验 |
 | 操作与界面 | [SkinPanel.tsx](../../Editor/src/editor/SkinPanel.tsx)、[NodePanels.tsx](../../Editor/src/editor/NodePanels.tsx) | 将外观卡、选择器、视觉编辑区与平台字段选择拆开。节点树统一读取类型、绑定、错误、草稿状态。平台依据来自项目清单 |
 | 渲染与预览 | [AutomationPreview.tsx](../../Editor/src/editor/AutomationPreview.tsx)、[EggyPreview.tsx](../../Editor/src/editor/EggyPreview.tsx) | 共用成图结果和目标尺寸。Mini 画布、隔离截图、项目样式缩略图和运行预览均需消费同一结果 |
-| 平台输出 | [Mini 节点](../../Editor/electron/mini/nodes.ts)、[Mini 文件](../../Editor/electron/mini/package.ts)、[蛋仔交付](../../Editor/src/editor/eggyDelivery.ts) | 适配器从结果中按节点和目标取图。Mini 负责本地文件，蛋仔负责图片来源、属性和 Kit 请求 |
+| 平台输出 | [Mini 节点](../../Editor/electron/mini/nodes.ts)、[Mini 交付](../../Editor/electron/mini/delivery.ts)、[蛋仔交付](../../Editor/src/editor/eggyDelivery.ts) | 适配器从结果中按节点和目标取图。Mini 向 Kit 提交节点和贴图，蛋仔负责图片来源、属性和 Kit 请求 |
 | AI 制作 | [automationCapabilities.ts](../../Editor/src/editor/automationCapabilities.ts)、[code-executor.ts](../../Editor/electron/code-executor.ts) | 两平台暴露相同的皮肤制作 API。宿主绑定目标、尺寸和导出能力按工程返回 |
 
 实施时先查找所有 `eggy-skin`、`skinBinding`、`skinDrafts`、`ui.skins`、`eggyWorkspace`、`hasSkins` 和 `projectStrategy('eggy')` 的调用者。逐处判断属于公共制作还是蛋仔交付。禁止全局替换模式判断。重点核查模板、副本、项目样式、文档验证、预览、MCP、单界面和批量入口。

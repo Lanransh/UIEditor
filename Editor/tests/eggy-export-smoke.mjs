@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { _electron as electron } from 'playwright';
+import { launchEditor } from './electronSmoke.ts';
 
 await mkdir('test-results', { recursive: true });
 const root = await mkdtemp(resolve('test-results/eggy-export-'));
@@ -10,7 +10,7 @@ await mkdir(parent);
 const env = { ...process.env, UI_EDITOR_BACKGROUND: '1', UI_EDITOR_USER_DATA: join(root, 'runtime') };
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.UI_EDITOR_OPEN_WORKSPACE;
-const app = await electron.launch({ args: ['.'], env });
+const app = await launchEditor(env);
 try {
   const page = await app.firstWindow();
   page.setDefaultTimeout(7000);
@@ -79,9 +79,8 @@ try {
   await page.getByRole('button', { name: '解除原图绑定' }).waitFor();
   await button('导出').click();
   await button('开始导出（1）').click();
-  await page.locator('.eggy-body').getByText(/请升级 Kit 以支持 CUIView v1/).waitFor();
-  assert.equal(await button('导出 UI 和脚本').isEnabled(), false);
-  await button('关闭').click();
+  await page.locator('.export-lines').getByText(/请升级 Kit 以支持 CUIView v1/).waitFor();
+  await button('关闭导出窗口').click();
   assert.equal((await calls()).filter(call => call.action === 'export').length, 0);
   await button('项目图片').click();
   await card.click();
@@ -114,10 +113,8 @@ try {
   });
   await button('导出').click();
   await button('开始导出（1）').click();
-  await page.locator('.eggy-body').getByText(/Edited.*缺少原图/).waitFor();
   await page.locator('.export-lines [data-level="错误"]').getByText(/Edited.*缺少原图/).waitFor();
-  assert.equal(await button('导出 UI 和脚本').isEnabled(), false);
-  await button('关闭').click();
+  await button('关闭导出窗口').click();
   console.log('Eggy export smoke passed');
 } catch (error) {
   console.error((await (await app.firstWindow()).locator('body').innerText()).slice(-1500));

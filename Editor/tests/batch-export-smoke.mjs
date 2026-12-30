@@ -1,4 +1,4 @@
-import { _electron as electron } from 'playwright';
+import { launchEditor, capture } from './electronSmoke.ts';
 import { createServer } from 'vite';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp } from 'node:fs/promises';
@@ -19,7 +19,7 @@ const env = {
 delete env.ELECTRON_RUN_AS_NODE;
 let app;
 try {
-  app = await electron.launch({ args: ['.'], env });
+  app = await launchEditor(env);
   await app.firstWindow();
   const created = app.waitForEvent('window');
   await app.evaluate(async ({ BrowserWindow }, target) => {
@@ -45,7 +45,7 @@ try {
   assert.equal(await panel.locator('.batch-export-item').count(), 1);
   await search.clear();
   assert.equal(await panel.locator('.batch-export-item input:checked').count(), 1);
-  await page.screenshot({ path: resolve(output, 'menu-open.png') });
+  await capture(app, page, resolve(output, 'menu-open.png'));
   const fits = await panel.locator('.batch-export-list').evaluate(list => {
     const row = list.firstElementChild.cloneNode(true);
     const copy = row.querySelector('.batch-export-copy');
@@ -70,12 +70,24 @@ try {
   await panel.getByRole('button', { name: '开始导出（1）' }).waitFor();
   assert.equal(await panel.locator('input:checked').getAttribute('aria-label'), 'SecondUI');
   await panel.getByRole('button', { name: '开始导出（1）' }).click();
-  await page.locator('output').getByText(/SecondUI/).waitFor();
+  await panel.getByText('本轮完成 · 1 成功', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.batchExportQA.submitted), ['SecondUI']);
+  await panel.getByRole('button', { name: '关闭导出窗口' }).click();
+  await page.evaluate(() => {
+    const qa = window.batchExportQA;
+    qa.events.length = qa.submitted.length = qa.polls.length = 0;
+  });
   assert.deepEqual(await page.evaluate(() => window.batchExportQA.events), []);
   await page.getByRole('button', { name: '新建草稿' }).click();
   await exportButton.click();
   await panel.getByRole('button', { name: '开始导出（1）' }).click();
-  await page.locator('output').getByText('草稿').waitFor();
+  await panel.getByText('本轮完成 · 1 成功', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.batchExportQA.submitted), ['FirstUI']);
+  await panel.getByRole('button', { name: '关闭导出窗口' }).click();
+  await page.evaluate(() => {
+    const qa = window.batchExportQA;
+    qa.events.length = qa.submitted.length = qa.polls.length = 0;
+  });
   await page.getByRole('button', { name: '关闭界面' }).click();
   await exportButton.click();
   await panel.getByText('2 个项目UI').waitFor();
@@ -90,7 +102,7 @@ try {
   try {
     await panel.getByText('本轮完成 · 2 成功', { exact: true }).waitFor();
   } catch (error) {
-    await page.screenshot({ path: resolve(output, 'queue-failed.png') });
+    await capture(app, page, resolve(output, 'queue-failed.png'));
     console.log(await panel.textContent({ timeout: 1000 }).catch(() => '导出面板已关闭'));
     console.log(await page.evaluate(() => window.batchExportQA));
     throw error;
@@ -102,7 +114,7 @@ try {
   ]);
   assert.equal(await panel.locator('.batch-export-status.succeeded').count(), 2);
   assert.equal(await page.evaluate(() => window.batchExportQA.receivedImageId), 'rbxassetid://123');
-  await page.screenshot({ path: resolve(output, 'queue-complete.png') });
+  await capture(app, page, resolve(output, 'queue-complete.png'));
 
   await page.evaluate(() => { window.batchExportQA.failFirst = true; window.batchExportQA.events = []; });
   await panel.getByRole('button', { name: '开始导出（2）', exact: true }).click();
@@ -142,7 +154,7 @@ try {
   await panel.getByRole('button', { name: '停止队列', exact: true }).click();
   await panel.getByRole('button', { name: '继续队列', exact: true }).waitFor();
   await panel.getByRole('status').getByText(/任务：FirstUI/).waitFor();
-  await page.screenshot({ path: resolve(output, 'queue-stopped.png') });
+  await capture(app, page, resolve(output, 'queue-stopped.png'));
   assert.deepEqual(await page.evaluate(() => window.batchExportQA.submitted), ['FirstUI']);
   await page.evaluate(() => { window.batchExportQA.failPoll = false; });
   await panel.getByRole('button', { name: '继续队列', exact: true }).click();
@@ -196,6 +208,26 @@ try {
   await page.evaluate(() => window.batchExportQA.releaseDiscovery());
   await delay(200);
   assert.deepEqual(await page.evaluate(() => window.batchExportQA.events), []);
+  await page.reload();
+  await exportButton.click();
+  await panel.getByRole('button', { name: '全选', exact: true }).click();
+  await page.evaluate(() => {
+    window.batchExportQA.changeImageId('');
+    window.batchExportQA.shareIcon();
+    window.confirm = () => false;
+  });
+  const start = panel.getByRole('button', { name: '开始导出（2）', exact: true });
+  await start.click();
+  await panel.getByRole('alert').getByText('已取消同步图片。', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.batchExportQA.events), []);
+  await page.evaluate(() => { window.confirm = () => true; });
+  await start.click();
+  await panel.getByText('本轮完成 · 2 成功', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.batchExportQA.events), [
+    'plan', 'upload', 'save:rbxassetid://987', 'submit:FirstUI', 'status:FirstUI', 'submit:SecondUI', 'status:SecondUI',
+  ]);
+  assert.equal(await page.evaluate(() => window.batchExportQA.receivedImageId), 'rbxassetid://987');
+  await capture(app, page, resolve(output, 'shared-image.png'));
   assert.deepEqual(errors, []);
   console.log('PASS: batch export supports sequential receipts, stop/resume/cancel, uncertain submission recovery and unmount cleanup.');
   console.log(`Screenshots: ${output}`);

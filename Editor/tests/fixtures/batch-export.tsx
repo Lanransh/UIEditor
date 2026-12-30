@@ -24,6 +24,7 @@ const documents = new Map([
 ]);
 const state = { submitted: [] as string[], polls: [] as string[], events: [] as string[], receivedImageId: '', failFirst: false, multipleTargets: false,
   hold: false, failPoll: false, loseResponse: false, cancelError: false, holdDiscovery: false, discoveryStarted: false, releaseDiscovery: () => {},
+  shareIcon: () => second.root.children.push(structuredClone(icon)),
   unmount: () => {}, changeImageId: (id: string) => { imageAsset.robloxId = id; } };
 (window as unknown as { batchExportQA: typeof state }).batchExportQA = state;
 
@@ -39,6 +40,17 @@ window.documents = {
 } as unknown as DocumentAPI;
 
 window.toolkit = {
+  imageTargets: async () => ({ ok: true, value: { automaticTargetId: 'target',
+    targets: [{ id: 'target', name: 'Game', placeId: '123' }] } }),
+  imagePlan: async (target: string, hashes: string[]) => {
+    if (target !== 'target' || hashes.length !== 1) throw Error('图片计划未去重');
+    state.events.push('plan');
+    return { ok: true, value: {} };
+  },
+  uploadImage: async () => {
+    state.events.push('upload');
+    return { ok: true, value: { status: 'succeeded', robloxId: 'rbxassetid://987' } };
+  },
   discover: async () => {
     state.discoveryStarted = true;
     if (state.holdDiscovery) await new Promise<void>(resolve => { state.releaseDiscovery = resolve; });
@@ -77,6 +89,13 @@ const editor = {
   documentAssetRevision: 0,
   imageAssets: [imageAsset],
   inspectImages: () => [imageAsset],
+  refreshImages: async () => [imageAsset],
+  configureImageRobloxId: async (id: string, value: string) => {
+    if (id !== imageAsset.id) throw Error('无效的图片资产');
+    imageAsset.robloxId = value;
+    state.events.push('save:' + value);
+    return [imageAsset];
+  },
   busy: false,
 } as unknown as DocumentEditor;
 
@@ -91,7 +110,7 @@ function Fixture() {
       <button onClick={() => setPath(null)}>新建草稿</button>
       <button onClick={() => setPath('')}>关闭界面</button>
       <BatchExportMenu editor={{ ...editor, hasDocument: path !== '', path, document: documents.get(path ?? '') ?? first }}
-        onCurrent={() => setCurrent(path ?? '草稿')} />
+        onEggyRecovery={() => setCurrent(path ?? '草稿')} />
     </header>
     <output>{current}</output>
   </main> : <p>已返回 Hub</p>;

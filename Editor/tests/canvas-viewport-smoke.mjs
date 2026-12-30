@@ -1,4 +1,4 @@
-import { _electron as electron } from 'playwright';
+import { launchEditor, capture } from './electronSmoke.ts';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -7,7 +7,7 @@ await mkdir('test-results', { recursive: true });
 const root = await mkdtemp(resolve('test-results/canvas-viewport-'));
 const parent = join(root, 'project'); await mkdir(parent);
 const env = { ...process.env, UI_EDITOR_BACKGROUND: '1', UI_EDITOR_USER_DATA: join(root, 'runtime') }; delete env.ELECTRON_RUN_AS_NODE;
-const app = await electron.launch({ args: ['.'], env });
+const app = await launchEditor(env);
 const page = await app.firstWindow(), errors = [];
 page.setDefaultTimeout(10000);
 page.on('pageerror', error => errors.push(error.message));
@@ -102,9 +102,9 @@ try {
   const buttonBox = await exportButton.boundingBox(), toolbar = await page.locator('.runtime-toolbar').boundingBox();
   assert.ok(toolbar.x + toolbar.width - buttonBox.x - buttonBox.width < 20);
   await exportButton.click();
-  await page.getByRole('button', { name: '开始导出（1）' }).click();
-  await page.getByRole('dialog', { name: '导出到 Roblox', exact: true }).waitFor();
-  await page.getByRole('button', { name: '关闭', exact: true }).click();
+  await page.getByRole('dialog', { name: '选择导出界面', exact: true }).waitFor();
+  await page.getByRole('button', { name: '开始导出（1）' }).waitFor();
+  await page.getByRole('button', { name: '关闭导出窗口', exact: true }).click();
   console.log('Checked export dialog');
   const editStyle = await artboard.getAttribute('style');
   await page.getByRole('button', { name: '运行', exact: true }).click();
@@ -127,7 +127,7 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS: fitted 100%, pointer wheel zoom, zoom limits, middle pan on nodes/handles, resize, export label and runtime viewport restoration.');
 } finally {
-  await page.screenshot({ path: join(root, 'canvas.png') }).catch(() => {});
+  await capture(app, page, join(root, 'canvas.png')).catch(() => {});
   await app.evaluate(({ app }) => app.exit()).catch(() => {});
   await app.close();
 }

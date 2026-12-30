@@ -98,6 +98,7 @@ contextBridge.exposeInMainWorld('eggyKit', {
 });
 contextBridge.exposeInMainWorld('toolkit', {
   imageTargets: () => ipcRenderer.invoke('toolkit:image-targets'),
+  imagePlan: (targetId: string, hashes: string[]) => ipcRenderer.invoke('toolkit:image-plan', { targetId, hashes }),
   uploadImage: (targetId: string, image: import('../src/shared/toolkit').ImageUploadSource) => ipcRenderer.invoke('toolkit:image-upload', { targetId, image }),
   imageTask: (targetId: string, taskId: string) => ipcRenderer.invoke('toolkit:image-task', { targetId, taskId }),
   discover: () => ipcRenderer.invoke('toolkit:discover'),

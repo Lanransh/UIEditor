@@ -38,7 +38,7 @@ export function createBatchExportSnapshot(document: UIDocument, assets: ImageAss
 }
 
 const terminal = new Set<BatchTask['status']>(['succeeded', 'failed', 'cancelled']);
-function delay(milliseconds: number, signal?: AbortSignal): Promise<void> {
+export function delay(milliseconds: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.resolve();
   return new Promise(resolve => {
     const finish = () => { clearTimeout(timer); signal?.removeEventListener('abort', finish); resolve(); };

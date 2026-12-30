@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { _electron as electron } from 'playwright';
+import { launchEditor, capture } from './electronSmoke';
 import { projectStrategy, robloxStrategy as strategy } from '../src/editor/roblox';
 import { dim2 } from '../src/shared/uiDocument';
+import { responsiveEggySource } from '../src/shared/eggyView';
 import { studId } from '../src/shared/imageAssets';
 
 await mkdir('test-results', { recursive: true });
@@ -11,7 +12,7 @@ const path = await mkdtemp(resolve('test-results/skin-'));
 const env: Record<string, string> = { ...process.env, UI_EDITOR_BACKGROUND: '1', UI_EDITOR_USER_DATA: join(path, 'runtime') };
 delete env.ELECTRON_RUN_AS_NODE;
 delete env.UI_EDITOR_OPEN_WORKSPACE;
-const app = await electron.launch({ args: ['.'], env });
+const app = await launchEditor(env);
 try {
   const page = await app.firstWindow();
   page.setDefaultTimeout(15000);
@@ -233,7 +234,7 @@ world:CreateUnit("EUIButton", {
   const background = () => hit.evaluate(element => element.style.backgroundImage);
   // Sample the skin away from its rounded edge and the button caption.
   async function checkTint(expected: number[], target = hit) {
-    const png = await target.screenshot();
+    const png = await capture(app, page, join(path, 'tint-' + expected.join('-') + '.png'), target);
     const rgb = await app.evaluate(({ nativeImage }, data) => {
       const img = nativeImage.createFromBuffer(Buffer.from(data, 'base64'));
       const { width, height } = img.getSize();
@@ -259,12 +260,12 @@ world:CreateUnit("EUIButton", {
   await hit.locator('[data-skin-art]').waitFor();
   const tint = (await state()).root.children[0].properties.ButtonNormalColor;
   await checkTint([82, 214, 56].map((value, i) => Math.round(value * parseInt(tint.slice(1 + i * 2, 3 + i * 2), 16) / 255)));
-  await page.screenshot({ path: join(path, 'eggy-card.png') });
+  await capture(app, page, join(path, 'eggy-card.png'));
   await page.getByRole('button', { name: /编辑皮肤 ·/ }).click();
   await page.getByRole('img', { name: '皮肤预览' }).waitFor();
   await button('带文案').click();
   await page.locator('.skin-stage [data-eui-hit]').first().waitFor();
-  await page.getByRole('dialog', { name: '工程皮肤' }).screenshot({ path: join(path, 'skin-editor.png') });
+  await capture(app, page, join(path, 'skin-editor.png'), page.getByRole('dialog', { name: '工程皮肤' }));
   await button('复制皮肤，仅改此节点').click();
   await button('应用并返回').click();
   await page.getByRole('dialog', { name: '工程皮肤' }).waitFor({ state: 'detached' });
@@ -277,7 +278,7 @@ world:CreateUnit("EUIButton", {
   await page.getByLabel('样式名称', { exact: true }).fill('领取按钮');
   await button('保存选中控件').click();
   await button('插入样式 领取按钮').locator('[data-skin-art]').first().waitFor();
-  await page.locator('.panel.assets').screenshot({ path: join(path, 'project-styles.png') });
+  await capture(app, page, join(path, 'project-styles.png'), page.locator('.panel.assets'));
   const copy = await mutate('uie.styles.insert', { name: '领取按钮', parentId: (await state()).root.id });
   assert.notEqual(copy.id, btn.id);
   assert.deepEqual((await state()).root.children.at(-1).skinBinding, btn.skinBinding);
@@ -302,10 +303,11 @@ world:CreateUnit("EUIButton", {
     globalThis.fetch = async (url, options) => {
       const body = JSON.parse(String(options!.body));
       const { taskId } = body;
-      if (String(url).endsWith('/target')) return Response.json({ projectId: 'mock', mapId: 'map', mapName: '模拟地图', pid: disconnect ? 12 : 13, skinAttributes: 1, nativeSkin: 1, overwrite: 1, viewProtocol: 1,
+      if (String(url).endsWith('/target')) return Response.json({ projectId: 'mock', mapId: 'map', mapName: '模拟地图', pid: disconnect ? 12 : 13, skinAttributes: 1, nativeSkin: 1, overwrite: 1, viewProtocol: 1, prepareCanvas: 1,
         saveVerification: 'reopen', deletion: false, deletionReason: '缺少独占证据' });
       if (String(url).endsWith('/verify-save')) return Response.json({ taskId, state: 'success', phase: 'verified', message: '重开核验通过' });
       if (String(url).endsWith('/plan')) {
+        if (body.prepareCanvas !== true) throw Error('缺少 Kit 画布预检请求');
         if (recover) return Response.json({ taskId, state: 'failed', resumeId: prior });
         if (state.exports.length && rejected++ < 2)
           return Response.json({ detail: '模拟预检失败 ' + rejected }, { status: 409 });
@@ -350,7 +352,7 @@ world:CreateUnit("EUIButton", {
     };
   });
   await button('导出').click();
-  await button('开始导出（1）').click();
+  await button('核验与恢复').click();
   await page.getByText(/真实回收未启用，旧图保留。缺少独占证据/).waitFor();
   await button('核验重开地图').click();
   await page.locator('.eggy-body').getByText('重开核验通过').waitFor();
@@ -365,14 +367,14 @@ world:CreateUnit("EUIButton", {
   await progress.waitFor();
   assert.equal(await progress.getAttribute('value'), '12');
   assert.equal(await progress.getAttribute('max'), '40');
-  await page.locator('dialog.eggy-export').screenshot({ path: join(path, 'progress.png') });
+  await capture(app, page, join(path, 'progress.png'), page.locator('dialog.eggy-export'));
   await app.evaluate(() => (globalThis as typeof globalThis & { finishRecovery: () => void }).finishRecovery());
   await page.getByText(/当前界面尚未导出/).waitFor();
   assert.equal(await page.getByText('请在蛋仔世界编辑器保存地图。').count(), 0);
   await button('导出 UI 和脚本').click();
   await button('取消等待').click();
   await button('导出').click();
-  await button('开始导出（1）').click();
+  await button('核验与恢复').click();
   await button('继续查询').click();
   await page.locator('.eggy-body').getByText(/没有对应任务或计划已过期/).waitFor();
   await button('重新检查').click();
@@ -385,7 +387,7 @@ world:CreateUnit("EUIButton", {
   assert.equal(await report.getByRole('progressbar', { name: '界面写入' }).getAttribute('value'), '1');
   assert.match(await report.innerText(), /CollectionUI.*同名冲突/);
   assert.doesNotMatch(await report.innerText(), /MCP_EVAL|累计画布调用/);
-  await report.screenshot({ path: join(path, 'export.png') });
+  await capture(app, page, join(path, 'export.png'), report);
   await report.getByText(/图片差异与保留原因/).click();
   await report.getByRole('cell', { name: '新增' }).first().waitFor();
   assert.ok(await report.evaluate(el => el.scrollWidth <= el.clientWidth));
@@ -393,7 +395,7 @@ world:CreateUnit("EUIButton", {
   await report.locator('pre').filter({ hasText: 'MCP_EVAL' }).waitFor();
   assert.ok(await button('关闭').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
   await button('关闭').click();
-  const exportedSource = (await state()).scripts.source;
+  const exportedSource = responsiveEggySource(await state());
   await mutate('uie.document.new', { name: 'OtherUI' });
   await button('导出').click();
   await button('检查旧图片').click();
@@ -423,11 +425,15 @@ world:CreateUnit("EUIButton", {
   assert.equal(sent.exports[0].attributes[0].nodeId, btn.id);
   assert.equal(sent.exports[0].tree.children[0].skinBinding, undefined);
   assert.equal(sent.exports[0].source, exportedSource);
+  assert.equal(sent.exports[1].source, exportedSource);
   assert.equal(sent.exports[0].integration, undefined);
   assert.equal(sent.exports[0].tree.children[0].assetBindings, undefined);
   assert.match(sent.exports[0].attributes[0].attributes['额外原图'], /^custom:\/\//);
   assert.equal(Object.keys(sent.exports[0].attributes[0].attributes).length, 5);
   console.log('PASS mock single and batch skin delivery');
+} catch (error) {
+  console.error((await (await app.firstWindow()).locator('body').innerText()).slice(-1500));
+  throw error;
 } finally {
   await app.evaluate(({ app }) => app.exit()).catch(() => {});
   await app.close();

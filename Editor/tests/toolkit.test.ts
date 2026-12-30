@@ -113,3 +113,23 @@ test('protocol 2 imports are rejected before submitting to the old script writer
   const client = new ToolkitClient(async () => Response.json({ protocol: 2, uiEditorImport: 1, projects: [] }));
   await assert.rejects(client.discover(), /更新并重启/);
 });
+
+test('image plan negotiates support and rejects unrelated hashes', async () => {
+  let supported = false, unknown = false;
+  const hash = 'a'.repeat(64);
+  const client = new ToolkitClient(async (url, init) => {
+    if (String(url).endsWith('/discover')) return Response.json({ protocol: 3, uiEditorImport: 1,
+      uiEditorImagePlan: supported ? 1 : undefined, projects: [{ id: 'game', name: 'Game', token: 'token', placeId: '123' }] });
+    assert.match(String(url), /image-plan$/);
+    assert.deepEqual(JSON.parse(String(init?.body)), { hashes: [hash] });
+    return Response.json({ [unknown ? 'b'.repeat(64) : hash]: { taskId: '1'.repeat(32),
+      status: 'processing', message: 'waiting', pollAfterMs: 3000 } });
+  });
+  await client.discover();
+  assert.deepEqual(await client.imagePlan('game', [hash]), {});
+  supported = true;
+  await client.discover();
+  assert.equal((await client.imagePlan('game', [hash]))[hash].status, 'processing');
+  unknown = true;
+  await assert.rejects(client.imagePlan('game', [hash]), /未知图片/);
+});

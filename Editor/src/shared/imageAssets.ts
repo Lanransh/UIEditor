@@ -103,3 +103,9 @@ export function imagePreviewResolver(assets: ImageAsset[] = builtins as ImageAss
     return (asset && asset.robloxId === node.properties.Image ? asset : byRobloxId.get(String(node.properties.Image)))?.previewImage;
   };
 }
+
+export async function imageDigest(dataUrl: string) {
+  const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]), c => c.charCodeAt(0));
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('');
+}

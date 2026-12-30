@@ -1,8 +1,7 @@
 import { LuaWorkerSession } from './luaWorker';
 import { viewSource } from '../mini/presentation';
-import { dirname } from 'node:path';
-import { previewBase } from '../mini/client';
-import { installMiniBase } from '../mini/nodeIds';
+import { dirname, join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { listDocumentAssets, readDocument } from '../documents';
 import { dim2 } from '../../src/shared/uiDocument';
 import { validateJSON } from '../../src/shared/runtime';
@@ -28,11 +27,21 @@ interface Preview {
   navigation?:{name?:string;payload?:unknown;close?:boolean};
 }
 
+async function previewBase(root: string) {
+  try {
+    const source = await readFile(join(root, 'StudioNodes/ServiceNodes/MainStorage/Scripts/Framework/Client/Player/CUIView.lua'), 'utf8');
+    return source.startsWith('-- UIEditor CUIView ') ? miniBase : source;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return miniBase;
+    throw error;
+  }
+}
+
 export const MiniRuntime: PlatformRuntime = {
   async start(directory, source, assets, _skins, workspace) {
     const document = resolveImageAssets(strategy.validate(source), assets);
     const base = workspace && document.name.toLowerCase() !== 'mainui'
-      ? await previewBase(dirname(workspace), () => installMiniBase(workspace)) : miniBase;
+      ? await previewBase(dirname(workspace)) : miniBase;
     const session = new MiniSession(directory, document, 'mini');
     session.base = base;
     if (workspace) session.loadModal = async name => {

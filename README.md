@@ -21,12 +21,12 @@ Hub 的布局参考同级 BlockModelEditor：上次打开、最近工程、路�
 2. 工程创建后进入工作台，通过“文件 → 新建界面”创建 ScreenGui 或在底部“模板参考”中打开独立副本。鼠标移到左侧节点行，点击右侧“+”展开类型列表，选择类型即添加子节点；右侧编辑名称、父节点和属性，中间为 1280×720 画布。
 3. 点击“打开工程”选择已有的 `UIEditorWorkspace` 文件夹，或点击最近工程卡片。
 4. 同一父目录已有有效工程时，会询问是否打开；已有无效目录时不覆盖内容。
-5. 创建 Mini 工程时选择游戏项目根目录作为父文件夹。在设计模式点击“导出”，一次写入当前界面的节点、贴图、Lua View 和共享 CUIView。节点位于游戏项目的 `StudioNodes/ServiceNodes/StarterGui/`，贴图位于 `Assets/UIEditor/`。详见 [MiniStudio 工程导出](Docs/design/mini-export.md)。
+5. 创建 Mini 工程时选择游戏项目根目录作为父文件夹。在 StudioGameToolkit 打开同一游戏的 GameKitWorkspace，再在设计模式点击“导出”，由 Kit 写入所选界面的节点、贴图、Lua View 和共享 CUIView。节点位于游戏项目的 `StudioNodes/ServiceNodes/StarterGui/`，贴图位于 `Assets/UIEditor/_shared/`。详见 [MiniStudio 工程导出](Docs/design/mini-export.md)。
 6. 历史卡片的垃圾桶仅移出记录，不删除工程。工程移动后使用“打开工程”重新登记。
 
 创建或打开工程会生成工作区 `Run.bat`，双击可直接打开该工程；移动工程或更换编辑器位置后，重新打开工程以更新启动路径。工作区 `.gitignore` 追加 `/Run.bat`、`/AGENTS.md`、`/AGENTS.PROJECT.md`、`/Docs/` 和 `/.agents/skills/`；这些入口、平台规则、Docs 和技能均由当前编辑器维护，不提交到工程 Git。工程 `project.json`、`interfaces`、`styles/`、同步清单和项目图片资产可提交。已有忽略规则保留，用户自建 Run.bat 不会被覆盖。
 
-工作台顶部“批量导出”支持多选项目UI并依次导出到 Toolkit 当前唯一连接的工程，每项等待 Studio 回执后继续，显示逐项状态和总进度。支持停止队列、继续查询和取消当前任务；提交结果未知时暂停整轮，重试当前快照后再继续。离开工作台会停止后续提交，已发出的操作仍可能完成。批量导出使用已保存的界面与脚本，当前修改请先保存；缺少图片 Roblox ID 时先通过单界面导出处理。
+Roblox 工作台顶部“导出”支持多选项目UI并依次导出到 Toolkit 当前唯一连接的工程，每项等待 Studio 回执后继续，显示逐项状态和总进度。支持停止队列、继续查询和取消当前任务；提交结果未知时暂停整轮，重试当前快照后再继续。离开工作台会停止后续提交，已发出的操作仍可能完成。批量导出使用已保存的界面与脚本，当前修改请先保存；缺少 Roblox ID 的图片按内容去重，确认后由 Kit 同步。
 
 ### 模板风格与项目 AI
 
@@ -111,6 +111,8 @@ npm run dev
 | `npm run test:styles:packaged` | 验证已打包应用的风格库位置和新建项目流程；可指定 UI_EDITOR_PACKAGED_EXECUTABLE |
 | `node tests/runtime-smoke.mjs --packaged` | 验证已打包 exe 的离线 Luau 运行 |
 | `npm run package` | 构建 Windows x64 应用到 ToolRuntime |
+
+导出冒烟测试默认启动开发版 Electron。要验证打包版，在 PowerShell 中将 `$env:UI_EDITOR_PACKAGED_EXECUTABLE` 指向本次构建的 `UIEditor.exe` 完整路径。队列、Roblox 导入、Mini 导出、蛋仔导出、皮肤及画布测试均支持此变量。测试使用已指定的程序，重新构建前端不会更新该 exe。Mini 测试默认调用相邻 StudioGameToolkit 仓库的 `backend/app/mini_ui/apply.mjs`，也可用 `KIT_MINI_UI_WRITER` 指定路径。测试只对临时工程执行写入。
 
 冒烟测试通过 Electron 主进程替代原生目录对话框的返回值，实际执行 UI、IPC 和文件读写；不验证操作系统目录选择器的鼠标交互。
 以上命令均在 `Editor/` 下执行。截图与隔离测试工程保存在忽略的 `Editor/test-results/` 下。测试不写入实际最近工程记录。

@@ -13,8 +13,7 @@ function batchTask(task: EggyTask, name: string, documentId?: string): BatchTask
     status: task.state === 'success' ? 'succeeded' : task.state === 'saveFailed' ? 'failed' : task.state };
 }
 
-export async function exportEggyBatch({ editor, batch, signal, updateItem, resume, retry, restore,
-  original, known, delivery, pending, history, summary, setSummary, priorTaskId, setTargetId }: ExportBatchContext & {
+export interface EggyBatchControls {
   resume: boolean; retry: boolean; restore: boolean;
   original: RefObject<EggyTarget | undefined>;
   known: RefObject<Map<string, string>>;
@@ -25,7 +24,10 @@ export async function exportEggyBatch({ editor, batch, signal, updateItem, resum
   setSummary(task?: EggyTask): void;
   priorTaskId: RefObject<string | undefined>;
   setTargetId(id: string): void;
-}) {
+}
+
+export async function exportEggyBatch({ editor, batch, signal, updateItem, snapshot, resume, retry, restore,
+  original, known, delivery, pending, history, summary, setSummary, priorTaskId, setTargetId }: ExportBatchContext & EggyBatchControls) {
   if (!resume) { original.current = undefined; known.current.clear(); }
   const target = await connectEggy(editor.projectPath, original.current, !!resume && !retry && !!pending?.task);
   original.current = target;
@@ -40,9 +42,7 @@ export async function exportEggyBatch({ editor, batch, signal, updateItem, resum
         signal.throwIfAborted();
         updateItem({ ...item, status: 'loading', message: '收集整批成图…' });
         try {
-          const result = await window.documents.previewAsset(item.path, 'project');
-          if (!result.ok) throw Error(result.error);
-          const plan = await deliveryPlan(editor.strategy.validate(result.value.document), images, editor.projectId, target,
+          const plan = await deliveryPlan(editor.strategy.validate(snapshot.get(item.path)), images, editor.projectId, target,
             undefined, step => history.log('收集界面与资源', step, '信息', item));
           entries.push({ item: { ...item, document: plan.snapshot, warnings: plan.warnings }, plan });
         } catch (error) {
@@ -98,9 +98,7 @@ export async function exportEggyBatch({ editor, batch, signal, updateItem, resum
   await runSequentialExport(batch, {
     eggy: true, signal: signal, onUpdate: updateItem,
     load: async path => {
-      const result = await window.documents.previewAsset(path, 'project');
-      if (!result.ok) throw new Error(result.error);
-      const plan = await deliveryPlan(editor.strategy.validate(result.value.document), images, editor.projectId, target, known.current);
+      const plan = await deliveryPlan(editor.strategy.validate(snapshot.get(path)), images, editor.projectId, target, known.current);
       if (plan.missing.some(g => !g.uses.some(u => u.key !== undefined))) throw new Error(`有 ${plan.missing.length} 张图片未配置地址，请先用单界面导出处理。\n${plan.warnings.join('\n')}`);
       delivery.current.remember(plan);
       return { snapshot: plan.snapshot, warnings: plan.warnings };

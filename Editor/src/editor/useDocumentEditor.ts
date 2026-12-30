@@ -390,7 +390,7 @@ export function useDocumentEditor(project: Project, onBack: () => void) {
       if (!result.ok) throw Error(result.error);
       if (result.value) { await refreshSavedDocument(); setMissingScripts([]); }
     }),
-    miniExport, writeMiniExport, exportMini: () => run(async () => { await writeMiniExport(await refreshSavedDocument()); }),
+    miniExport, writeMiniExport,
     moveImage: (id: string, folder: string) => changeProjectImages(() => window.imageAssets.move(id, folder)),
     removeImage: (id: string) => changeProjectImages(() => window.imageAssets.remove(id)),
     location: documentLocation(project.path, path), newDocument, openDocument, openTemplate, saveTemplate, moveAsset, deleteAsset, save: (saveAs = false) => run(async () => { await save(saveAs); }),

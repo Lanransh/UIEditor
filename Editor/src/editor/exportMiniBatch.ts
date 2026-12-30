@@ -3,17 +3,15 @@ import type { UIDocument } from '../shared/uiDocument';
 import type { BatchExportItem } from './batchExport';
 import type { ExportBatchContext } from './exportBatchContext';
 
-export async function exportMiniBatch({ editor, batch, signal, updateItem }: ExportBatchContext) {
+export async function exportMiniBatch({ editor, batch, signal, updateItem, snapshot: workspace }: ExportBatchContext) {
   await document.fonts.ready;
   const entries: { item:BatchExportItem; document:UIDocument; view:string }[] = [];
-  const pause = (item:BatchExportItem) => updateItem({...item,status:'stopped',message:'尚未写入，继续时将重新读取已保存版本。'});
+  const pause = (item:BatchExportItem) => updateItem({...item,status:'stopped',message:'尚未写入，继续时将重新检查界面。'});
   for (const item of batch) {
     if (signal.aborted) { pause(item); continue; }
-    updateItem({...item,status:'loading',message:'检查已保存的布局与脚本…'});
+    updateItem({...item,status:'loading',message:'检查布局与脚本…'});
     try {
-      const saved = await window.documents.previewAsset(item.path,'project');
-      if (!saved.ok) throw Error(saved.error);
-      const snapshot = saved.value.document;
+      const snapshot = workspace.get(item.path);
       if (snapshot.name.toLowerCase() === 'mainui') throw Error('MainUI 由游戏工程维护。');
       const check = await window.projects.checkMini(snapshot,editor.projectId);
       if (!check.ok) throw Error(check.error);

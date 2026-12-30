@@ -9,9 +9,7 @@ import type { DocumentEditor } from './useDocumentEditor';
 import { legacyImages, type EggyTarget, type EggyTask } from '../shared/eggyExport';
 import { canResumeEggy, canvasReplacement, EggyBatchDelivery, retirementMessage, taskMessage } from './eggyDelivery';
 import { RepairDetails } from './EggyExportReport';
-import { exportEggyBatch } from './exportEggyBatch';
-import { exportRobloxBatch } from './exportRobloxBatch';
-import { exportMiniBatch } from './exportMiniBatch';
+import { runExport } from './exportPipeline';
 
 const statusText: Record<BatchExportStatus, string> = {
   queued: '等待导出', loading: '读取界面', submitting: '提交中', waiting: '等待 Studio', succeeded: '已完成', failed: '失败',
@@ -25,9 +23,10 @@ function StatusIcon({ status }: { status: BatchExportStatus }) {
   return <LoaderCircle className="batch-export-spinner" size={13} aria-hidden="true" />;
 }
 
-export function BatchExportMenu({ editor, onCurrent }: { editor: DocumentEditor; onCurrent(): void }) {
+export function BatchExportMenu({ editor, onEggyRecovery }: { editor: DocumentEditor; onEggyRecovery(): void }) {
   const eggy = editor.strategy.mode === 'eggy';
   const mini = editor.strategy.mode === 'mini';
+  const currentSource = useRef<string | undefined>(undefined);
   const original = useRef<EggyTarget | undefined>(undefined);
   const known = useRef(new Map<string, string>());
   const delivery = useRef(new EggyBatchDelivery());
@@ -170,17 +169,17 @@ export function BatchExportMenu({ editor, onCurrent }: { editor: DocumentEditor;
     setActive(true);
     setError('');
     if (!resume) {
+      currentSource.current = onlyCurrent ? current! : undefined;
+      setTargetId('');
       setQueue(batch);
       history.reset();
       pageStages.current.clear();
     }
-    history.log('工作区', (resume ? '继续处理 ' : '已选择 ') + batch.length + ' 个已保存界面');
+    history.log('工作区', currentSource.current ? '导出当前编辑内容' : (resume ? '继续处理 ' : '已选择 ') + batch.length + ' 个已保存界面');
     try {
-      const context = { batch, editor, updateItem, signal: operation.signal };
-      if (mini) await exportMiniBatch(context);
-      else if (eggy) await exportEggyBatch({ ...context, resume, retry, restore, original, known,
-        delivery, pending, history, summary, setSummary, priorTaskId, setTargetId });
-      else await exportRobloxBatch({ ...context, resume, targetId, setTargetId });
+      await runExport({ editor, batch, signal: operation.signal, updateItem, current, source: currentSource.current,
+        assets, targetId, setTargetId, resume, retry, restore, original, known, delivery, pending,
+        history, summary, setSummary, priorTaskId });
     } catch (cause) {
       if (!mounted.current) return;
       const message = cause instanceof Error ? cause.message : String(cause);
@@ -229,7 +228,7 @@ export function BatchExportMenu({ editor, onCurrent }: { editor: DocumentEditor;
       <header className="batch-export-header">
         <div>
           <strong>导出 UI · {eggy ? '蛋仔 SE' : mini ? 'MiniStudio' : 'Roblox'}</strong>
-          <span>{onlyCurrent && !active && !pending ? '导出当前编辑内容' : '按顺序导出所选项目 UI 的已保存版本'}</span>
+          <span>{(active || pending ? currentSource.current : onlyCurrent) ? '导出当前编辑内容' : '按顺序导出所选项目 UI 的已保存版本'}</span>
         </div>
         <button type="button" className="batch-export-refresh" title="刷新项目UI列表" aria-label="刷新项目UI列表"
           disabled={active || loading} onClick={() => { setRevision(value => value + 1); }}>
@@ -273,11 +272,11 @@ export function BatchExportMenu({ editor, onCurrent }: { editor: DocumentEditor;
           {!loading && pages.length === 0 && <p className="batch-export-empty">还没有项目UI。先保存当前界面，或在“文件”菜单中选择“保存为项目UI”。</p>}
         </div>
       </>}>
-      {!queue.length && <p>{onlyCurrent ? '已选择当前界面，开始后进入平台导出流程。' : '批量导出读取已保存版本，不包含未保存修改。'}</p>}
+      {!queue.length && <p>{onlyCurrent ? '导出当前编辑内容，包含未保存的修改。' : '批量导出读取已保存版本，不包含未保存修改。'}</p>}
       {eggy && <small>导出会覆盖关联画布和生成脚本，并上传缺少地址的皮肤成图。没有记录时自动覆盖唯一同名画布，多个同名时需选择。重建会更换画布和节点 ID。{original.current && retirementMessage(original.current)}</small>}
       {eggy && summary?.phase === 'waitingSave' && original.current?.saveVerification === 'reopen'
-        && <small>保存并重开 SE 后，在“导出到蛋仔”中核验重开地图。</small>}
-      {eggy && targetId && <small>{targetId}</small>}
+        && <small>保存并重开 SE 后，单选当前界面，点击“核验与恢复”。</small>}
+      {targetId && <small>{targetId}</small>}
       {error && <div className="batch-export-error" role="alert">{error}</div>}
       {eggy && summary?.plan && <details><summary>整批图片统计与保护原因</summary>
         <small>{Object.keys(summary.results ?? {}).map(id => canvasReplacement(summary, id)).filter(Boolean).join(' ')}</small>
@@ -302,6 +301,8 @@ export function BatchExportMenu({ editor, onCurrent }: { editor: DocumentEditor;
         <span>已选 {chosen.length} 个{eggy && !!queue.length && !active && ` · ${queue.filter(item => item.status === 'skipped').length} 跳过`}</span>
         <div className="batch-export-actions">
           {(mini || eggy) && !active && !pending && !!failed && <button type="button" disabled={busy} onClick={() => void start(true, true)}>重试失败项</button>}
+          {eggy && onlyCurrent && !active && !pending && <button type="button" disabled={busy}
+            onClick={() => { setOpen(false); onEggyRecovery(); }}>核验与恢复</button>}
           {eggy && !active && !pending && queue.some(item => item.status === 'skipped') && <button type="button" disabled={busy} onClick={() => void start(true)}>继续队列</button>}
           {active ? <button type="button" disabled={stopping} onClick={stop}>{stopping ? '正在停止…' : '停止队列'}</button>
             : pending ? <>
@@ -310,11 +311,7 @@ export function BatchExportMenu({ editor, onCurrent }: { editor: DocumentEditor;
               {!eggy && pending.task && <button type="button" disabled={busy} onClick={() => void cancelTask()}>取消当前任务</button>}
               <button type="button" className="batch-export-start" disabled={busy} onClick={() => void start(true)}>{eggy && original.current?.overwrite && pending.task
                 ? canResumeEggy(summary) ? '重新核验并继续' : '继续查询' : mini || pending.task ? '继续队列' : '重试当前项'}</button>
-            </> : <button type="button" className="batch-export-start" disabled={busy || loading || chosen.length === 0} onClick={() => {
-              if (!onlyCurrent) return void start();
-              setOpen(false);
-              onCurrent();
-            }}>
+            </> : <button type="button" className="batch-export-start" disabled={busy || loading || chosen.length === 0} onClick={() => void start()}>
               {`开始导出${chosen.length ? `（${chosen.length}）` : ''}`}
             </button>}
         </div>

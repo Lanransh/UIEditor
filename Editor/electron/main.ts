@@ -5,8 +5,9 @@ import { mkdirSync } from 'node:fs';
 import { mkdir, stat, writeFile, rename } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { miniTree, miniFiles, nodeKeys } from './mini/nodes';
-import { writeMiniExport } from './mini/nodeIds';
+import { miniTree } from './mini/nodes';
+import { miniLayerKey } from './mini/layer';
+import { deliverMini } from './mini/delivery';
 import { makePresentation } from './mini/presentation';
 import { allNodes, findNode, type UIDocument, type UINode } from '../src/shared/uiDocument';
 import { verifyMiniView } from './runtime/mini';
@@ -776,6 +777,10 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     const requireProject = () => { if (!activeProject) throw new Error('请先打开工程。'); return activeProject; };
     handle('toolkit:discover', async () => toolkit.discover());
     handle('toolkit:image-targets', async () => toolkit.imageTargets(requireProject().path));
+    handle('toolkit:image-plan', async argument => {
+      const value = argument as { targetId: string; hashes: string[] };
+      return toolkit.imagePlan(value.targetId, value.hashes);
+    });
     handle('toolkit:image-upload', async argument => {
       const value = argument as { targetId: string; image: { assetId?: string; name: string; dataUrl?: string } };
       if (!value || typeof value.targetId !== 'string' || !value.image || typeof value.image !== 'object') throw new Error('图片上传参数无效。');
@@ -944,17 +949,22 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         if (node.properties.ScaleType === 'Tile' && node.imageAssetId && !node.skinBinding) images.delete(node.id);
       }
       const batch: SkinBatch = {};
-      const path = await writeMiniExport(project.path, tree.name, document.id, nodeKeys(tree), ids => miniFiles(tree, ids, async config => {
+      const layers = new Map(allNodes(document.root).map(node => [node.id, node]));
+      const path = await deliverMini(project, document.id, tree, presentation, async config => {
         const skin = images.get(config.nodeId);
         if (skin) return Buffer.from(skin.split(',')[1], 'base64');
+        const layer = layers.get(config.nodeId)!;
+        const key = miniLayerKey(layer, config, assets);
+        const hit = rendered.get(key);
+        if (hit !== undefined) return hit ? Buffer.from(hit, 'base64') : null;
         const png = await bakeScreenshot(document, config, assets, batch);
-        const pixels = nativeImage.createFromBuffer(png).toBitmap();
-        for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) return png;
-        return null;
-      }).finally(() => closeBatch(batch)), presentation, async paths => (await dialog.showMessageBox(window, {
+        const visible = nativeImage.createFromBuffer(png).toBitmap().some((byte, i) => i % 4 === 3 && byte);
+        rememberRender(key, visible ? png.toString('base64') : '');
+        return visible ? png : null;
+      }, async paths => (await dialog.showMessageBox(window, {
         type: 'question', title: '接入已有 Mini 界面', message: '允许本次导出更新下列已有文件或目录吗？',
         detail: [dirname(project.path), ...paths].join('\n'), buttons: ['接入', '取消'], defaultId: 1, cancelId: 1,
-      })).response === 0);
+      })).response === 0).finally(() => closeBatch(batch));
       return { path, warnings };
     });
     handle('images:skins', async input => currentLibrary(input as UIDocument['skinDrafts']));
@@ -1051,6 +1061,10 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       if (!nativeImage.createFromBuffer(png).toBitmap().some((byte, index) => index % 4 === 3 && byte))
         throw Error('皮肤成图完全透明，请检查图层与尺寸。');
       const url = 'data:image/png;base64,' + png.toString('base64');
+      rememberRender(key, url);
+      return url;
+    }
+    function rememberRender(key: string, url: string) {
       if (!rendered.has(key)) {
         rendered.set(key, url);
         renderedBytes += url.length;
@@ -1060,7 +1074,6 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           rendered.delete(oldest);
         }
       }
-      return url;
     }
     handle('images:bake', async input => {
       const store = imageStore();

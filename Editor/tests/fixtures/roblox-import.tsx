@@ -16,6 +16,7 @@ let current: RobloxImportTask = { id: 'a'.repeat(32), deliveryId: 'delivery', na
 const state = { submitted: 0, uploaded: [] as string[], received: null as UIDocument | null, failDiscovery: false, failTask: false, multipleTargets: false, submitError: '', targetAvailable: true, failReceipt: () => { current = { ...current, status: 'failed', message: 'Studio 导入失败' }; }, succeed: () => { current = { ...current, status: 'succeeded', message: 'UI 已导入 Studio' }; } };
 (window as unknown as { importQA: typeof state }).importQA = state;
 window.toolkit = {
+  imagePlan: async () => ({ ok: true, value: {} }),
   imageTargets: async () => ({ ok: true, value: { targets: [{ id: 'game', name: 'Roblox_Y1', placeId: '123' }], automaticTargetId: 'game' } }),
   uploadImage: async (target, image) => {
     if (target !== 'game') throw new Error('Wrong image target');
