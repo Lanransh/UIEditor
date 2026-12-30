@@ -351,7 +351,7 @@ world:CreateUnit("EUIButton", {
           added: state.uploads, replaced: 0, recyclable: 0, writes: changes.length, unbinds: 0 } } });
     };
   });
-  await button('导出').click();
+  await button('同步到平台').click();
   await button('核验与恢复').click();
   await page.getByText(/真实回收未启用，旧图保留。缺少独占证据/).waitFor();
   await button('核验重开地图').click();
@@ -373,7 +373,7 @@ world:CreateUnit("EUIButton", {
   assert.equal(await page.getByText('请在蛋仔世界编辑器保存地图。').count(), 0);
   await button('导出 UI 和脚本').click();
   await button('取消等待').click();
-  await button('导出').click();
+  await button('同步到平台').click();
   await button('核验与恢复').click();
   await button('继续查询').click();
   await page.locator('.eggy-body').getByText(/没有对应任务或计划已过期/).waitFor();
@@ -397,11 +397,11 @@ world:CreateUnit("EUIButton", {
   await button('关闭').click();
   const exportedSource = responsiveEggySource(await state());
   await mutate('uie.document.new', { name: 'OtherUI' });
-  await button('导出').click();
+  await button('同步到平台').click();
   await button('检查旧图片').click();
   await page.getByText('未发现旧图片或读取问题').waitFor();
   await button('全选已保存').click();
-  await button('开始导出（1）').click();
+  await button('开始同步（1）').click();
   await page.locator('.batch-export-error').filter({ hasText: '模拟预检失败 1' }).waitFor();
   await button('重试失败项').click();
   await page.locator('.batch-export-error').filter({ hasText: '模拟预检失败 2' }).waitFor();

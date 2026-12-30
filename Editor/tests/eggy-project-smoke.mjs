@@ -147,7 +147,7 @@ try {
   await button('UI 资产 Trial').click({ button: 'right' });
   await page.getByRole('menuitem', { name: '打开', exact: true }).click();
   await text.waitFor();
-  assert.equal(await button('导出').count(), 1);
+  assert.equal(await button('同步到平台').count(), 1);
   await field('蛋仔预览分辨率').selectOption({ label: '1280 × 720' });
   await button('运行').click();
   await button('选择节点 Block').waitFor();

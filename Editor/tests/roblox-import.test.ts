@@ -43,6 +43,7 @@ test('display text scales by default while inputs and saved opt-outs stay fixed'
   assert.deepEqual(result.model.children.map(node => node.properties.TextScaled), [true, true, false, false]);
   assert.deepEqual(result.model.children.map(node => node.children.length), [1, 1, 0, 0]);
   assert.deepEqual(result.model.children[0].children[0].properties, { MinTextSize: 1, MaxTextSize: 20 });
+  assert.deepEqual(result.model.children[0].children[0].attributes.UIEditorNodeId, { String: 'text-limit:' + nodes[0].id });
   assert.equal(result.model.children[1].children[0].properties.MaxTextSize, 37);
   assert.equal(saved.root.children[0].children.length, 0);
 });
@@ -148,6 +149,11 @@ test('image preflight groups repeated library references and reports node paths'
   assert.equal(missing[0].assetId, 'training');
   first.properties.Image = 'rbxassetid://123';
   assert.equal(findUnconfiguredRobloxImages(document, assets)[0].nodePaths.length, 1);
+  document.root.children = [];
+  document.root.imageResources = [{ key: 'Icon', kind: 'image', assetId: 'training' }];
+  assert.deepEqual(findUnconfiguredRobloxImages(document, assets)[0].nodePaths, ['RewardsUI']);
+  assets[0].robloxId = 'rbxassetid://123';
+  assert.deepEqual(createRobloxImportPackage(document, assets).model.attributes.Icon, { String: assets[0].robloxId });
 });
 
 test('import enables automatic localization on root and visual descendants only', () => {

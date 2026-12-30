@@ -31,12 +31,12 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
 
-  const exportButton = page.getByRole('button', { name: '导出', exact: true });
+  const exportButton = page.getByRole('button', { name: '同步到平台', exact: true });
   await exportButton.waitFor();
   assert.equal(await page.locator('.batch-export-panel').count(), 0);
   assert.equal(await page.getByRole('button', { name: '批量导出' }).count(), 0);
   await exportButton.click();
-  const panel = page.getByRole('region', { name: '多选导出项目UI', exact: true });
+  const panel = page.getByRole('region', { name: '多选同步项目UI', exact: true });
   await panel.waitFor();
   assert.equal(await panel.locator('.batch-export-item').count(), 2);
   assert.equal(await panel.locator('input:checked').count(), 1);
@@ -67,12 +67,12 @@ try {
   assert.equal(await exportButton.getAttribute('aria-expanded'), 'false');
   await page.getByRole('button', { name: '切换界面' }).click();
   await exportButton.press('Enter');
-  await panel.getByRole('button', { name: '开始导出（1）' }).waitFor();
+  await panel.getByRole('button', { name: '开始同步（1）' }).waitFor();
   assert.equal(await panel.locator('input:checked').getAttribute('aria-label'), 'SecondUI');
-  await panel.getByRole('button', { name: '开始导出（1）' }).click();
+  await panel.getByRole('button', { name: '开始同步（1）' }).click();
   await panel.getByText('本轮完成 · 1 成功', { exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.batchExportQA.submitted), ['SecondUI']);
-  await panel.getByRole('button', { name: '关闭导出窗口' }).click();
+  await panel.getByRole('button', { name: '关闭同步窗口' }).click();
   await page.evaluate(() => {
     const qa = window.batchExportQA;
     qa.events.length = qa.submitted.length = qa.polls.length = 0;
@@ -80,10 +80,10 @@ try {
   assert.deepEqual(await page.evaluate(() => window.batchExportQA.events), []);
   await page.getByRole('button', { name: '新建草稿' }).click();
   await exportButton.click();
-  await panel.getByRole('button', { name: '开始导出（1）' }).click();
+  await panel.getByRole('button', { name: '开始同步（1）' }).click();
   await panel.getByText('本轮完成 · 1 成功', { exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.batchExportQA.submitted), ['FirstUI']);
-  await panel.getByRole('button', { name: '关闭导出窗口' }).click();
+  await panel.getByRole('button', { name: '关闭同步窗口' }).click();
   await page.evaluate(() => {
     const qa = window.batchExportQA;
     qa.events.length = qa.submitted.length = qa.polls.length = 0;
@@ -92,13 +92,13 @@ try {
   await exportButton.click();
   await panel.getByText('2 个项目UI').waitFor();
   assert.equal(await panel.locator('input:checked').count(), 0);
-  assert.ok(await panel.getByRole('button', { name: '开始导出', exact: true }).isDisabled());
+  assert.ok(await panel.getByRole('button', { name: '开始同步', exact: true }).isDisabled());
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '切换界面' }).click();
   await exportButton.click();
   await panel.getByRole('button', { name: '全选' }).click();
   assert.equal(await panel.locator('input:checked').count(), 2);
-  await panel.getByRole('button', { name: '开始导出（2）', exact: true }).click();
+  await panel.getByRole('button', { name: '开始同步（2）', exact: true }).click();
   try {
     await panel.getByText('本轮完成 · 2 成功', { exact: true }).waitFor();
   } catch (error) {
@@ -117,7 +117,7 @@ try {
   await capture(app, page, resolve(output, 'queue-complete.png'));
 
   await page.evaluate(() => { window.batchExportQA.failFirst = true; window.batchExportQA.events = []; });
-  await panel.getByRole('button', { name: '开始导出（2）', exact: true }).click();
+  await panel.getByRole('button', { name: '开始同步（2）', exact: true }).click();
   await panel.getByText('本轮完成 · 1 成功 · 1 失败', { exact: true }).waitFor();
   assert.equal(await panel.locator('.batch-export-status.failed').count(), 1);
   const lines = panel.locator('.export-lines');
@@ -142,14 +142,14 @@ try {
   ]);
 
   await page.evaluate(() => { window.batchExportQA.multipleTargets = true; window.batchExportQA.events = []; });
-  await panel.getByRole('button', { name: '开始导出（2）', exact: true }).click();
+  await panel.getByRole('button', { name: '开始同步（2）', exact: true }).click();
   await panel.getByRole('alert').getByText('Toolkit 连接了多个游戏工程，请在 Toolkit 仅保留本次导出的工程连接。', { exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.batchExportQA.events), []);
 
   await page.evaluate(() => {
     Object.assign(window.batchExportQA, { failFirst: false, multipleTargets: false, failPoll: true, events: [], submitted: [] });
   });
-  await panel.getByRole('button', { name: '开始导出（2）', exact: true }).click();
+  await panel.getByRole('button', { name: '开始同步（2）', exact: true }).click();
   await panel.locator('.batch-export-progress strong').getByText(/查询连接中断/).waitFor();
   await panel.getByRole('button', { name: '停止队列', exact: true }).click();
   await panel.getByRole('button', { name: '继续队列', exact: true }).waitFor();
@@ -162,7 +162,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.batchExportQA.submitted), ['FirstUI', 'SecondUI']);
 
   await page.evaluate(() => { Object.assign(window.batchExportQA, { hold: true, events: [], submitted: [] }); });
-  await panel.getByRole('button', { name: '开始导出（2）', exact: true }).click();
+  await panel.getByRole('button', { name: '开始同步（2）', exact: true }).click();
   await page.waitForFunction(() => window.batchExportQA.submitted.length === 1, {}, { polling: 100 });
   await panel.getByRole('button', { name: '停止队列', exact: true }).click();
   await panel.getByRole('button', { name: '取消当前任务', exact: true }).waitFor();
@@ -176,11 +176,11 @@ try {
   assert.deepEqual(await page.evaluate(() => window.batchExportQA.submitted), ['FirstUI']);
 
   await page.evaluate(() => { Object.assign(window.batchExportQA, { hold: false, loseResponse: true, events: [], submitted: [] }); });
-  await panel.getByRole('button', { name: '开始导出（2）', exact: true }).click();
+  await panel.getByRole('button', { name: '开始同步（2）', exact: true }).click();
   await panel.getByRole('button', { name: '重试当前项', exact: true }).waitFor();
   await panel.getByRole('status').getByText(/提交结果未知/).waitFor();
   assert.deepEqual(await page.evaluate(() => window.batchExportQA.submitted), ['FirstUI']);
-  assert.equal(await panel.getByRole('button', { name: '开始导出（2）', exact: true }).count(), 0);
+  assert.equal(await panel.getByRole('button', { name: '开始同步（2）', exact: true }).count(), 0);
   await page.evaluate(() => { window.batchExportQA.changeImageId('rbxassetid://456'); });
   await panel.getByRole('button', { name: '重试当前项', exact: true }).click();
   await panel.getByText('本轮完成 · 2 成功', { exact: true }).waitFor();
@@ -190,7 +190,7 @@ try {
   ]);
 
   await page.evaluate(() => { Object.assign(window.batchExportQA, { events: [], submitted: [] }); });
-  await panel.getByRole('button', { name: '开始导出（2）', exact: true }).click();
+  await panel.getByRole('button', { name: '开始同步（2）', exact: true }).click();
   await page.waitForFunction(() => window.batchExportQA.submitted.length === 1, {}, { polling: 100 });
   await page.evaluate(() => window.batchExportQA.unmount());
   await page.getByText('已返回 Hub', { exact: true }).waitFor();
@@ -201,7 +201,7 @@ try {
   await exportButton.click();
   await panel.getByRole('button', { name: '全选', exact: true }).click();
   await page.evaluate(() => { window.batchExportQA.holdDiscovery = true; });
-  await panel.getByRole('button', { name: '开始导出（2）', exact: true }).click();
+  await panel.getByRole('button', { name: '开始同步（2）', exact: true }).click();
   await page.waitForFunction(() => window.batchExportQA.discoveryStarted, {}, { polling: 100 });
   await page.evaluate(() => window.batchExportQA.unmount());
   await page.getByText('已返回 Hub', { exact: true }).waitFor();
@@ -216,7 +216,7 @@ try {
     window.batchExportQA.shareIcon();
     window.confirm = () => false;
   });
-  const start = panel.getByRole('button', { name: '开始导出（2）', exact: true });
+  const start = panel.getByRole('button', { name: '开始同步（2）', exact: true });
   await start.click();
   await panel.getByRole('alert').getByText('已取消同步图片。', { exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.batchExportQA.events), []);

@@ -18,8 +18,14 @@ export function findUnconfiguredRobloxImages(document: UIDocument, assets: Image
   const assetIndex = new Map(assets.map(asset => [asset.id, asset]));
   const images = new Map<string, UnconfiguredRobloxImage>();
   function visit(node: UINode, path: string) {
+    const missing: ImageAsset[] = [];
     const asset = node.imageAssetId ? assetIndex.get(node.imageAssetId) : undefined;
-    if (node.className.startsWith('Image') && asset && !node.properties.Image) {
+    if (node.className.startsWith('Image') && asset && !node.properties.Image) missing.push(asset);
+    for (const image of node.imageResources ?? []) {
+      const entry = image.kind === 'image' && assetIndex.get(image.assetId);
+      if (entry && !entry.robloxId) missing.push(entry);
+    }
+    for (const asset of missing) {
       const groupKey = `asset:${asset.id}`;
       let image = images.get(groupKey);
       if (!image) {
@@ -52,7 +58,7 @@ export function createRobloxImportPackage(source: unknown, assets: ImageAsset[] 
   const attributes: Record<string, JSONValue> = {};
   for (const image of document.root.imageResources ?? []) {
     const id = image.kind === 'image' && assets.find(a=>a.id===image.assetId)?.robloxId;
-    if (!id || !/^rbxassetid:\/\/[1-9][0-9]*$/.test(id) || image.key==='UIEditorNodeId')
+    if (!id || !/^rbxassetid:\/\/[1-9][0-9]*$/.test(id) || image.key==='UIEditorNodeId' || image.key.startsWith('Toolkit') || image.key.startsWith('RBX') || image.key.length > 100)
       throw Error('资源键冲突或缺少 Roblox 资源 ID：'+image.key);
     attributes[image.key]={String:id};
   }
@@ -82,7 +88,8 @@ export function createRobloxImportPackage(source: unknown, assets: ImageAsset[] 
     if (limit) {
       let name = 'TextSizeConstraint';
       while (children.some(child => child.name === name)) name += '_';
-      children.push({ name, className: 'UITextSizeConstraint', properties: limit, attributes: {}, children: [] });
+      children.push({ name, className: 'UITextSizeConstraint', properties: limit,
+        attributes: { UIEditorNodeId: { String: 'text-limit:' + node.id } }, children: [] });
     }
     return { name: node.name, className: node.className, properties,
       attributes: { ...(node===document.root && attributes), UIEditorNodeId: { String: node.id } }, children };

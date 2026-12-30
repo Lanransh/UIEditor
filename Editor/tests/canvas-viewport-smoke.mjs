@@ -98,13 +98,13 @@ try {
 
   console.log('Checked resize');
   await settled(.5);
-  const exportButton = page.getByRole('button', { name: '导出', exact: true });
+  const exportButton = page.getByRole('button', { name: '同步到平台', exact: true });
   const buttonBox = await exportButton.boundingBox(), toolbar = await page.locator('.runtime-toolbar').boundingBox();
   assert.ok(toolbar.x + toolbar.width - buttonBox.x - buttonBox.width < 20);
   await exportButton.click();
-  await page.getByRole('dialog', { name: '选择导出界面', exact: true }).waitFor();
-  await page.getByRole('button', { name: '开始导出（1）' }).waitFor();
-  await page.getByRole('button', { name: '关闭导出窗口', exact: true }).click();
+  await page.getByRole('dialog', { name: '选择同步界面', exact: true }).waitFor();
+  await page.getByRole('button', { name: '开始同步（1）' }).waitFor();
+  await page.getByRole('button', { name: '关闭同步窗口', exact: true }).click();
   console.log('Checked export dialog');
   const editStyle = await artboard.getAttribute('style');
   await page.getByRole('button', { name: '运行', exact: true }).click();

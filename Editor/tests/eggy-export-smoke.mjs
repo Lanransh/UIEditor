@@ -77,10 +77,10 @@ try {
   await field('节点名称').fill('Edited');
   await field('节点名称').press('Tab');
   await page.getByRole('button', { name: '解除原图绑定' }).waitFor();
-  await button('导出').click();
-  await button('开始导出（1）').click();
+  await button('同步到平台').click();
+  await button('开始同步（1）').click();
   await page.locator('.export-lines').getByText(/请升级 Kit 以支持 CUIView v1/).waitFor();
-  await button('关闭导出窗口').click();
+  await button('关闭同步窗口').click();
   assert.equal((await calls()).filter(call => call.action === 'export').length, 0);
   await button('项目图片').click();
   await card.click();
@@ -111,10 +111,10 @@ try {
       ? Response.json({ projectId: 'kit', mapId: '2', pid: 3, mapName: '测试', skinAttributes: 1, nativeSkin: 1, overwrite: 1, viewProtocol: 1 })
       : previous(url, options);
   });
-  await button('导出').click();
-  await button('开始导出（1）').click();
+  await button('同步到平台').click();
+  await button('开始同步（1）').click();
   await page.locator('.export-lines [data-level="错误"]').getByText(/Edited.*缺少原图/).waitFor();
-  await button('关闭导出窗口').click();
+  await button('关闭同步窗口').click();
   console.log('Eggy export smoke passed');
 } catch (error) {
   console.error((await (await app.firstWindow()).locator('body').innerText()).slice(-1500));

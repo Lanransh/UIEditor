@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { stat, utimes, mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -117,7 +117,10 @@ test('UIEditor plan and apply interoperate with Kit writer and avoid resending P
   const save = () => deliverMini({ name: 'game', path, manifest }, doc.id, miniTree(doc),
     makePresentation(doc, 'RewardsView'), async () => png, async () => false);
   const file = await save();
+  const claim = join(file.slice(0, -5), 'Claim.json');
+  await utimes(claim, 100, 100);
   assert.equal(await save(), file);
+  assert.equal((await stat(claim)).mtimeMs, 100000);
   assert.deepEqual(counts, [1, 0]);
   const node = JSON.parse(await readFile(join(file.slice(0, -5), 'Claim.json'), 'utf8'));
   assert.match(Object.assign({}, ...node.reflex).Icon, /^sandboxId:\/\/UIEditor\/_shared\//);
