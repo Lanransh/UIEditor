@@ -206,7 +206,7 @@ export function verifyViewScripts(ids: string[], scripts: EggyTask['scripts'] = 
 }
 
 type RenderImages = (doc: Awaited<ReturnType<typeof readDocument>>, assets: Awaited<ReturnType<ImageAssetStore['list']>>,
-  workspace: string, mode: 'eggy') => Promise<SkinRender[]>;
+  workspace: string, mode: 'eggy', lane: number) => Promise<SkinRender[]>;
 
 async function collectImages(workspace: string, store: ImageAssetStore, render: RenderImages | undefined,
   selected: Set<string>, images: Record<string, string>) {
@@ -214,6 +214,7 @@ async function collectImages(workspace: string, store: ImageAssetStore, render: 
   const pages: Record<string, { name: string; hashes: string[] }> = Object.create(null);
   const seen = new Set<string>(), references = new Set<string>();
   const assets = await store.list();
+  const pendingPages: { doc: Awaited<ReturnType<typeof readDocument>>; relativePath: string }[] = [];
   for (const { relativePath } of await listInterfaces(workspace, true)) {
     if (/\.tests\.json$/i.test(relativePath)) continue;
     try {
@@ -222,18 +223,35 @@ async function collectImages(workspace: string, store: ImageAssetStore, render: 
       seen.add(doc.id);
       if (selected.has(doc.id)) continue;
       for (const uri of JSON.stringify(doc).match(/custom:\/\/[A-Za-z0-9_-]+/g) ?? []) references.add(uri);
-      const hashes = new Set<string>();
-      for (const { png } of await render(doc, assets, workspace, 'eggy')) {
-        const data = png.split(',')[1] ?? '';
-        const bytes = Buffer.from(data, 'base64');
-        if (!png.startsWith('data:image/png;base64,iVBORw0KGgo') || bytes.length > 8 * 1024 * 1024 || bytes.toString('base64') !== data)
-          throw Error('PNG 无效或超过 8 MiB');
-        const hash = createHash('sha256').update(bytes).digest('hex');
-        images[hash] = data;
-        hashes.add(hash);
-      }
-      pages[doc.id] = { name: doc.name, hashes: [...hashes] };
+      pages[doc.id] = { name: doc.name, hashes: [] };
+      pendingPages.push({ doc, relativePath });
     } catch (error) { throw Error(relativePath + ' 图片核验失败 ' + error); }
+  }
+  // Each lane owns one hidden window. Drain in-flight frames before closing on error.
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(3, pendingPages.length) }, async (_, lane) => {
+    while (cursor < pendingPages.length) {
+      const { doc, relativePath } = pendingPages[cursor++];
+      try {
+        const hashes = new Set<string>();
+        for (const { png } of await render(doc, assets, workspace, 'eggy', lane)) {
+          const data = png.split(',')[1] ?? '';
+          const bytes = Buffer.from(data, 'base64');
+          if (!png.startsWith('data:image/png;base64,iVBORw0KGgo') || bytes.length > 8 * 1024 * 1024 || bytes.toString('base64') !== data)
+            throw Error('PNG 无效或超过 8 MiB');
+          const hash = createHash('sha256').update(bytes).digest('hex');
+          images[hash] = data;
+          hashes.add(hash);
+        }
+        pages[doc.id].hashes = [...hashes];
+      } catch (error) {
+        cursor = pendingPages.length;
+        throw Error(relativePath + ' 图片核验失败 ' + error);
+      }
+    }
+  });
+  for (const result of await Promise.allSettled(workers)) {
+    if (result.status === 'rejected') throw result.reason;
   }
   return { resourcePages: pages, workspaceReferences: [...references] };
 }

@@ -77,8 +77,9 @@ try {
   await field('节点名称').fill('Edited');
   await field('节点名称').press('Tab');
   await page.getByRole('button', { name: '解除原图绑定' }).waitFor();
-  await button('导出到蛋仔').click();
-  await page.getByText(/请升级 Kit 以支持 CUIView v1/).waitFor();
+  await button('导出').click();
+  await button('开始导出（1）').click();
+  await page.locator('.eggy-body').getByText(/请升级 Kit 以支持 CUIView v1/).waitFor();
   assert.equal(await button('导出 UI 和脚本').isEnabled(), false);
   await button('关闭').click();
   assert.equal((await calls()).filter(call => call.action === 'export').length, 0);
@@ -111,8 +112,10 @@ try {
       ? Response.json({ projectId: 'kit', mapId: '2', pid: 3, mapName: '测试', skinAttributes: 1, nativeSkin: 1, overwrite: 1, viewProtocol: 1 })
       : previous(url, options);
   });
-  await button('导出到蛋仔').click();
-  await page.getByText(/Edited.*缺少原图/).waitFor();
+  await button('导出').click();
+  await button('开始导出（1）').click();
+  await page.locator('.eggy-body').getByText(/Edited.*缺少原图/).waitFor();
+  await page.locator('.export-lines [data-level="错误"]').getByText(/Edited.*缺少原图/).waitFor();
   assert.equal(await button('导出 UI 和脚本').isEnabled(), false);
   await button('关闭').click();
   console.log('Eggy export smoke passed');

@@ -1,3 +1,4 @@
+import { MiniExportDialog } from './editor/MiniExportDialog';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { allNodes } from './shared/uiDocument';
 import { AlertTriangle, ArrowLeft, Clock3, Folder, FolderOpen, FolderPlus, Layers3, Palette, Settings, Trash2, Play, Square, RotateCcw, Eye, EyeOff, Monitor, Smartphone } from 'lucide-react';
@@ -265,10 +266,10 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
           <button disabled={editor.busy || !history.canRedo} title={history.redoLabel ?? undefined} onClick={history.redo}>重做 <span>Ctrl+Y / Ctrl+Shift+Z</span></button>
         </div>
       </details>
-      <BatchExportMenu key={project.path} editor={editor} />
     </header>
     {creatingInterface && <NewInterfaceDialog mini={project.manifest.mode !== 'roblox'} onCancel={() => setCreatingInterface(false)} onCreate={name => { setCreatingInterface(false); void editor.newDocument(name); }} />}
     {savingTemplate && <SaveDocumentDialog editor={editor} onClose={() => setSavingTemplate(false)} />}
+    {importing && project.manifest.mode === 'mini' && <MiniExportDialog editor={editor} onClose={() => setImporting(false)} />}
     {importing && !editor.runtime.active && project.manifest.mode === 'eggy' && <EggyExportDialog editor={editor} onClose={() => setImporting(false)} />}
     {importing && !editor.runtime.active && project.manifest.mode === 'roblox' && <RobloxImportDialog document={editor.document} imageAssets={editor.imageAssets}
       saveAssetId={async (id, robloxId) => { await editor.configureImageRobloxId(id, robloxId); }}
@@ -309,7 +310,10 @@ function Workspace({ project, onBack }: { project: Project; onBack: () => void }
               <button title="隐藏当前界面，保留运行状态" disabled={!editor.runtime.ready} onClick={() => void editor.runtime.hide()}><EyeOff size={12} aria-hidden="true" />隐藏</button>
             </div>
           </div>}
-          {!editor.runtime.active && <button className="runtime-import" disabled={!editor.hasDocument || editor.busy} onClick={() => project.manifest.mode === 'mini' ? void editor.exportMini() : setImporting(true)}>{project.manifest.mode === 'eggy' ? '导出到蛋仔' : '导出'}</button>}
+          <BatchExportMenu editor={editor} onCurrent={() => {
+            setImporting(true);
+            if (project.manifest.mode === 'mini') void editor.exportMini();
+          }} />
         </div>
         {editor.location?.library === 'templates' && <div className="template-editing-banner" role="status" title={editor.path ?? undefined}>编辑模板 · {editor.location.relativePath}{editor.dirty ? ' · 未保存' : ''}</div>}
         <nav className="workspace-tabs" aria-label="工作区页签">{(['design', 'source', 'integration'] as const).map((tab, index) => <button key={tab} aria-pressed={workspaceTab === tab} disabled={!editor.hasDocument} onClick={() => setWorkspaceTab(tab)}>{['界面', '交互脚本', '接入脚本'][index]}</button>)}</nav>

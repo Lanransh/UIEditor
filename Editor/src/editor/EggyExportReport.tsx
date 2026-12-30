@@ -12,11 +12,16 @@ const stages: Record<string, string> = {
 const kinds: Record<string, string> = { add: '新增', replace: '替换', same: '未变化', unbind: '解绑' };
 const imageStates = { unknown: '待核对上传回执', pending: '已取得 ID，等待核验', verified: '图片已核验', rejected: '上传被拒绝' };
 
+const countedStep = /(?:^| · )(上传图片|创建节点|清理工作区未引用图片) (\d+)\/(\d+)/;
+export function eggyStepLabel(step: string, fallback: string) {
+  return step.match(countedStep)?.[1] ?? stages[step.split(' · ').at(-1) ?? '']
+    ?? (step.startsWith('delete:') ? '回收旧图' : fallback);
+}
+
 // Kit reports counts for the current step only. Other steps have no known duration.
 function Progress({ step = '', fallback }: { step?: string; fallback: string }) {
-  const match = step.match(/(?:^| · )(上传图片|创建节点|清理工作区未引用图片) (\d+)\/(\d+)/);
-  const stage = stages[step.split(' · ').at(-1) ?? ''];
-  const label = match?.[1] ?? stage ?? (step.startsWith('delete:') ? '回收旧图' : fallback);
+  const match = step.match(countedStep);
+  const label = eggyStepLabel(step, fallback);
   const total = Number(match?.[3]);
   const done = Number(match?.[2]);
   const counted = total > 0 && done <= total;
@@ -29,6 +34,10 @@ function Progress({ step = '', fallback }: { step?: string; fallback: string }) 
 }
 
 const timing = / · 本次执行 \d+ ms · 恢复 \d+ 次 · 累计画布调用 \d+ 次 · 最长创建批次 \d+ ms/;
+
+export function eggyDisplayMessage(message: string) {
+  return message.replace(timing, '').replace(/ \[string "MCP_EVAL"\]:\d+: /g, ' ');
+}
 
 export function RepairDetails({ task, plan, documents }: Report & { documents: UIDocument[] }) {
   const summary = repairSummary(plan);
@@ -95,7 +104,7 @@ export function ExportReport({ task, plan, preview, busy, connected, preparing }
     {(running || task?.state === 'unknown') && <p>取消等待不会撤销已开始的写入。</p>}
     {warnings.length > 0 && <section className="eggy-warning">
       <strong>注意事项（{warnings.length}）</strong>
-      {warnings.map((warning, index) => <p key={index}>{warning.replace(/ \[string "MCP_EVAL"\]:\d+: /g, ' ')}</p>)}
+      {warnings.map((warning, index) => <p key={index}>{eggyDisplayMessage(warning)}</p>)}
     </section>}
     {metrics && <section>
       <strong>图片处理计划</strong>

@@ -1,10 +1,11 @@
+import { CurrentExport } from './ExportConsole';
 import { useEffect, useRef, useState } from 'react';
 import { legacyImages, type EggyTarget, type EggyTask, type EggyRequest, type ImageGroup } from '../shared/eggyExport';
 import { bindGroup, canResumeEggy, connectEggy, deliveryPlan, imageRequest, planBatch, retirementMessage, sendEggy, taskMessage, verifyReopened } from './eggyDelivery';
 import type { DocumentEditor } from './useDocumentEditor';
 import { UploadModal } from './ImageUploadDialog';
 import { MissingImages } from './RobloxImportDialog';
-import { ExportReport, ExportDetails, RepairDetails } from './EggyExportReport';
+import { ExportReport, ExportDetails, RepairDetails, eggyStepLabel, eggyDisplayMessage } from './EggyExportReport';
 
 type Props = { editor: DocumentEditor; onClose(): void };
 type Delivery = { request: EggyRequest; task: EggyTask; revision?: number; oldSnapshot?: boolean };
@@ -196,12 +197,16 @@ export function EggyExportDialog({ editor, onClose }: Props) {
   }, [task, target, busy, d.error]);
   const missing = !task && !target?.overwrite && plan ? plan.missing : [];
   const details = task?.plan ?? preview?.plan;
-  const dialogBody = useRef<HTMLDivElement>(null);
-  useEffect(() => { dialogBody.current?.scrollTo(0, 0); }, [task?.state, d.error, verification]);
-  return <dialog ref={d.dialog} className="new-interface-dialog roblox-import-dialog eggy-export" aria-label="导出到蛋仔"
+  return <dialog ref={d.dialog} className="new-interface-dialog roblox-import-dialog eggy-export export-window" aria-label="导出到蛋仔"
     onCancel={event => { event.preventDefault(); if (!busy && !uploads) onClose(); }}>
     <h2>导出到蛋仔 · {editor.document.name}</h2>
-    <div className="eggy-body" ref={dialogBody}>
+    <CurrentExport name={editor.document.name} warnings={[...(plan?.warnings ?? []), ...Object.values(task?.warnings ?? preview?.warnings ?? {}).map(eggyDisplayMessage)]}
+      stage={verification ? '保存核验' : task ? eggyStepLabel(task.step ?? '', '平台回执') : preview ? '提交界面' : target ? '界面与皮肤预检' : '连接地图'}
+      level={d.error || problem || task?.state === 'failed' || task?.state === 'saveFailed' ? '错误'
+        : task?.state === 'unknown' || task?.phase === 'waitingSave' ? '警告' : task?.state === 'success' ? '成功' : '信息'}
+      message={d.error || problem || verification || (task && eggyDisplayMessage([task.step, task.message].filter(Boolean).join(' · ') || taskMessage(task))) || preparing ||
+        (plan ? '当前界面预检完成' : target ? '检查 ' + target.mapName : '正在连接地图')}>
+    <div className="eggy-body">
       {target && <div className="eggy-map">{editor.projectName} · {target.mapName}</div>}
       {target && !uploads && <small>以 UIEditor 设计覆盖关联画布和生成脚本。没有记录时自动覆盖唯一同名画布，多个同名时需选择。重建会更换画布和节点 ID。</small>}
       {d.error && <p role="alert">{d.error}</p>}
@@ -250,6 +255,7 @@ export function EggyExportDialog({ editor, onClose }: Props) {
           nodePaths: group.uses.map(use => use.path) }))}
         onUpload={i => setUploads([missing[i]])} onAll={() => setUploads(missing)}>{d.reconnect}</MissingImages> : null}
     </div>
+    </CurrentExport>
     {!missing.length &&
       <div className="new-interface-actions">{d.reconnect}
         {task?.canRestore && target && <button disabled={busy} onClick={() => d.run(async () => {

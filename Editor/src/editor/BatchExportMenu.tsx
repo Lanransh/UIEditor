@@ -1,5 +1,7 @@
+import { createPortal } from 'react-dom';
+import { ExportConsole, useExportLog } from './ExportConsole';
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Circle, Download, LoaderCircle, RefreshCw, X } from 'lucide-react';
+import { Check, Circle, LoaderCircle, RefreshCw, X } from 'lucide-react';
 import type { DocumentAsset } from '../shared/documents';
 import { documentLocation } from '../shared/documents';
 import { findUnconfiguredRobloxImages } from '../shared/robloxImport';
@@ -8,7 +10,7 @@ import { createBatchExportSnapshot, runSequentialExport } from './batchExport';
 import type { DocumentEditor } from './useDocumentEditor';
 import { legacyImages, type EggyTarget, type EggyTask } from '../shared/eggyExport';
 import { canResumeEggy, canvasReplacement, connectEggy, deliveryPlan, EggyBatchDelivery, planBatch, retirementMessage, sendEggy, taskMessage } from './eggyDelivery';
-import { RepairDetails } from './EggyExportReport';
+import { RepairDetails, eggyStepLabel } from './EggyExportReport';
 import type { BatchTask } from './batchExport';
 import { snapshotFontSizes } from './text';
 import type { UIDocument } from '../shared/uiDocument';
@@ -31,18 +33,23 @@ function StatusIcon({ status }: { status: BatchExportStatus }) {
   return <LoaderCircle className="batch-export-spinner" size={13} aria-hidden="true" />;
 }
 
-export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
+export function BatchExportMenu({ editor, onCurrent }: { editor: DocumentEditor; onCurrent(): void }) {
   const eggy = editor.strategy.mode === 'eggy';
   const mini = editor.strategy.mode === 'mini';
   const original = useRef<EggyTarget | undefined>(undefined);
   const known = useRef(new Map<string, string>());
   const delivery = useRef(new EggyBatchDelivery());
-  const trigger = useRef<HTMLButtonElement>(null);
+  const pageStages = useRef(new Map<string, string>());
   const [open, setOpen] = useState(false);
+  const history = useExportLog();
+  const [search, setSearch] = useState('');
+  const panel = useRef<HTMLDialogElement>(null);
+  useEffect(() => { if (open) panel.current?.showModal(); }, [open]);
   const running = useRef(false);
   const mounted = useRef(false);
   const controller = useRef<AbortController | null>(null);
-  const initialized = useRef(false);
+  const current = editor.hasDocument && !(mini && editor.document.name.toLowerCase() === 'mainui')
+    ? editor.path ?? 'current:' + editor.document.id : null;
   const [assets, setAssets] = useState<DocumentAsset[]>([]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [queue, setQueue] = useState<BatchExportItem[]>([]);
@@ -52,13 +59,17 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
   const [controlling, setControlling] = useState(false);
   const [targetId, setTargetId] = useState('');
   const [error, setError] = useState('');
+  useEffect(() => { if (error) history.log('导出异常', error, '错误'); }, [error]);
+  const currentPath = queue.find(item => ['loading', 'submitting', 'waiting'].includes(item.status))?.path;
+  useEffect(() => {
+    panel.current?.querySelector('.batch-export-item:is(.loading,.submitting,.waiting)')?.scrollIntoView({ block: 'nearest' });
+  }, [currentPath, open]);
   const [revision, setRevision] = useState(0);
   const [legacy, setLegacy] = useState<string[]>();
   const [summary, setSummary] = useState<EggyTask>();
   const priorTaskId = useRef<string | undefined>(undefined);
   const [scanning, setScanning] = useState(false);
   async function scanLegacy() {
-    trigger.current?.focus();
     setScanning(true);
     try {
       const rows: string[] = [];
@@ -78,22 +89,20 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
   }, []);
 
   useEffect(() => {
+    if (!open) return;
     let cancelled = false;
     setLoading(true);
     setLegacy(undefined);
     void window.documents.listAssets('project').then(result => {
       if (cancelled) return;
       if (!result.ok) { setError(result.error); return; }
-      const available = mini ? result.value.filter(a => a.name.toLowerCase() !== 'mainui') : result.value;
-      const paths = new Set(available.map(asset => asset.path));
-      const initialPath = initialized.current ? null : editor.path;
+      const saved = mini ? result.value.filter(a => a.name.toLowerCase() !== 'mainui') : result.value;
+      const currentFile = current?.replaceAll('\\', '/').toLowerCase();
+      const available = saved.map(asset => current && asset.path.replaceAll('\\', '/').toLowerCase() === currentFile
+        ? { ...asset, path: current } : asset);
       setAssets(available);
-      setSelected(current => {
-        const next = new Set([...current].filter(path => paths.has(path)));
-        if (initialPath && paths.has(initialPath)) next.add(initialPath);
-        return next;
-      });
-      initialized.current = true;
+      const paths = new Set(available.map(asset => asset.path));
+      setSelected(previous => new Set([...previous].filter(path => path === current || paths.has(path))));
       setError('');
     }).catch(cause => {
       if (!cancelled) setError(cause instanceof Error ? cause.message : '无法读取项目UI。');
@@ -101,19 +110,39 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
       if (!cancelled) setLoading(false);
     });
     return () => { cancelled = true; };
-  }, [editor.path, editor.documentAssetRevision, revision]);
+  }, [open, current, editor.documentAssetRevision, revision]);
 
-  const chosen = assets.filter(asset => selected.has(asset.path));
+  useEffect(() => {
+    if (open && !loading && !running.current) {
+      panel.current?.querySelector('.batch-export-item.selected')?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [open, loading]);
+
+  const draft = current && !assets.some(asset => asset.path === current)
+    ? { name: editor.document.name, path: current } : null;
+  const pages = draft ? [draft, ...assets] : assets;
+  const visible = pages.filter(asset => asset.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const chosen = pages.filter(asset => selected.has(asset.path));
+  const onlyCurrent = chosen.length === 1 && chosen[0].path === current;
   const completed = queue.filter(item => item.status === 'succeeded' || item.status === 'failed').length;
   const succeeded = queue.filter(item => item.status === 'succeeded').length;
   const failed = queue.filter(item => item.status === 'failed').length;
-  const allSelected = assets.length > 0 && chosen.length === assets.length;
+  const allSelected = assets.length > 0 && assets.every(asset => selected.has(asset.path));
   const busy = active || controlling || editor.busy || scanning;
   const pending = queue.find(item => item.status === 'stopped' || item.status === 'uncertain');
 
+  function openSelection() {
+    setSearch('');
+    setLoading(true);
+    if (!busy && !pending) setSelected(new Set(current ? [current] : []));
+    setOpen(true);
+  }
+
   function toggle(path: string) {
     setSelected(current => {
+      if (draft?.path === path) return new Set(current.has(path) ? [] : [path]);
       const next = new Set(current);
+      if (draft) next.delete(draft.path);
       if (next.has(path)) next.delete(path); else next.add(path);
       return next;
     });
@@ -124,7 +153,16 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
   }
 
   function updateItem(updated: BatchExportItem) {
-    if (mounted.current) setQueue(current => current.map(item => item.path === updated.path ? updated : item));
+    if (!mounted.current) return;
+    const { status, message, warnings } = updated;
+    const stage = status === 'failed' || status === 'uncertain' ? pageStages.current.get(updated.path) ?? '导出结果'
+      : status === 'loading' || status === 'queued' ? '收集界面与资源'
+      : status === 'waiting' ? '等待回执' : status === 'submitting' ? '写入界面' : '导出结果';
+    pageStages.current.set(updated.path, stage);
+    history.log(stage, message, status === 'failed' ? '错误' : status === 'succeeded' ? '成功'
+      : ['stopped', 'uncertain', 'skipped'].includes(status) || message.includes('查询回执失败') ? '警告' : '信息', updated);
+    if (warnings?.length && ['failed', 'succeeded'].includes(status)) history.log('导出提示', warnings.join('\n'), '警告', updated);
+    setQueue(current => current.map(item => item.path === updated.path ? updated : item));
   }
 
   async function start(resume = false, retry = false, restore = false) {
@@ -134,13 +172,17 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
       ? queue.filter(item => ['stopped', 'uncertain', 'skipped'].includes(item.status))
       : chosen.map(asset => ({ ...asset, status: 'queued', message: '等待导出…' }));
     if (running.current || editor.busy || !batch.length || (!resume && pending)) return;
-    trigger.current?.focus();
     const operation = new AbortController();
     controller.current = operation;
     running.current = true;
     setActive(true);
     setError('');
-    if (!resume) setQueue(batch);
+    if (!resume) {
+      setQueue(batch);
+      history.reset();
+      pageStages.current.clear();
+    }
+    history.log('工作区', (resume ? '继续处理 ' : '已选择 ') + batch.length + ' 个已保存界面');
     try {
       if (mini) {
         await document.fonts.ready;
@@ -196,7 +238,8 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
               try {
                 const result = await window.documents.previewAsset(item.path, 'project');
                 if (!result.ok) throw Error(result.error);
-                const plan = await deliveryPlan(editor.strategy.validate(result.value.document), images, editor.projectId, target);
+                const plan = await deliveryPlan(editor.strategy.validate(result.value.document), images, editor.projectId, target,
+                  undefined, step => history.log('收集界面与资源', step, '信息', item));
                 entries.push({ item: { ...item, document: plan.snapshot, warnings: plan.warnings }, plan });
               } catch (error) {
                 updateItem({ ...item, status: 'failed', message: String(error) });
@@ -204,13 +247,20 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
             }
             if (!entries.length) return;
           }
+          if (!previous) history.log('核对贴图', target.workspaceImages ? '收集全工作区 UI 和皮肤，核对共享贴图' : '核对所选界面成图');
           const next = previous ? undefined : await planBatch(target, entries.map(e => e.plan), signal);
           const items = previous ? batch.filter(item => item.task?.id === previous.id) : entries.map(e => e.item);
-          if (next) setSummary(next.preview);
+          if (next) {
+            setSummary(next.preview);
+            const stats = next.preview.plan?.stats;
+            if (stats) history.log('核对贴图', `去重后 ${stats.unique} 张，复用 ${stats.reused} 张，计划上传 ${stats.added + stats.replaced} 张`);
+          }
           if (next) priorTaskId.current = next.request.action === 'resume' && !next.preview.autoResume ? next.request.taskId : undefined;
           const taskId = previous?.id ?? next!.request.taskId;
           const show = (result: EggyTask) => {
             setSummary(result);
+            if (result.step) history.log(eggyStepLabel(result.step, '平台同步'), result.step);
+            if (result.warnings && result.state !== 'running') history.log('平台提示', Object.values(result.warnings).join('\n'), '警告');
             for (const item of items) {
               const id = item.document?.id ?? '';
               const task = batchTask(result, item.name, id);
@@ -292,6 +342,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
       if (!mounted.current) return;
       const message = cause instanceof Error ? cause.message : String(cause);
       if (!operation.signal.aborted) setError(message);
+      else history.log('队列', message, '警告');
       const paths = new Set(batch.map(item => item.path));
       setQueue(current => current.map(item => paths.has(item.path) && !(eggy && resume && item.task)
         && (item.status === 'queued' || item.status === 'loading' || item.status === 'submitting')
@@ -303,14 +354,13 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
   }
 
   function stop() {
-    trigger.current?.focus();
+    history.log('队列', '正在停止队列', '警告');
     setStopping(true);
     controller.current?.abort();
   }
 
   async function cancelTask() {
     if (running.current || !pending?.task) return;
-    trigger.current?.focus();
     running.current = true; setControlling(true); setError('');
     try {
       const result = await window.toolkit.task(targetId, pending.task.id, 'cancel');
@@ -328,68 +378,63 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
     }
   }
 
-  return <div className="workspace-menu batch-export-menu" onBlur={event => {
-    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-  }} onKeyDown={event => {
-    if (event.key === 'Escape') {
-      setOpen(false);
-      trigger.current?.focus();
-    }
-  }}>
-    <button type="button" ref={trigger} className="batch-export-trigger" aria-label="批量导出"
-      aria-expanded={open} onClick={() => setOpen(value => !value)}>
-      <Download size={14} aria-hidden="true" />
-      批量导出
-      {active ? <span className="batch-export-pill">{completed}/{queue.length}</span>
-        : selected.size > 0 ? <span className="batch-export-pill">{selected.size}</span> : null}
-      <ChevronDown className="batch-export-chevron" size={13} aria-hidden="true" />
-    </button>
-    {open && <section className="batch-export-panel" role="region" aria-label="多选导出项目UI">
+  return <>
+    {!editor.runtime.active && <button className="runtime-import" aria-expanded={open} disabled={editor.busy}
+      onClick={openSelection}>导出</button>}
+    {open && createPortal(<dialog ref={panel} className="export-window" aria-label="选择导出界面" onCancel={() => setOpen(false)}>
+      <section className="batch-export-panel" role="region" aria-label="多选导出项目UI">
       <header className="batch-export-header">
         <div>
-          <strong>多选导出</strong>
-          <span>按顺序导出项目UI的已保存版本</span>
-          {eggy && <small>导出会覆盖关联画布和生成脚本，并上传缺少地址的皮肤成图。没有记录时自动覆盖唯一同名画布，多个同名时需选择。重建会更换画布和节点 ID。{original.current && retirementMessage(original.current)}</small>}
-          {eggy && summary?.phase === 'waitingSave' && original.current?.saveVerification === 'reopen'
-            && <small>保存并重开 SE 后，在“导出到蛋仔”中核验重开地图。</small>}
-          {eggy && targetId && <small>{targetId}</small>}
+          <strong>导出 UI · {eggy ? '蛋仔 SE' : mini ? 'MiniStudio' : 'Roblox'}</strong>
+          <span>{onlyCurrent && !active && !pending ? '导出当前编辑内容' : '按顺序导出所选项目 UI 的已保存版本'}</span>
         </div>
         <button type="button" className="batch-export-refresh" title="刷新项目UI列表" aria-label="刷新项目UI列表"
-          disabled={active || loading} onClick={() => { trigger.current?.focus(); setRevision(value => value + 1); }}>
+          disabled={active || loading} onClick={() => { setRevision(value => value + 1); }}>
           <RefreshCw size={14} aria-hidden="true" />
         </button>
+        <button className="batch-export-refresh" aria-label="关闭导出窗口" onClick={() => setOpen(false)}><X size={14} /></button>
       </header>
-      <div className="batch-export-selection">
-        {eggy && <button disabled={loading || busy} onClick={() => void scanLegacy()}>{scanning ? '检查中…' : '检查旧图片'}</button>}
-        <span>{loading ? '正在读取项目UI…' : `${assets.length} 个项目UI`}</span>
-        <button type="button" disabled={active || loading || assets.length === 0} onClick={toggleAll}>{allSelected ? '清空' : '全选'}</button>
-      </div>
-      <div className="batch-export-list" role="list" aria-label="项目UI列表">
-        {eggy && legacy && <div className="property-note" role="status">
-          {legacy.length ? '旧 Stud、官方图、仅线上地址及读取问题' : '未发现旧图片或读取问题'}
-          {legacy.map((label, i) => <p key={i}>{label}</p>)}
-        </div>}
-        {assets.map(asset => {
-          const item = queue.find(entry => entry.path === asset.path);
-          const location = documentLocation(editor.projectPath, asset.path);
-          const checked = active ? queue.some(entry => entry.path === asset.path) : selected.has(asset.path);
-          return <label key={asset.path} className={`batch-export-item${checked ? ' selected' : ''}${item ? ` ${item.status}` : ''}`}>
-            <input type="checkbox" checked={checked} disabled={busy} onChange={() => toggle(asset.path)} />
-            <span className="batch-export-check"><Check size={12} aria-hidden="true" /></span>
-            <span className="batch-export-copy">
-              <strong title={asset.name}>{asset.name}</strong>
-              <small title={asset.path}>{location?.relativePath ?? asset.name}</small>
-              {(mini || eggy) && item?.message && <small className="batch-export-message" title={item.message}>{item.message}</small>}
-              {!!item?.warnings?.length && <small className="batch-export-warning" title={item.warnings.join('\n')}>警告（{item.warnings.length}）{item.warnings.join('、')}</small>}
-            </span>
-            {item ? <span className={`batch-export-status ${item.status}`} title={item.message}>
-              <StatusIcon status={item.status} />
-              {eggy && item.status === 'waiting' ? '等待回执' : eggy && item.status === 'succeeded' && summary?.phase === 'waitingSave' ? '待保存' : statusText[item.status]}
-            </span> : <span className={`batch-export-status ${checked ? 'queued' : 'muted'}`}><Circle size={10} aria-hidden="true" />{checked ? '已选择' : '未选择'}</span>}
-          </label>;
-        })}
-        {!loading && assets.length === 0 && <p className="batch-export-empty">还没有项目UI。先保存当前界面，或在“文件”菜单中选择“保存为项目UI”。</p>}
-      </div>
+      <ExportConsole history={history} pages={<>
+        <input type="search" placeholder="搜索界面…" aria-label="搜索界面" value={search} onChange={event => setSearch(event.target.value)} />
+        <div className="batch-export-selection">
+          {eggy && <button disabled={loading || busy} onClick={() => void scanLegacy()}>{scanning ? '检查中…' : '检查旧图片'}</button>}
+          <span>{loading ? '正在读取项目UI…' : `${assets.length} 个项目UI`}</span>
+          <button type="button" disabled={active || loading || assets.length === 0} onClick={toggleAll}>{allSelected ? '清空' : draft ? '全选已保存' : '全选'}</button>
+        </div>
+        <div className="batch-export-list" role="list" aria-label="项目UI列表">
+          {eggy && legacy && <div className="property-note" role="status">
+            {legacy.length ? '旧 Stud、官方图、仅线上地址及读取问题' : '未发现旧图片或读取问题'}
+            {legacy.map((label, i) => <p key={i}>{label}</p>)}
+          </div>}
+          {visible.map(asset => {
+            const item = queue.find(entry => entry.path === asset.path);
+            const location = documentLocation(editor.projectPath, asset.path);
+            const isCurrent = current === asset.path;
+            const checked = active ? queue.some(entry => entry.path === asset.path) : selected.has(asset.path);
+            return <div key={asset.path} className={`batch-export-item${checked ? ' selected' : ''}${item ? ` ${item.status}` : ''}`}>
+              <label><input type="checkbox" aria-label={asset.name} checked={checked} disabled={busy} onChange={() => toggle(asset.path)} />
+              <span className="batch-export-check"><Check size={12} aria-hidden="true" /></span></label>
+              <button className="batch-export-copy" aria-pressed={history.path === asset.path} onClick={() => item ? history.selectPage(history.path === asset.path ? '' : asset.path) : !busy && toggle(asset.path)}>
+                <strong title={asset.name}>{asset.name}</strong>
+                <small title={asset.path}>{isCurrent && '当前 · '}{asset === draft ? '仅单独导出' : location?.relativePath ?? asset.name}</small>
+                {(mini || eggy) && item?.message && <small className="batch-export-message" title={item.message}>{item.message}</small>}
+                {!!item?.warnings?.length && <small className="batch-export-warning" title={item.warnings.join('\n')}>警告（{item.warnings.length}）{item.warnings.join('、')}</small>}
+              </button>
+              {item ? <span className={`batch-export-status ${item.status}`} title={item.message}>
+                <StatusIcon status={item.status} />
+                {eggy && item.status === 'waiting' ? '等待回执' : eggy && item.status === 'succeeded' && summary?.phase === 'waitingSave' ? '待保存' : statusText[item.status]}
+              </span> : <span className={`batch-export-status ${checked ? 'queued' : 'muted'}`}><Circle size={10} aria-hidden="true" />{checked ? '已选择' : '未选择'}</span>}
+            </div>;
+          })}
+          {!!pages.length && !visible.length && <p className="batch-export-empty">没有匹配的界面</p>}
+          {!loading && pages.length === 0 && <p className="batch-export-empty">还没有项目UI。先保存当前界面，或在“文件”菜单中选择“保存为项目UI”。</p>}
+        </div>
+      </>}>
+      {!queue.length && <p>{onlyCurrent ? '已选择当前界面，开始后进入平台导出流程。' : '批量导出读取已保存版本，不包含未保存修改。'}</p>}
+      {eggy && <small>导出会覆盖关联画布和生成脚本，并上传缺少地址的皮肤成图。没有记录时自动覆盖唯一同名画布，多个同名时需选择。重建会更换画布和节点 ID。{original.current && retirementMessage(original.current)}</small>}
+      {eggy && summary?.phase === 'waitingSave' && original.current?.saveVerification === 'reopen'
+        && <small>保存并重开 SE 后，在“导出到蛋仔”中核验重开地图。</small>}
+      {eggy && targetId && <small>{targetId}</small>}
       {error && <div className="batch-export-error" role="alert">{error}</div>}
       {eggy && summary?.plan && <details><summary>整批图片统计与保护原因</summary>
         <small>{Object.keys(summary.results ?? {}).map(id => canvasReplacement(summary, id)).filter(Boolean).join(' ')}</small>
@@ -402,6 +447,7 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
         {mini ? <small>已完成的界面将保留。</small> : pending.task ? <small>目标：{targetId} · 任务：{pending.task.id}</small>
           : <small>重试当前项会使用原快照恢复任务；确认当前项结束后才会继续。</small>}
       </div>}
+      </ExportConsole>
       {queue.length > 0 && <div className="batch-export-progress">
         <div><span>{active ? `正在导出 ${Math.min(completed + 1, queue.length)} / ${queue.length}` : `${pending ? '队列已暂停' : queue.some(item => item.status === 'skipped') ? '队列已停止' : '本轮完成'} · ${succeeded} 成功${failed ? ` · ${failed} 失败` : ''}`}</span>
           <strong>{queue.find(item => ['loading', 'submitting', 'waiting'].includes(item.status))?.message ?? (active ? '准备下一项…' : '')}</strong></div>
@@ -421,11 +467,15 @@ export function BatchExportMenu({ editor }: { editor: DocumentEditor }) {
               {!eggy && pending.task && <button type="button" disabled={busy} onClick={() => void cancelTask()}>取消当前任务</button>}
               <button type="button" className="batch-export-start" disabled={busy} onClick={() => void start(true)}>{eggy && original.current?.overwrite && pending.task
                 ? canResumeEggy(summary) ? '重新核验并继续' : '继续查询' : mini || pending.task ? '继续队列' : '重试当前项'}</button>
-            </> : <button type="button" className="batch-export-start" disabled={busy || loading || chosen.length === 0} onClick={() => void start()}>
+            </> : <button type="button" className="batch-export-start" disabled={busy || loading || chosen.length === 0} onClick={() => {
+              if (!onlyCurrent) return void start();
+              setOpen(false);
+              onCurrent();
+            }}>
               {`开始导出${chosen.length ? `（${chosen.length}）` : ''}`}
             </button>}
         </div>
       </footer>
-    </section>}
-  </div>;
+    </section></dialog>, document.body)}
+  </>;
 }

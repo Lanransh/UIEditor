@@ -908,7 +908,17 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       return true;
     });
     handle('eggy:receipts', target => skinReceipts(runtime, eggyWorkspace(), target as import('../src/shared/eggyExport').EggyTarget));
-    handle('eggy:send', request => eggySend(eggyWorkspace(), imageStore(), request as import('../src/shared/eggyExport').EggyRequest, runtime, renderBindings));
+    handle('eggy:send', async request => {
+      const batches: SkinBatch[] = [];
+      let library: ReturnType<typeof skinLibrary> | undefined;
+      try {
+        return await eggySend(eggyWorkspace(), imageStore(), request as import('../src/shared/eggyExport').EggyRequest, runtime,
+          (doc, assets, workspace, mode, lane) => renderBindings(doc, assets, workspace, mode, batches[lane] ??= {},
+            doc.skinDrafts?.length ? undefined : library ??= skinLibrary(workspace)));
+      } finally {
+        batches.forEach(closeBatch);
+      }
+    });
     handle('project:check-mini', async input => {
       const project = requireProject(), value = input as { document: unknown; projectId: string };
       if (project.manifest.mode !== 'mini' || project.manifest.id !== value.projectId) throw Error('Mini 工程已切换。');
@@ -948,19 +958,21 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       return { path, warnings };
     });
     handle('images:skins', async input => currentLibrary(input as UIDocument['skinDrafts']));
-    async function renderBindings(input: unknown, snapshot?: ImageAsset[], referenceWorkspace?: string, sourceMode?: string) {
+    async function renderBindings(input: unknown, snapshot?: ImageAsset[], referenceWorkspace?: string, sourceMode?: string,
+      sharedBatch?: SkinBatch, sharedLibrary?: ReturnType<typeof skinLibrary>) {
       const mode = referenceWorkspace ? (sourceMode==='mini'?'mini':'eggy') : requireProject().manifest.mode;
       const document = projectStrategy(mode).validate(input);
       const result: SkinRender[] = [];
       const skins = hasSkins(document);
       if (!skins && !document.root.imageResources?.length && !allNodes(document.root).some(n => n.assetBindings)) return result;
       const workspace = referenceWorkspace ?? skinWorkspace();
-      const library = skins || mode === 'eggy' ? await skinLibrary(workspace, document.skinDrafts, false, undefined, mode === 'mini' ? 'mini' : 'eggy') : { entries: [] };
+      const library = sharedLibrary ? await sharedLibrary : skins || mode === 'eggy'
+        ? await skinLibrary(workspace, document.skinDrafts, false, undefined, mode === 'mini' ? 'mini' : 'eggy') : { entries: [] };
       const { entries } = library;
       checkReferences(document.root, entries.map(e => e.skin));
       const assets = snapshot ?? await imageStore().list();
       if (mode === 'eggy') imageKeys(assets, library).checkDocument(document);
-      const batch: SkinBatch = {};
+      const batch: SkinBatch = sharedBatch ?? {};
       const sources = new Map(entries.map(({ skin }) => [skin.id, new Map(skin.images.map(image => [image.id, image.root]))]));
       const cache = new Map<string, string>();
       try {
@@ -1007,7 +1019,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           result.push({node:node.id,key,field,png});
         }
         return result;
-      } finally { closeBatch(batch); }
+      } finally { if (!sharedBatch) closeBatch(batch); }
     }
     handle('images:skin-images', renderBindings);
     handle('images:skin', async input => {
@@ -1042,7 +1054,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       if (!rendered.has(key)) {
         rendered.set(key, url);
         renderedBytes += url.length;
-        while (renderedBytes > 32 * 1024 * 1024 || rendered.size > 128) {
+        while (renderedBytes > 64 * 1024 * 1024 || rendered.size > 512) {
           const oldest = rendered.keys().next().value!;
           renderedBytes -= rendered.get(oldest)!.length;
           rendered.delete(oldest);

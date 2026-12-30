@@ -4,7 +4,7 @@ Mini 的 TextLabel、TextButton 和 TextBox 通过「自动调整大小」设置
 
 画布按文字层模拟 BOTH（1，按内容调整宽高）、HEIGHT（2，固定宽度并换行增高）和 SHRINK（3，保留显式换行，在框内缩小字号），不改写设计框或重排相邻节点。这三种模式导出受字号约束限制的 TextSize，运行时更换 Title 后由 Mini 重新适配。实际字体、换行与缩放以 Studio 为准。
 
-创建 Mini 工程时选择游戏项目根目录，编辑器在其中建立 `UIEditorWorkspace`。点击「导出」一次写入当前界面的节点、贴图、View 和共享 CUIView。节点写入同级的 `StudioNodes/ServiceNodes/StarterGui/<界面名>.json` 和同名子树目录，PNG 和纹理元数据写入 `Assets/UIEditor/<界面名>/`。游戏里其他界面仍可引用原有 Figma 贴图。编辑器同步维护 StarterGui 和子树的 `childrenIndex`，每行格式为 `NodeId;名称`。首次导出遇到已有同名界面或资源目录会提示冲突。重复导出会替换该界面的节点子树和编辑器贴图目录。
+创建 Mini 工程时选择游戏项目根目录，编辑器在其中建立 `UIEditorWorkspace`。点击「导出」，保留默认选中的当前界面，点击「开始导出」后写入当前界面的节点、贴图、View 和共享 CUIView。节点写入同级的 `StudioNodes/ServiceNodes/StarterGui/<界面名>.json` 和同名子树目录，PNG 和纹理元数据写入 `Assets/UIEditor/<界面名>/`。游戏里其他界面仍可引用原有 Figma 贴图。编辑器同步维护 StarterGui 和子树的 `childrenIndex`，每行格式为 `NodeId;名称`。首次导出遇到已有同名界面或资源目录会提示冲突。重复导出会替换该界面的节点子树和编辑器贴图目录。
 
 底图按显式绑定生成。Frame、ImageLabel、ImageButton、TextButton 支持一张工程皮肤底图，绑定键固定为 `base`，省略 field。使用设计布局的最终尺寸向上取整。未绑定节点仅绘制自身，TitleBox 和 CloseBtn 同样保留独立子层。宿主文字独立导出，以 UITextLabel 保存文案、字号、颜色、对齐与已启用的文字描边。带文字的按钮清空自身标题。隐藏节点保留层级和初始 Visible，隐藏模板的图片在独立预览窗口烘焙。布局使用设计画布尺寸计算。旧 ScrollingFrame 带 UIListLayout 或 UIGridLayout 时兼容导出为 UIList，并在结果中提示方向转换。
 

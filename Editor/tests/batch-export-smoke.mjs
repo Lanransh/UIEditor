@@ -31,14 +31,20 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
 
-  const exportButton = page.getByRole('button', { name: '批量导出', exact: true });
+  const exportButton = page.getByRole('button', { name: '导出', exact: true });
   await exportButton.waitFor();
   assert.equal(await page.locator('.batch-export-panel').count(), 0);
+  assert.equal(await page.getByRole('button', { name: '批量导出' }).count(), 0);
   await exportButton.click();
   const panel = page.getByRole('region', { name: '多选导出项目UI', exact: true });
   await panel.waitFor();
   assert.equal(await panel.locator('.batch-export-item').count(), 2);
   assert.equal(await panel.locator('input:checked').count(), 1);
+  const search = panel.getByRole('searchbox');
+  await search.fill('second');
+  assert.equal(await panel.locator('.batch-export-item').count(), 1);
+  await search.clear();
+  assert.equal(await panel.locator('.batch-export-item input:checked').count(), 1);
   await page.screenshot({ path: resolve(output, 'menu-open.png') });
   const fits = await panel.locator('.batch-export-list').evaluate(list => {
     const row = list.firstElementChild.cloneNode(true);
@@ -59,7 +65,26 @@ try {
   await page.keyboard.press('Escape');
   await panel.waitFor({ state: 'detached' });
   assert.equal(await exportButton.getAttribute('aria-expanded'), 'false');
+  await page.getByRole('button', { name: '切换界面' }).click();
   await exportButton.press('Enter');
+  await panel.getByRole('button', { name: '开始导出（1）' }).waitFor();
+  assert.equal(await panel.locator('input:checked').getAttribute('aria-label'), 'SecondUI');
+  await panel.getByRole('button', { name: '开始导出（1）' }).click();
+  await page.locator('output').getByText(/SecondUI/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.batchExportQA.events), []);
+  await page.getByRole('button', { name: '新建草稿' }).click();
+  await exportButton.click();
+  await panel.getByRole('button', { name: '开始导出（1）' }).click();
+  await page.locator('output').getByText('草稿').waitFor();
+  await page.getByRole('button', { name: '关闭界面' }).click();
+  await exportButton.click();
+  await panel.getByText('2 个项目UI').waitFor();
+  assert.equal(await panel.locator('input:checked').count(), 0);
+  assert.ok(await panel.getByRole('button', { name: '开始导出', exact: true }).isDisabled());
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '切换界面' }).click();
+  await exportButton.click();
+  await panel.getByRole('button', { name: '全选' }).click();
   assert.equal(await panel.locator('input:checked').count(), 2);
   await panel.getByRole('button', { name: '开始导出（2）', exact: true }).click();
   try {
@@ -83,6 +108,23 @@ try {
   await panel.getByRole('button', { name: '开始导出（2）', exact: true }).click();
   await panel.getByText('本轮完成 · 1 成功 · 1 失败', { exact: true }).waitFor();
   assert.equal(await panel.locator('.batch-export-status.failed').count(), 1);
+  const lines = panel.locator('.export-lines');
+  await lines.evaluate(el => { el.scrollTop = 0; });
+  await panel.getByRole('button', { name: '回到底部 ↓' }).click();
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.export-lines');
+    return el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop < 6;
+  });
+  await panel.getByRole('button', { name: '错误 1' }).click();
+  assert.match(await lines.innerText(), /FirstUI[\s\S]*Studio 拒绝导入/);
+  assert.doesNotMatch(await lines.innerText(), /SecondUI/);
+  await panel.getByRole('button', { name: /^全部 / }).click();
+  await panel.locator('.batch-export-copy').first().click();
+  assert.doesNotMatch(await lines.innerText(), /SecondUI/);
+  assert.equal(await panel.locator('input:checked').count(), 2);
+  await panel.locator('.export-step').filter({ hasText: '写入界面' }).click();
+  assert.match(await lines.innerText(), /提交到 Toolkit/);
+  assert.doesNotMatch(await lines.innerText(), /拒绝导入/);
   assert.deepEqual(await page.evaluate(() => window.batchExportQA.events), [
     'submit:FirstUI', 'status:FirstUI', 'submit:SecondUI', 'status:SecondUI',
   ]);

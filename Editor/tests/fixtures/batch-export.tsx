@@ -71,7 +71,7 @@ window.toolkit = {
 } as unknown as ToolkitAPI;
 
 const editor = {
-  strategy,
+  strategy, hasDocument: true, runtime: { active: false }, document: first,
   projectPath: 'C:/Project',
   path: 'C:/Project/interfaces/FirstUI.rbxui.json',
   documentAssetRevision: 0,
@@ -82,9 +82,18 @@ const editor = {
 
 function Fixture() {
   const [open, setOpen] = useState(true);
+  const [path, setPath] = useState(editor.path);
+  const [current, setCurrent] = useState('');
   state.unmount = () => setOpen(false);
   return open ? <main className="workspace">
-    <header className="workspace-toolbar"><BatchExportMenu editor={editor} /></header>
+    <header className="runtime-toolbar">
+      <button onClick={() => setPath('C:/Project/interfaces/SecondUI.rbxui.json')}>切换界面</button>
+      <button onClick={() => setPath(null)}>新建草稿</button>
+      <button onClick={() => setPath('')}>关闭界面</button>
+      <BatchExportMenu editor={{ ...editor, hasDocument: path !== '', path, document: documents.get(path ?? '') ?? first }}
+        onCurrent={() => setCurrent(path ?? '草稿')} />
+    </header>
+    <output>{current}</output>
   </main> : <p>已返回 Hub</p>;
 }
 createRoot(document.getElementById('root')!).render(<Fixture />);

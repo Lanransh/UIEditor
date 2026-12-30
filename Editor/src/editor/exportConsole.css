@@ -1,0 +1,59 @@
+dialog.export-window[open], dialog.new-interface-dialog.export-window[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(1160px, 96vw);
+  height: min(710px, 92vh);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  color: #243e3b;
+  background: white;
+  border: 1px solid #cbdad8;
+  border-radius: 12px;
+  box-shadow: 0 18px 56px #19333130;
+  font-size: 13px;
+  text-align: left;
+  white-space: normal;
+}
+.export-window::backdrop { background: #203c3b55; }
+dialog.export-window[open] > h2 { margin: 0; padding: 17px 20px; font-size: 16px; background: #f2faf8; border-bottom: 1px solid #dae6e4; }
+.export-window > .new-interface-actions { flex-wrap: wrap; margin: 0; padding: 14px 18px; border-top: 1px solid #dae6e4; }
+.export-window .batch-export-header > div { flex: 1; }
+.export-columns { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(205px, 23fr) minmax(0, 36fr) minmax(0, 41fr); }
+.export-columns > div, .export-log { min-width: 0; min-height: 0; overflow-wrap: anywhere; }
+.export-pages, .export-log { display: flex; flex-direction: column; overflow: hidden; }
+.export-pages > strong, .export-pages > input { margin: 15px 12px 4px; }
+.export-pages > input { min-width: 0; padding: 7px 10px; border: 1px solid #cedfdd; border-radius: 6px; font-size: 12px; }
+.export-window .batch-export-copy { padding: 0; border: none; background: none; text-align: left; color: inherit; }
+.export-window .batch-export-copy[aria-pressed=true] strong { text-decoration: underline; color: var(--accent); }
+.export-window .batch-export-item { gap: 6px; }
+.export-window .batch-export-selection { flex-wrap: wrap; gap: 4px; }
+.export-current, .export-step { display: block; background: #f2f8f7; border: 1px solid #d7e8e5; border-radius: 7px; padding: 10px; text-align: left; color: #245651; font-size: 13px; }
+.export-current { margin: 10px; overflow: auto; }
+.export-step { width: 100%; margin: 10px 0; }
+.export-step:hover, .export-step[aria-pressed=true] { border-color: var(--accent); }
+.export-step[aria-current=step] { box-shadow: inset 3px 0 var(--accent); }
+.export-steps { padding: 15px; border-inline: 1px solid #dae6e4; overflow: auto; line-height: 1.6; }
+.export-steps small, .export-current small { display: block; color: #546d69; font-size: 12px; }
+.export-step small { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.export-steps .eggy-body { padding: 0; overflow: visible; }
+.export-steps .new-interface-actions { flex-wrap: wrap; }
+.export-log { background: #f8fbfb; }
+.export-log header, .export-filters { display: flex; align-items: center; gap: 5px; padding: 12px 14px 0; }
+.export-log header { justify-content: space-between; }
+.export-filters { flex-wrap: wrap; padding-block: 8px 12px; border-bottom: 1px solid #dae6e4; }
+.export-log button { padding: 4px 8px; font-size: 12px; background: white; color: #45605c; border: 1px solid #d4e1df; border-radius: 5px; }
+.export-log button[aria-pressed=true] { background: #daf1ed; color: #126c66; border-color: #a4d4cd; }
+.export-lines { flex: 1; overflow: auto; padding: 10px 15px; user-select: text; font-size: 12px; line-height: 1.6; }
+.export-lines > div { padding: 7px 0; border-bottom: 1px solid #e5edec; }
+.export-lines > div > div { white-space: pre-wrap; }
+.export-lines time { font: 11px monospace; color: #627975; margin-right: 5px; }
+.export-lines [data-level=错误] { color: #ab342c; }
+.export-lines [data-level=警告] { color: #8b5710; }
+.export-lines [data-level=成功] b { color: #15725e; }
+.export-issue { margin-left: 8px; color: #ab342c; font-size: 11px; }
+.export-steps > strong { display: block; position: sticky; top: -15px; background: white; padding: 12px 0 6px; margin-top: -12px; }
+.export-step { scroll-margin-top: 44px; }
+.export-log button { overflow-wrap: anywhere; max-width: 100%; }
+.export-window .batch-export-header, .export-window .batch-export-footer { flex-shrink: 0; }
