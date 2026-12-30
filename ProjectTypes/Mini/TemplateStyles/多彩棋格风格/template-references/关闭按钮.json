@@ -186,7 +186,7 @@
     ]
   },
   "scripts": {
-    "source": "local FX = _G.FX\nlocal View = FX.Class(\"CCloseButtonView\", \"CUIView\")\n\nfunction View:Ctor(owner)\n    View.Super.Ctor(self, owner)\nend\n\nfunction View:BindControls()\n    -- self:TrackConnection(self.Root:WaitForChild(\"CloseBtn\").Click:Connect(function()\n    --     self:EmitUIAction(\"close\")\n    -- end))\nend\n\nfunction View:Render(state)\nend\nreturn View\n",
+    "source": "local FX = _G.FX\nlocal View = FX.Class(\"CCloseButtonView\", \"CUIView\")\n\nfunction View:Ctor(owner)\n    View.Super.Ctor(self, owner)\nend\n\nfunction View:BindControls()\n    -- self:TrackConnection(self.Root:WaitForChild(\"CloseBtn\").Click:Connect(function()\n    --     self:EmitUIAction(\"close\")\n    -- end))\nend\n\nfunction View:Render(state, config)\nend\nreturn View\n",
     "integration": "local FX = _G.FX\nlocal Preview = FX.Class(\"CCloseButtonPreview\", \"CCloseButtonView\")\n\nfunction Preview:Ctor(owner)\n    Preview.Super.Ctor(self, owner)\n    self.Config = {}\n    self.State = {}\nend\n\nfunction Preview:OnUIAction(action, payload)\n    if action == \"close\" then self:Hide() end\nend\nreturn Preview\n"
   }
 }

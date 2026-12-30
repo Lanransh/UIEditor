@@ -62,7 +62,7 @@
 
 [列表模板](../../Editor/src/editor/eggyList.ts) 以 eggyList.templateNodeIds 保存同文档、列表外、有尺寸的隐藏源。previewCounts 按源 ID 记录非负安全整数，未设置时为零。多个列表可共享源。子节点和模板引用组成的图必须无环，删除前需解除所有引用。设计画布按组绘制视口附近的副本，节点树、运行数据和交付快照都不包含副本。已有列表内的行仍按原方式保留。
 
-`uie.runtime.drag` 也支持 down、move、up、cancel。每个画布保留一条手势，后续位移沿用按下时的变换。诊断包含手势、视口、可选场景和列表范围。模拟接入可在返回的预览对象上声明 Scenarios，选择时复制对应 Config、State，调用 RefreshUI。
+`uie.runtime.drag` 也支持 down、move、up、cancel。每个画布保留一条手势，后续位移沿用按下时的变换。诊断包含手势、视口、可选场景和列表范围。CUIView 页面的模拟接入无顶层参数，按类名直接继承页面 View 并返回预览类。宿主调用 New(owner)、OnReady、Show，OnReady 内部完成 BindUIData 和首次刷新。预览实例可声明 Scenarios，选择时复制对应 Config、State，调用 RefreshUI。
 
 `uie.runtime.scroll` 直接定位已开启滚动的 EUIListView，`uie.runtime.drag` 模拟手指沿路径移动。列表按自身及祖先的逆变换将画布位移转换为局部位移，再沿滚动轴计算距离。列表位置保存在预览容器中，不写回界面定义。触摸已派发不保证列表发生位移，应比较 `interaction.lists` 中相应节点的实际 position 和 range。
 
@@ -74,7 +74,7 @@
 
 - [属性定义和布局](../../Editor/src/editor/eggy.ts) 支持上表 16 类节点。根节点只开放 Visible，普通节点以基类属性为起点。设计时新节点放在父级中央。列表和网格按 LayoutOrder 或名称排列，表格按插入顺序排列两级内容，按各列最大宽度和各行最大高度定位，不改变单元格尺寸。
 - [画布](../../Editor/src/editor/EggyPreview.tsx) 用嵌套变换和局部堆叠顺序显示，按绘制面命中，考虑父级旋转、缩放和矩形裁剪。滚动列表支持滚轮和按住拖动。官方纯色色块 11017 用 Color 显示，图片优先使用本地预览，没有预览的其他图片 URI 和特效使用占位，遮罩使用矩形近似，输入框仅展示文本。两种富文本支持 GradientEnabled、GradientAngle 和 GradientColors（预览支持 2 到 8 个不透明颜色），0 度从上到下，90 度从左到右。尚未实现富文本内联标记。尚未模拟资源加载、粒子播放、原生输入法、滚动回弹或全部控件状态。
-- [Lua 宿主](../../Editor/native/eggy.lua) 在独立 Worker 中执行两份脚本。旧版仍传入 root 和交互返回值。新版加传模拟 owner，每次会话独立注册 FX 类，只提供 FShared、FCUICompClass 和 [CUIView](../../Editor/src/shared/eggyView.ts)。新版只允许通过 Clone 增加节点，旧版仍支持 World:CreateUnit。两者均支持列表的 ScrollToItem、ScrollToPercent、GetScrollPercent，以及 EuiManager:GetRootNode / GetDeviceResolution、Vector2.New、非透明 RGB 的 Color.New、节点属性、Parent、GetChildren、FindFirstChild、RemoveFromParent 和四种触摸/点击信号。真实画布路径和就绪时机需要 SE 试玩确认。
+- [Lua 宿主](../../Editor/native/eggy.lua) 在独立 Worker 中执行两份脚本。旧版仍传入 root 和交互返回值。CUIView 页面由宿主向构造函数传入模拟 owner，每次会话独立注册 FX 类，只提供 FShared、FCUICompClass 和 [CUIView](../../Editor/src/shared/eggyView.ts)。新版只允许通过 Clone 增加节点，旧版仍支持 World:CreateUnit。两者均支持列表的 ScrollToItem、ScrollToPercent、GetScrollPercent，以及 EuiManager:GetRootNode / GetDeviceResolution、Vector2.New、非透明 RGB 的 Color.New、节点属性、Parent、GetChildren、FindFirstChild、RemoveFromParent 和四种触摸/点击信号。真实画布路径和就绪时机需要 SE 试玩确认。
 
 新页面声明 CanvasName 和 ComponentName。CUIView 在玩家广播 OnReady 时按名称查找唯一的正式画布，隐藏后绑定控件和数据并首次渲染。业务入口控制显隐和请求。连接由父类回收，页面资源单独登记。详见[展示契约](../../ProjectTypes/Eggy/Docs/presentation-contract.md)。
 - [运行会话](../../Editor/electron/runtime/eggy.ts) 按下时从前往后遍历命中节点，跳过隐藏分支和未启用触摸的节点，遇到吞触即停止。运行输出列出响应节点和吞触结果。移动超过 4 个逻辑像素时，预览抑制点击，可拖动的自由定位节点在父空间内更新位置。4 像素是本地预览阈值，未确认与客户端完全一致。布局管理的位置由布局决定。

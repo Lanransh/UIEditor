@@ -73,7 +73,7 @@
   },
   "scripts": {
     "integration": "local FX = _G.FX\nlocal CCloseButtonUIPreviewCompClass = FX.Class(\"CCloseButtonUIPreviewCompClass\", \"CCloseButtonUIBaseCompClass\")\n\n-- 模拟模板保留按钮，方便重复检查动作。\n-- @param action string 动作名\n-- @param payload table 必要参数\nfunction CCloseButtonUIPreviewCompClass:OnUIAction(action, payload)\n    print(\"Template preview: \" .. action)\nend\n\nreturn CCloseButtonUIPreviewCompClass",
-    "source": "local FX = _G.FX\nlocal FXLoader = FX.Loader\nlocal CCloseButtonUIBaseCompClass = FX.Class(\"CCloseButtonUIBaseCompClass\", \"FCUICompClass\")\n\n-- 独立模板只发出关闭动作，窗口宿主决定关闭范围。\nfunction CCloseButtonUIBaseCompClass:OnReady()\n    local root = FXLoader:PlayerGui(\"CloseButtonUI\")\n    local close = FXLoader:Here(root, \"CloseSurfaceImg\")\n    self:TrackConnection(close.Activated:Connect(function()\n        self:EmitUIAction(\"Close\", {})\n    end))\nend\n\nreturn CCloseButtonUIBaseCompClass"
+    "source": "local FX = _G.FX\nlocal FXLoader = FX.Loader\nlocal CCloseButtonUIBaseCompClass = FX.Class(\"CCloseButtonUIBaseCompClass\", \"CUIView\")\n\n-- 独立模板只发出关闭动作，窗口宿主决定关闭范围。\nfunction CCloseButtonUIBaseCompClass:BindControls()\n    local root = FXLoader:PlayerGui(\"CloseButtonUI\")\n    local close = FXLoader:Here(root, \"CloseSurfaceImg\")\n    self:TrackConnection(close.Activated:Connect(function()\n        self:EmitUIAction(\"Close\", {})\n    end))\nend\n\nreturn CCloseButtonUIBaseCompClass"
   },
   "version": 3
 }

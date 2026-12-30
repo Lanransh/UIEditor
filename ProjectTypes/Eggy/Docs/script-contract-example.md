@@ -46,9 +46,8 @@ return CRewardView
 ## integration：用同一份契约提供模拟数据
 
 ```lua
-local root, View, owner = ...
 local FX = require("common.Framework.FShared")
-local Preview = FX.Class("CRewardPreview", View)
+local Preview = FX.Class("CRewardPreview", "CRewardView")
 
 -- 仅提供示例快照。
 function Preview:BindUIData()
@@ -66,10 +65,7 @@ function Preview:OnUIAction(action, payload)
     self:RefreshUI()
 end
 
-local preview = Preview.New(owner)
-preview:OnReady()
-preview:Show()
-return preview
+return Preview
 ```
 
 游戏侧单独加载 `client.UI.Generated.CRewardView`，用 FX.Class 定义继承该类的接入组件。由玩家构造挂载接入组件，玩家广播 OnReady，业务入口决定何时 Show。Claim 只提交 entryId，资格与结算由服务端处理。示例不注册真实组件。

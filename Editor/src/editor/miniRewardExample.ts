@@ -58,7 +58,7 @@ function View:Release(index)
     self.items[index] = nil
 end
 
-function View:Render(state)
+function View:Render(state, config)
     local seen, reorder = {}, false
     for order, row in ipairs(self:GetUIConfig()) do
         local index = row.Index

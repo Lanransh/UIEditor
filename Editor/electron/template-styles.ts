@@ -161,7 +161,7 @@ export async function readTemplateStyle(directory: string, mode: StyleMode = 'ro
   for (const file of templates) {
     try {
       if (file.content.length > 32 * 1024 * 1024) throw new Error('界面文件超过 32 MiB。');
-      const document = await readDocument(join(directory, file.path), mode);
+      const document = await readDocument(join(directory, file.path), mode === 'mini' ? mode : undefined);
       if ((document.format === 'eggy-ui') !== (mode === 'eggy')) throw new Error('模板与工程类型不匹配。');
       const visit = (node: typeof document.root, width: number, height: number) => {
         // Templates keep platform image IDs, independent of the source catalog.

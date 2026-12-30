@@ -44,7 +44,7 @@ GetUIConfig、GetUIState、RefreshUI、Render 调用、EmitUIAction 和按钮禁
 local config = self:GetUIConfig()
 local state = self:GetUIState()
 
-self:RefreshUI() -- 读取状态并调用 Render(state)
+self:RefreshUI() -- 读取状态并调用 Render(state, config)
 self:EmitUIAction("Claim", { entryId = "online_5" })
 ```
 
@@ -162,7 +162,7 @@ CUIView 统一承接，无需普通页面重复实现。MainUI 在类上设置 `
 ### 4.1 文字与重生界面：不克隆
 
 ```lua
-function UI:Render(state)
+function UI:Render(state, config)
     self.LevelText.Text = tostring(state.level)
     self.BonusText.Text = state.bonusText
     self:SetButtonEnabled(self.RebirthButton,
@@ -250,7 +250,7 @@ ClaimedMark 和 ClaimButton；Fill 按上文约定设计。
 local FX = _G.FX
 local UI = FX.Class("CTaskView", "CUIView")
 
-function UI:OnReady()
+function UI:BindControls()
     local root = FX.Loader:PlayerGui("TaskUI.TaskPanel")
     self.Title = FX.Loader:Here(root, "Title")
     self.Fill = FX.Loader:Here(root, "Fill")
@@ -267,7 +267,7 @@ function UI:OnReady()
     end))
 end
 
-function UI:Render(state)
+function UI:Render(state, config)
     local config = self:GetUIConfig()
     local display = self:GetRewardDisplay(config.reward)
     local ratio = 0
@@ -354,15 +354,9 @@ function GameUI:FormatReward(name, amount)
     return self.TextFormat:Reward(name, amount)
 end
 
-function GameUI:OnReady()
-    GameUI.Super.OnReady(self)
-    self:BindUIData()
-    self:Show()
-end
-
+-- OnReady 负责首次刷新，游戏入口在需要时调用 Show。
 function GameUI:BindUIData()
     self.State = self.TaskService:GetViewState(self.Config.id)
-    self:RefreshUI()
     self:TrackConnection(self.TaskService.Changed:Connect(function(entryId)
         if entryId == self.Config.id then
             self.State = self.TaskService:GetViewState(entryId)

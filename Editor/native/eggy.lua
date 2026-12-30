@@ -385,20 +385,25 @@ local function start(data)
             navigation = { closed = true, value = copyData(value or {}, {}) }
         end
     end
-    local result = assert(load(data.integration, "@integration", "t", env))(root, view, owner)
-    if data.preflight then
-        assert(owner and type(result) == "table" and result._ready and result._fresh and not result._disposed,
-            "模拟接入必须返回已初始化并完成首次刷新的 CUIView")
+    local integration = assert(load(data.integration, "@integration", "t", env))
+    if not owner then
+        assert(not data.preflight, "导出需要 CUIView 页面")
+        integration(root, view)
+        return
     end
-    if owner then
-        preview = result
-        if preview and preview.Scenarios ~= nil then
-            assert(type(preview.Scenarios) == "table", data.name .. " Scenarios 无效")
-            for name, value in pairs(preview.Scenarios) do
-                assert(type(name) == "string" and name:match("%S") and type(value) == "table"
-                    and type(value.Config) == "table" and type(value.State) == "table", data.name .. " 场景无效 " .. tostring(name))
-                scenarios[name] = copyData(value, {})
-            end
+    local Preview = integration()
+    assert(type(Preview) == "table" and registry[Preview.ClassName] == Preview and Preview.Super == view,
+        "模拟接入必须返回直接继承当前页面 View 的预览类")
+    preview = Preview.New(owner)
+    preview:OnReady()
+    preview:Show()
+    assert(preview._ready and preview._fresh and not preview._disposed, "模拟接入必须完成首次刷新")
+    if preview.Scenarios ~= nil then
+        assert(type(preview.Scenarios) == "table", data.name .. " Scenarios 无效")
+        for name, value in pairs(preview.Scenarios) do
+            assert(type(name) == "string" and name:match("%S") and type(value) == "table"
+                and type(value.Config) == "table" and type(value.State) == "table", data.name .. " 场景无效 " .. tostring(name))
+            scenarios[name] = copyData(value, {})
         end
     end
 end

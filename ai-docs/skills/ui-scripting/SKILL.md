@@ -8,6 +8,8 @@ metadata:
 
 # UI 交互脚本
 
+三平台的 CUIView 共用生命周期。Ctor(owner) 调用父构造并准备初值。OnReady 依次调用 BindControls、BindUIData 和首次 RefreshUI，Render(state, config) 更新展示。预览宿主调用 Show，游戏由外部业务调用 Show。页面不手动重复绑定、刷新或显示。Hide 保留绑定，Dtor 释放资源。控件查找和事件绑定使用各平台 API。
+
 先确认当前工程类型。只调整坐标、外观或编辑器操作时跳过本技能。编辑器调用见[脚本 API](../ui-script-api/SKILL.md)。下列参考路径从 `skills/ui-scripting/` 起算，传给 uie.docs.read 时补齐前缀。
 
 1. 先分别用 `u:getScript("source")`、`u:getScript("integration")` 读现有实现。对照实际节点树、根名称和事件，保留项目已有类名、依赖、动作、业务 ID 与参数类型。先确认问题出在节点、展示还是回执。

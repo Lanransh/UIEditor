@@ -35,7 +35,9 @@ end
 
 function CUIView:GetUIConfig() return self.Config end
 function CUIView:GetUIState() return self.State end
+function CUIView:BindControls() end
 function CUIView:BindUIData() end
+function CUIView:Render(state, config) end
 
 function CUIView:OnReady()
     if self._ready or self._binding then return end
@@ -186,14 +188,16 @@ end
 
 return ${cls}
 `,
-    integration: `local root, View, owner = ...
-if owner and View and View.Super then
-    local preview = View.New(owner)
-    preview.Config, preview.State = {}, {}
-    preview:OnReady()
-    preview:Show()
-    return preview
-end`,
+    integration: `local FX = require("common.Framework.FShared")
+local Preview = FX.Class("${cls.slice(0, -4)}Preview", "${cls}")
+
+function Preview:Ctor(owner)
+    Preview.Super.Ctor(self, owner)
+    self.Config, self.State = {}, {}
+end
+
+return Preview
+`,
   };
 }
 

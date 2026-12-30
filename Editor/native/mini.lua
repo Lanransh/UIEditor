@@ -232,6 +232,7 @@ local function start()
         scene = instance.InitialScene
         if scene then instance.Scenes[scene](instance) end
         if instance.OnOpen then instance:OnOpen(data.payload) end
+        instance:OnReady()
         instance:Show()
     elseif data.strict then
         error("交互脚本需返回继承 CUIView 的 View，请迁移旧脚本")
@@ -248,6 +249,7 @@ function dispatch(input)
         start()
     elseif input.type == "open" then
         if instance.OnOpen then instance:OnOpen(input.payload) end
+        instance.fresh = false
         instance:Show()
     elseif input.type == "return" then
         local callback = receive

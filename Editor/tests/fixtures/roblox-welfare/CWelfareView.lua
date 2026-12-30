@@ -69,7 +69,7 @@ function RewardRow:Destroy()
 end
 
 -- 绑定设计节点；页签和关闭由展示层维护，不发送业务请求。
-function CWelfareView:OnReady()
+function CWelfareView:BindControls()
     self.Root = Loader:PlayerGui("WelfareUI")
     self.Rows = {}
     self.ActiveTab = "online"
@@ -83,11 +83,6 @@ function CWelfareView:OnReady()
     self:TrackConnection(Loader:Here(self.Root, "TitleBox.CloseSurfaceImg.CloseBtn").Activated:Connect(function()
         self:Hide()
     end))
-end
-
--- 每次打开显示最新接入数据，隐藏不丢失状态或重建事件。
-function CWelfareView:OnShow()
-    self:RefreshUI()
 end
 
 -- 游戏与模拟接入都必须提供奖励展示查询。
@@ -208,7 +203,7 @@ end
 
 -- 接入提供状态，View 只组织页面和条目展示，不改根节点的显隐。
 -- @param state table entries、onlineMinutes 与 signInDay
-function CWelfareView:Render(state)
+function CWelfareView:Render(state, config)
     local tabs = { online = "OnlineTabBtn", signin = "SignInTabBtn", task = "TasksTabBtn" }
     local labels = { online = "Online\nRewards", signin = "Daily Login", task = "Tasks" }
     for _, group in ipairs(self:GetUIConfig().groups) do

@@ -2,7 +2,7 @@
 
 ## 节点和类
 
-新页面使用 CUIView v1。正式运行时，GetRootNode 在所属玩家 PlayerGui.EuiManager:GetRootNode() 的直接子节点中精确查找 CanvasName，重名、失效和临时画布会报错。BindControls 从 self.Root 逐层查找面板。预览中 integration 接收 root、页面类和模拟 owner，返回已就绪的预览实例。旧脚本仍接收原参数。详见[展示与业务接入](presentation-contract.md)。
+新页面使用 CUIView v1。正式运行时，GetRootNode 在所属玩家 PlayerGui.EuiManager:GetRootNode() 的直接子节点中精确查找 CanvasName，重名、失效和临时画布会报错。BindControls 从 self.Root 逐层查找面板。预览中 integration 无顶层参数，返回直接继承页面类的预览类。宿主依次调用 New(owner)、OnReady、Show。在实例方法中用 `local owner = self:GetOwner()` 访问模拟宿主。详见[展示与业务接入](presentation-contract.md)。
 
 ## 控制与诊断
 
@@ -27,7 +27,7 @@
 - 拖动：检查按下、移动、抬起、取消和区域外释放。核对拖动后不误触点击，屏幕坐标与 UI 坐标按实际画布转换。
 - 将 `local u=editor.ui u:run() local r=u:click(assert(u:get(id))) u:screenshot("点击后") u:stop() return r` 交给 `uie.execute`，在前面定义实际节点 id。失败先查状态、日志和截图，确认已完成的步骤后停止模拟。
 
-模拟接入可在返回实例上设置 `preview.Scenarios = { ["正常"] = { Config = {}, State = {} } }`。每次选择复制初始数据并刷新。场景仅用于预览。新版禁止在展示或模拟脚本中通过 World:CreateUnit 创建节点，请克隆隐藏模板，单独显示并绑定克隆根。
+模拟接入可在 BindUIData 中设置 `self.Scenarios = { ["正常"] = { Config = {}, State = {} } }`。每次选择复制初始数据并刷新。场景仅用于预览。新版禁止在展示或模拟脚本中通过 World:CreateUnit 创建节点，请克隆隐藏模板，单独显示并绑定克隆根。
 
 布局完成后可调用 `list:ScrollToItem(index, seconds)`（从 0 开始）或 `list:ScrollToPercent(percent, seconds, attenuated)`。用 `list:GetScrollPercent()` 读取 0–100 的位置。动画过程中以画布实际位置为准，另用 interaction.lists 核对。
 

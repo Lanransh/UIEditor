@@ -48,10 +48,10 @@ export async function readIndex(root:string, index:string, files:Map<string,Buff
 export async function previewBase(root:string, install:() => Promise<void>) {
   const path = modulePath(baseKey)+'.lua';
   const existing = await read(root,path);
-  if (existing !== undefined) return existing;
+  if (existing !== undefined) return existing.startsWith('-- UIEditor CUIView ') ? miniBase : existing;
   if (await read(root,player+'FCUICompClass.lua') === undefined) return miniBase;
   await install();
-  return readFile(join(root,path),'utf8');
+  return miniBase;
 }
 
 export async function stageClient(root:string, p:Presentation | undefined, files:Map<string,Buffer>, ids:ReadonlyMap<string,number>, owned:Set<string>) {

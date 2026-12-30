@@ -27,8 +27,8 @@ State（首次显示前提供完整状态）
   1. 在 Generated 外定义 CRewardView 的游戏子类，初始化完成后加载，在客户端玩家对象创建前 require，只挂载游戏子类。
   2. Ctor(owner: table) 先调用父构造，准备真实依赖和 Config/State。
      继承 GetUIConfig() -> Config、GetUIState() -> State；分别读取 self.Config、self.State。
-  3. 实现 OnReady()，先父方法绑定节点，再 BindUIData()、Show()。
-     需要订阅时覆写 BindUIData()，读取完整状态、RefreshUI() 并订阅一次，取代父类的单次刷新。
+  3. 由 OnReady 调用 BindControls、BindUIData 并首次刷新。游戏由外部调用 Show。
+     需要订阅时覆写 BindUIData()，读取完整状态并订阅一次，首次刷新由框架负责。
      TrackConnection(connection) 托管并返回原连接。后续写入完整 State，再调用 RefreshUI()。
   4. 必须实现 OnUIAction(action: string, payload: table)，用 Claim 和 entryId 发送请求。
      按钮继续按当前状态工作。服务端校验领取资格，保证每份奖励只发一次并同步权威状态。
@@ -58,7 +58,7 @@ local CRewardView = FX.Class("CRewardView", "CUIView")
 CRewardView.BaseViewTranslationTexts = TranslationTexts
 
 -- 绑定已有节点与按钮事件；刷新时不重复连接。
-function CRewardView:OnReady()
+function CRewardView:BindControls()
     local root = FXLoader:PlayerGui("RewardUI")
     self.TitleTxt = FXLoader:Here(root, "Panel.TitleTxt")
     self.StatusTxt = FXLoader:Here(root, "Panel.StatusTxt")
@@ -80,7 +80,7 @@ end
 
 -- 根据完整展示状态刷新；字段定义与数据样例见文件头 RewardState。
 -- @param state table RewardState；status 必填，error 可选
-function CRewardView:Render(state)
+function CRewardView:Render(state, config)
     self.TitleTxt.Text = Text.TrSource(self:GetUIConfig().title)
     local statusText = ""
     if state.error then
@@ -125,13 +125,6 @@ function CRewardPreview:Ctor(owner)
     self.State = {
         status = "Claimable",
     }
-end
-
--- 父方法先绑定节点，然后执行初始刷新并显示。
-function CRewardPreview:OnReady()
-    CRewardPreview.Super.OnReady(self)
-    self:BindUIData()
-    self:Show()
 end
 
 -- 模拟立即成功；已领取的奖励不会再次处理。

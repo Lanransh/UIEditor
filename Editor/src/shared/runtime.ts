@@ -78,7 +78,7 @@ export function validateScripts(value: unknown, legacy = false): UIScripts {
 local UI = FX.Class("UIInteraction", "CUIView")
 UI._References = ${luauData(scripts.references as JSONValue)}
 ${scripts.source}
-function UI:OnReady()
+function UI:BindControls()
     if self.OnMount then
         self:OnMount()
     end

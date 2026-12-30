@@ -30,7 +30,7 @@ Roblox 使用 Luau，Mini 和蛋仔使用 Lua 5.4。宿主选择、节点语义�
 
 ## Mini Lua 预览
 
-Mini 以隔离的 Lua 5.4 Worker 运行内置 CUIView、交互脚本和模拟接入脚本。View 继承 CUIView，Preview 继承 View。构造 Preview 前设置 View.ScreenGuiName。通过 self.Root 和 FX.Loader:Here 查找节点，BindControls 负责一次性绑定，Render(state) 负责刷新，EmitUIAction 把业务标识交给接入层，Dtor 清理资源。旧参数式脚本仅兼容预览。
+Mini 以隔离的 Lua 5.4 Worker 运行内置 CUIView、交互脚本和模拟接入脚本。View 继承 CUIView，Preview 继承 View。构造 Preview 前设置 View.ScreenGuiName。带 UIEditor 标记的工程基类使用编辑器内置版本预览，已有文件不被改写。自定义基类沿用工程源码。通过 self.Root 和 FX.Loader:Here 查找节点，BindControls 负责一次性绑定，Render(state, config) 负责刷新，EmitUIAction 把业务标识交给接入层，Dtor 清理资源。旧参数式脚本仅兼容预览。
 
 在脚本页可载入四列在线奖励示例。Preview.Scenes 是场景名到初始化函数的映射，InitialScene 指定初始场景。切换场景复用当前实例，重设模拟状态并刷新。支持克隆、重新挂载、销毁、Click、显隐和按钮状态。普通列表与非循环虚拟列表共享几何布局和坐标命中。滚动只修改会话位置，越过拖动阈值会取消点击。
 
@@ -89,7 +89,7 @@ version=3 的 scripts 只包含 source（交互源码）和 integration（接入
 local FX = _G.FX
 local UI = FX.Class("COnlineRewardView", "CUIView")
 
-function UI:OnReady()
+function UI:BindControls()
     local root = FX.Loader:PlayerGui("OnlineRewardUI")
     self.Button = FX.Loader:Here(root, "Panel.Button")
     self:TrackConnection(self.Button.Activated:Connect(function()
@@ -97,7 +97,7 @@ function UI:OnReady()
     end))
 end
 
-function UI:Render(state)
+function UI:Render(state, config)
     self.Button.Text = state.Status
 end
 
@@ -108,7 +108,7 @@ return UI
 
 App 提供 FX.Class、FX.GetClass、Super、New、IsA、GetClassName 的兼容实现，注册预览所需的 FCUICompClass，并加载 UIEditor 唯一维护的 CUIView 公共类（与导入包同源）；新交互类继承后者，旧直接继承前者的文档保留兼容；没有加载完整游戏框架。基类提供 Ctor、Dtor、GetOwner、GetRootNode、TrackConnection、Show、Hide，以及数据与动作接口。游戏参考类原有的网络、组件管理及动画服务不在 App 模拟范围内；数据与动作接口属于当前编辑器的交互合同，实际游戏接入由导出的公共 CUIView 提供这些接口，原有 FCUICompClass 保持不变；见 [导入设计](roblox-import.md)。
 
-初始化顺序为接入类 Ctor → OnReady → BindUIData（默认首次 RefreshUI）→ Show/OnShow。停止执行 Hide/OnHide → 可选旧版 OnDispose → Dtor，并统一断开连接。新会话和重置重新构造接入实例，不共享上一轮状态。EmitUIAction 记录动作后调用实例的 OnUIAction；RefreshUI 读取 GetUIState 返回值并调用 Render，拒绝递归刷新。
+三个平台的 CUIView 都在 Ctor(owner) 后由 OnReady 依次执行 BindControls、BindUIData 和首次 RefreshUI。控件绑定使用各平台原生接口。OnReady 不显示界面，编辑器宿主随后调用 Show，游戏由外部业务决定显示时机。Hide 后重新 Show 会刷新，控件和订阅只绑定一次。停止执行 Hide/OnHide → 可选旧版 OnDispose → Dtor，并统一断开连接。新会话和重置重新构造接入实例，不共享上一轮状态。EmitUIAction 记录动作后调用实例的 OnUIAction；RefreshUI 调用 Render(GetUIState(), GetUIConfig())，拒绝递归刷新。
 
 ## 节点与支持接口
 

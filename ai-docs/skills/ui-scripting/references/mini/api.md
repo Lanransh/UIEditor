@@ -17,9 +17,9 @@ Mini 编辑器预览为 Lua 5.4，预览环境没有通用 require。使用宿�
 
 | 用途 | 调用与约束 |
 | --- | --- |
-| 初始化 | 在 Ctor 内先调本类.Super.Ctor(self, owner)。初次 Show 通过 BindUIData 触发一次 BindControls，然后 RefreshUI。不要在 Render 中连接事件 |
+| 初始化 | 在 Ctor 内先调本类.Super.Ctor(self, owner)。宿主调用 OnReady，依次执行 BindControls、BindUIData 和首次 RefreshUI，再调用 Show。游戏由外部决定显示时机。不要在 Render 中连接事件 |
 | 节点 | self:GetRootNode()、self.Root、parent:WaitForChild(name)、parent:FindFirstChild(name)、parent:GetChildren()。预览 WaitForChild 要求节点已存在，可选节点用 FindFirstChild |
-| 数据 | self:GetUIState()、self:GetUIConfig()。RefreshUI 调用 Render(state)，需要配置时在方法内读取 |
+| 数据 | self:GetUIState()、self:GetUIConfig()。RefreshUI 调用 Render(state, config) |
 | 显示 | 设计态 TextLabel、TextButton 设置 Text，运行时更新 node.Title。node.Visible 控制显示，button.Enabled 控制可点。不要把节点的设计属性直接当作运行属性 |
 | 事件 | button.Click:Connect(fn) 返回连接。用 self:TrackConnection(connection) 管理固定按钮。self:EmitUIAction(action, payload) 在已显示、未释放时转发给 OnUIAction |
 | 生命周期 | self:Show()、self:Hide()。动画期间等待显示完成。基类通过 OnUpdate 推进显隐，覆写时保留父调用 |
@@ -57,7 +57,7 @@ function View:BindControls()
     end))
 end
 
-function View:Render(state)
+function View:Render(state, config)
     local ready = state.status == "Claimable"
     self.Status.Title = ready and "可领取" or "已领取"
     self.Claim.Enabled = ready

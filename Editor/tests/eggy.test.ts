@@ -82,36 +82,40 @@ test('CUIView 只初始化一次，重开不重复绑定，销毁恢复透明度
   button.properties.Opacity = .5;
   doc.root.children.push(button);
   doc.scripts.integration = `
-    local root, View, owner = ...
-    local b = root:GetChildren()[1]
-    local renders, disposed = 0, 0
-    function View:BindControls()
-        self:BindClick(b, function() print("click") end)
-        self:TrackCleanup(function() disposed = disposed + 1 end)
+    assert(select("#", ...) == 0)
+    local FX = require("common.Framework.FShared")
+    local Preview = FX.Class("CTestPreview", "CTestView")
+    local View = Preview.Super
+    function Preview:Ctor(owner)
+        View.Ctor(self, owner)
+        local root = self:GetRootNode()
+        local b = root:GetChildren()[1]
+        local renders, disposed = 0, 0
+        function View:BindControls()
+            self:BindClick(b, function() print("click") end)
+            self:TrackCleanup(function() disposed = disposed + 1 end)
+        end
+        function View:BindUIData() self:RefreshUI() end
+        function View:Render()
+            renders = renders + 1
+            self:SetButtonEnabled(b, false)
+            assert(b.Disabled and not b.TouchEnabled and b.Opacity == .3)
+            self:SetButtonEnabled(b, true)
+        end
+        local first = View.New(owner)
+        first:OnReady()
+        assert(not root.Visible and first:GetCompName() == "CTestUIComp")
+        first:OnReady()
+        first:Show()
+        assert(renders == 1)
+        first:Hide()
+        first:Show()
+        assert(renders == 2 and b.Opacity == .5)
+        first:Dtor()
+        first:Dtor()
+        assert(disposed == 1 and not root.Visible)
     end
-    function View:BindUIData() self:RefreshUI() end
-    function View:Render()
-        renders = renders + 1
-        self:SetButtonEnabled(b, false)
-        assert(b.Disabled and not b.TouchEnabled and b.Opacity == .3)
-        self:SetButtonEnabled(b, true)
-    end
-    local first = View.New(owner)
-    first:OnReady()
-    assert(not root.Visible and first:GetCompName() == "CTestUIComp")
-    first:OnReady()
-    first:Show()
-    assert(renders == 1)
-    first:Hide()
-    first:Show()
-    assert(renders == 2 and b.Opacity == .5)
-    first:Dtor()
-    first:Dtor()
-    assert(disposed == 1 and not root.Visible)
-    local next = View.New(owner)
-    next:OnReady()
-    next:Show()
-    return next
+    return Preview
   `;
   for (let i = 0; i < 2; i++) {
     const { session } = await runtime.start('eggy', doc, async () => []);
@@ -283,19 +287,24 @@ test('棋格模板的窗口、独立关闭、操作按钮和数据刷新遵循�
   t.after(() => runtime.abort());
   for (const name of ['小型窗口', '中型窗口', '大型窗口', '关闭按钮', '操作按钮', '标题栏', '进度条']) {
     const doc = await readDocument('../ProjectTypes/Eggy/TemplateStyles/多彩棋格风格/template-references/' + name + '.json');
-    const probe = name === '标题栏' ? 'view:Render({title = "新标题"})'
+    const probe = name === '标题栏' ? 'self:Render({title = "新标题"})'
       : name === '进度条' ? `
-        view:Render({current = 5, target = 0})
-        assert(view.Fill.Percent == 0 and view.Value.Text == "-- / --")
-        view:Render({current = 0, target = 10})
-        assert(view.Fill.Percent == 0)
-        view:Render({current = 5, target = 10})
-        assert(view.Fill.Percent == 50)
-        view:Render({current = 12, target = 10})
-        assert(view.Fill.Percent == 100 and view.Value.Text == "12 / 10")
-        view:Render({current = 3, target = 4})
-      ` : 'view:Dtor()\nview:OnReady()';
-    doc.scripts.integration = doc.scripts.integration.replace('return view', probe);
+        self:Render({current = 5, target = 0})
+        assert(self.Fill.Percent == 0 and self.Value.Text == "-- / --")
+        self:Render({current = 0, target = 10})
+        assert(self.Fill.Percent == 0)
+        self:Render({current = 5, target = 10})
+        assert(self.Fill.Percent == 50)
+        self:Render({current = 12, target = 10})
+        assert(self.Fill.Percent == 100 and self.Value.Text == "12 / 10")
+        self:Render({current = 3, target = 4})
+      ` : 'Preview.Super.OnReady(self)';
+    doc.scripts.integration = doc.scripts.integration.replace('return Preview', `
+      function Preview:OnReady()
+        Preview.Super.OnReady(self)
+        ${probe}
+      end
+      return Preview`);
     const renders = allNodes(doc.root).flatMap(n => n.skinBinding?.images.map(({ key, field }) => ({
       node: n.id, key, field, png: 'data:image/png;base64,' + Buffer.from(n.id).toString('base64'),
     })) ?? []);
@@ -362,17 +371,16 @@ test('框架速查的图片示例支持模拟换图和空值恢复', async t => 
   icon.imageFields = { Image: 'Default' };
   doc.root.children.push(icon);
   doc.scripts.source = doc.scripts.source.replace('return CShopView', view + '\nreturn CShopView');
-  doc.scripts.integration = `local root, View, owner = ...
-    local FX = require("common.Framework.FShared")
-    local Preview = FX.Class("CShopPreview", View)
+  doc.scripts.integration = `local FX = require("common.Framework.FShared")
+    local Preview = FX.Class("CShopPreview", "CShopView")
     ${data}
-    local page = Preview.New(owner)
-    page:OnReady()
-    page:Show()
-    assert(page.Icon.Image == root:GetAttribute("Gem"))
-    page.State.icon = ""
-    page:RefreshUI()
-    return page`;
+    function Preview:OnReady()
+        Preview.Super.OnReady(self)
+        assert(self.Icon.Image == self.Root:GetAttribute("Gem"))
+        self.State.icon = ""
+        self:RefreshUI()
+    end
+    return Preview`;
   const { frame } = await runtime.start('eggy', doc, async () => [], async () => [
     { node: doc.root.id, key: 'Gem', png: 'gem' },
     { node: doc.root.id, key: 'Default', png: 'placeholder' },
@@ -399,6 +407,7 @@ test('离线皮肤按模板隔离同名键，动态按钮复用并清除已领�
   const a = se.createNode('EUIButton'), b = se.createNode('EUIButton');
   a.name = 'A'; b.name = 'B';
   doc.root.children.push(a, b);
+  doc.scripts.integration = '';
   doc.scripts.source = `
     local root = ...
     local a,b = root:FindFirstChild("A"), root:FindFirstChild("B")
@@ -474,6 +483,7 @@ test('same probe as SE CLI, touch filtering, transparent blocker and drag endpoi
   t.after(() => runtime.abort());
   const doc = se.createDocument('Probe');
   doc.canvas = { width: 1280, height: 720 };
+  doc.scripts.integration = '';
   doc.scripts.source = await readFile('tests/eggy-probe.lua', 'utf8');
   const { session, frame } = await runtime.start('eggy', doc, async () => []);
   const nodes = frame.document.root.children;
@@ -517,6 +527,7 @@ test('inventory example swaps occupied slots, moves into empty slots, restores i
   const runtime = new RuntimeManager(resolve('native-bin'), () => {});
   t.after(() => runtime.abort());
   const doc = se.createDocument('Bag');
+  doc.scripts.integration = '';
   doc.scripts.source = await readFile('src/editor/eggyInventory.lua', 'utf8');
   const { session, frame } = await runtime.start('eggy', doc, async () => []);
   const board = frame.document.root.children[0];
@@ -634,6 +645,7 @@ test('App Lua and design layout match SE CLI measurements for the same HUD', asy
   t.after(() => runtime.abort());
   const doc = se.createDocument('HUD');
   doc.canvas = { width: 1920, height: 2254 };
+  doc.scripts.integration = '';
   doc.scripts.source = await readFile('tests/eggy-adapt.lua', 'utf8');
   const { session, frame } = await runtime.start('eggy', doc, async () => []);
   const expected = [

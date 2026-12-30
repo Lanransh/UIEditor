@@ -107,7 +107,7 @@ return V`;
   assert.deepEqual(card.skinBinding,icon.skinBinding);
 });
 
-test('preview installs only the shared base in a framework and reads the project copy on subsequent runs', async t => {
+test('preview uses the current managed base without overwriting existing files and respects custom bases', async t => {
   const dir = await mkdtemp(resolve(tmpdir(),'mini-base-'));
   t.after(() => rm(dir,{recursive:true,force:true}));
   const workspace = resolve(dir,'UIEditorWorkspace');
@@ -125,6 +125,10 @@ test('preview installs only the shared base in a framework and reads the project
   assert.match(await readFile(file,'utf8'),/UIEditor CUIView/);
   assert.equal((await readFile(resolve(framework,'FClient.lua'),'utf8')).match(/Player\.CUIView/g)?.length,1);
   await assert.rejects(readFile(resolve(dir,'StudioNodes/ServiceNodes/StarterGui/childrenIndex')), {code:'ENOENT'});
+  const installed = '-- UIEditor CUIView v1\nerror("stale managed base")';
+  await writeFile(file, installed);
+  await (await start()).session.stop();
+  assert.equal(await readFile(file,'utf8'), installed);
   await writeFile(file,'error("project base")');
   await assert.rejects(start(),/project base/);
   assert.equal(await readFile(file,'utf8'),'error("project base")');

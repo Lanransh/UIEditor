@@ -195,13 +195,12 @@ try {
   await run(`local u=editor.ui
     u:find("Icon"):set("TouchEnabled",true)
     u:setScript("integration", [=[
-      local root, View, owner = ...
-      local preview = View.New(owner)
-      preview.Config, preview.State = {}, {}
-      preview:OnReady()
-      preview:Show()
-      root:FindFirstChild("Icon").OnTouchBegan:Connect(function() error("touch failure") end)
-      return preview
+      local FX = require("common.Framework.FShared")
+      local Preview = FX.Class("CRewardPreview", "CRewardView")
+      function Preview:BindUIData()
+          self.Root:FindFirstChild("Icon").OnTouchBegan:Connect(function() error("touch failure") end)
+      end
+      return Preview
     ]=])
     u:run()
     u:drag({from=u:find("Icon"),to={x=350,y=350},steps=2})`,/integration:\d+: touch failure/);

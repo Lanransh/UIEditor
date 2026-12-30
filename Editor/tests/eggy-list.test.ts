@@ -56,7 +56,10 @@ test('Lua 网格嵌套、间距变化、手动布局与列表换轴', async t =>
   for (let i = 0; i < 4; i++) grid.children.push(strategy.createNode('EUILayout'));
   list.children.push(grid);
   doc.root.children.push(list);
-  doc.scripts.integration = `local root = ...
+  doc.scripts.integration = `local FX = require("common.Framework.FShared")
+local Preview = FX.Class("CGridPreview", "CGridView")
+function Preview:BindUIData()
+    local root = self.Root
     local list = root:GetChildren()[1]
     local grid = list:GetChildren()[1]
     assert(list.Size.y == 120 and grid:GetChildren()[1].Size.x == 100)
@@ -72,7 +75,9 @@ test('Lua 网格嵌套、间距变化、手动布局与列表换轴', async t =>
     assert(grid.Size.x == 320)
     grid.CellSize = Vector2.New(80,55)
     list.FillDirection = 0
-    assert(list.Size.x == 260)`;
+    assert(list.Size.x == 260)
+end
+return Preview`;
   const {frame} = await runtime.start('eggy',doc,async () => []);
   assert.deepEqual(frame.document.root.children[0].properties.Size,{x:260,y:55});
 });
@@ -100,12 +105,12 @@ test('动态武器图鉴：标题独占行、隐藏单项克隆、清空与滚�
     end
     list:ScrollToPercent(100,0,false)
     assert(list:GetScrollPercent() == (content.Size.y > 140 and 100 or 0))`);
-  doc.scripts.integration = doc.scripts.integration.replace('preview:OnReady()', `preview.Scenarios = {
+  doc.scripts.integration = doc.scripts.integration.replace('return Preview', `Preview.Scenarios = {
       Full={Config={},State={items={"title",1,2,3,4,"title",5,6}}},
       Small={Config={},State={items={"title",1,2}}},
       Empty={Config={},State={items={}}}
     }
-    preview:OnReady()`);
+    return Preview`);
   const {session,frame} = await runtime.start('eggy',doc,async () => []);
   assert.deepEqual(frame.document.root.children[0].children[0].properties.Size,{x:320,y:0});
   for (const [name,height] of [['Full',275],['Small',100],['Empty',55],['Full',275]] as const) {
@@ -135,8 +140,8 @@ test('场景重选还原数据，运行中切尺寸保留状态与会话', async
     local manager = game:GetService("Players").LocalPlayer.PlayerGui.EuiManager
     state.gold = (state.gold or 0) + 1
     self.Root:GetChildren()[1].Text = state.gold .. "/" .. manager:GetDeviceResolution().x`);
-  doc.scripts.integration = doc.scripts.integration.replace('preview:OnReady()', `preview.Scenarios = { Rich={Config={},State={gold=9}}, Poor={Config={},State={gold=1}} }
-    preview:OnReady()`);
+  doc.scripts.integration = doc.scripts.integration.replace('return Preview', `Preview.Scenarios = { Rich={Config={},State={gold=9}}, Poor={Config={},State={gold=1}} }
+    return Preview`);
   const {session,frame} = await runtime.start('eggy',doc,async () => []);
   assert.deepEqual(frame.scenes, ['Poor','Rich']);
   for (const name of ['Poor','Rich','Rich']) {
@@ -153,7 +158,7 @@ test('场景重选还原数据，运行中切尺寸保留状态与会话', async
   doc.scripts.integration = 'local w = game:GetService("World")\nlocal create = w.CreateUnit\ncreate(w, "EUIImage", {})';
   await assert.rejects(runtime.start('eggy', doc, async () => []), /Shop.*CreateUnit.*Clone/);
 });
-test('导出试运行按页隔离，脚本异常和未执行首次刷新均阻断当前页', async () => {
+test('导出试运行按页隔离，脚本异常和未返回预览类均阻断当前页', async () => {
   const dir = resolve('native-bin');
   const broken = strategy.createDocument('NoClaim');
   broken.scripts.source = broken.scripts.source.replace('function CNoClaimView:BindControls()',
@@ -161,7 +166,11 @@ test('导出试运行按页隔离，脚本异常和未执行首次刷新均阻�
   await assert.rejects(preflightEggy(dir,broken), /NoClaim.*interface:.*Panel\/Claim/);
   const missing = strategy.createDocument('Missing');
   missing.scripts.integration = 'return {}';
-  await assert.rejects(preflightEggy(dir,missing), /Missing.*首次刷新/);
+  await assert.rejects(preflightEggy(dir,missing), /Missing.*预览类/);
+  missing.scripts.integration = `local FX = require("common.Framework.FShared")
+local Preview = FX.Class("CMissingPreview", "CMissingView")
+return Preview.New({})`;
+  await assert.rejects(preflightEggy(dir,missing), /Missing.*预览类/);
   const doc = strategy.createDocument('Good');
   const icon = strategy.createNode('EUIImage');
   doc.root.imageResources = [{kind:'image', key:'RewardIcon', assetId:'coin'}];
@@ -214,31 +223,33 @@ test('商城只消费当前弹窗的一次明确确认，缺页和取消后恢�
   for (const button of [buy,yes]) button.properties.TouchEnabled = true;
   shop.root.children.push(buy);
   dialog.root.children.push(yes);
-  shop.scripts.integration = `local root, View, owner = ...
-local preview = View.New(owner)
-preview:OnReady()
-preview:Show()
-local buy = root:GetChildren()[1]
-local gold = 100
-buy.ButtonText = tostring(gold)
-preview:BindClick(buy, function()
-    owner:OpenPage("Confirm", { productId=37 }, function(result)
-        if result.confirmed and result.productId == 37 then
-            gold = gold - 5
-            buy.ButtonText = tostring(gold)
-        end
+  shop.scripts.integration = `local FX = require("common.Framework.FShared")
+local Preview = FX.Class("CShopPreview", "CShopView")
+function Preview:BindUIData()
+    local owner = self:GetOwner()
+    local buy = self.Root:GetChildren()[1]
+    local gold = 100
+    buy.ButtonText = tostring(gold)
+    self:BindClick(buy, function()
+        owner:OpenPage("Confirm", { productId=37 }, function(result)
+            if result.confirmed and result.productId == 37 then
+                gold = gold - 5
+                buy.ButtonText = tostring(gold)
+            end
+        end)
     end)
-end)
-return preview`;
-  dialog.scripts.integration = `local root, View, owner = ...
-assert(owner.Params.productId == 37)
-local preview = View.New(owner)
-preview:OnReady()
-preview:Show()
-preview:BindClick(root:GetChildren()[1], function()
-    owner:ReturnResult({productId=owner.Params.productId,confirmed=true})
-end)
-return preview`;
+end
+return Preview`;
+  dialog.scripts.integration = `local FX = require("common.Framework.FShared")
+local Preview = FX.Class("CConfirmPreview", "CConfirmView")
+function Preview:BindUIData()
+    local owner = self:GetOwner()
+    assert(owner.Params.productId == 37)
+    self:BindClick(self.Root:GetChildren()[1], function()
+        owner:ReturnResult({productId=owner.Params.productId,confirmed=true})
+    end)
+end
+return Preview`;
   let missing = true;
   const {session} = await runtime.start('eggy',shop,async () => [],undefined,async name => {
     if (missing) throw Error('missing');

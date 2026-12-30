@@ -6,11 +6,11 @@
 
 | 入口 | 在哪里用 |
 | --- | --- |
-| `require("common.Framework.FShared")` | 得到 FX。用 FX.Class 声明 View 和 Preview，实例化用 Preview.New(owner) |
+| `require("common.Framework.FShared")` | 得到 FX。用 FX.Class 声明 View 和 Preview，宿主负责实例化 |
 | `require("client.UI.Generated.CUIView")` | source 的直接父类。保留新建脚本的 CanvasName 和 ComponentName |
 | `require("client.Framework.Client.Player.FCUICompClass")` | CUIView 内部的父类，提供 GetOwner、TrackConnection 等。普通页面无需再次继承 |
 | `require("client.Framework.Client.FClient").UIAnim` | 基类使用的动画接口。页面在 BindControls 里调用 self:SetAnimationTarget(panel)，由 Show 和 Hide 管理 |
-| `local root, View, owner = ...` | integration 的宿主入参，直接继承传入的 View。不要猜测页面 require 路径 |
+| `return Preview` | integration 按 source 注册的类名直接继承页面类。宿主调用 New(owner)、OnReady、Show，通过 self.Root 访问画布 |
 
 以上是当前 CUIView 预览宿主提供的模块。外层 uie.execute 没有 require。游戏项目自定义模块须先核实存在和预览支持，模拟数据放 integration。不要从源脚本照搬服务、计时器、网络或业务依赖。
 
@@ -31,7 +31,7 @@
 
 - 列表用隐藏原型 `local row = template:Clone(true, listContainer)`，显式设置 row.Visible。按稳定 ID 复用，首次创建绑定一次，复用时更新行对应的 ID 和全部显示状态。移除时先 `connection:Disconnect()` 再 `row:RemoveFromParent()`。不要让闭包保留旧索引。
 - 静态图由设计绑定显示。动态切图前保存默认值，数据缺图时恢复，不能沿用上一行。检查按钮正常、按压、禁用三态。读目标 Docs/runtime-api.md 和 Docs/ui-framework.md 核对其他控件。
-- 仅在支持多页面模拟的 integration 中，父页可用 `owner:OpenPage("ConfirmUI", {entryId=id}, callback)`，子页用 `owner:ReturnResult({confirmed=true})`。先核对目标页面、宿主能力与参数契约。等待回调期间不重复打开。普通关闭用 Hide，真实跳转交给游戏接入。
+- 仅在支持多页面模拟的 integration 中，用 `local owner = self:GetOwner()` 获取宿主。父页可用 `owner:OpenPage("ConfirmUI", {entryId=id}, callback)`，子页用 `owner:ReturnResult({confirmed=true})`。先核对目标页面、宿主能力与参数契约。等待回调期间不重复打开。普通关闭用 Hide，真实跳转交给游戏接入。
 
 ## 领取组件
 
@@ -69,9 +69,8 @@ return View
 ### integration · 模拟接入
 
 ```lua
-local root, View, owner = ...
 local FX = require("common.Framework.FShared")
-local Preview = FX.Class("CRewardPreview", View)
+local Preview = FX.Class("CRewardPreview", "CRewardView")
 
 function Preview:BindUIData()
     self.Config = {entryId = "online_5"}
@@ -86,8 +85,5 @@ function Preview:OnUIAction(action, payload)
     self:RefreshUI()
 end
 
-local preview = Preview.New(owner)
-preview:OnReady()
-preview:Show()
-return preview
+return Preview
 ```

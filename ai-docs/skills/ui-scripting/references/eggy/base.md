@@ -37,7 +37,9 @@ end
 
 function CUIView:GetUIConfig() return self.Config end
 function CUIView:GetUIState() return self.State end
+function CUIView:BindControls() end
 function CUIView:BindUIData() end
+function CUIView:Render(state, config) end
 
 function CUIView:OnReady()
     if self._ready or self._binding then return end

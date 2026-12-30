@@ -486,6 +486,7 @@ function Base:Hide()
 end
 function Base:GetUIConfig() return self.Config end
 function Base:GetUIState() return self.State end
+function Base:OnReady() self:BindUIData() end
 function Base:BindUIData() self:RefreshUI() end
 function Base:OnUIAction(action, payload) end
 function Base:EmitUIAction(action, payload)
@@ -497,7 +498,7 @@ function Base:RefreshUI()
     assert(not rendering, "Recursive RefreshUI is not allowed")
     rendering = true
     local ok, err = pcall(function()
-        if self.Render then self:Render(self:GetUIState()) end
+        if self.Render then self:Render(self:GetUIState(), self:GetUIConfig()) end
     end)
     rendering = false
     if not ok then error(err, 0) end
@@ -559,7 +560,6 @@ end
 function host.start()
     instance = Preview.New({})
     if instance.OnReady then instance:OnReady() end
-    instance:BindUIData()
     instance:Show()
 end
 function host.command(input)

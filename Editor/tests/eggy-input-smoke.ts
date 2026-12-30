@@ -62,7 +62,8 @@ for (const type of ['EUILoadingBar', 'EUIProgressTimer']) {
     doc.root.children.push(node);
   }
 }
-doc.scripts.integration = `local root = ...
+doc.scripts.source = doc.scripts.source.replace("function CInputView:BindControls()", `function CInputView:BindControls()
+local root = self.Root
 local atlas = root:FindFirstChild("List", true):GetChildren()[1]
 local template = root:FindFirstChild("SwordTemplate")
 for i = 1, 15 do
@@ -85,7 +86,7 @@ open.OnClicked:Connect(function()
     list:ScrollToPercent(25, 0, false)
     assert(list:GetScrollPercent() == 25)
     inert.NormalImage = ""
-end)`;
+end)`);
 const directory = join(workspace, 'interfaces', doc.name);
 await mkdir(directory);
 await writeDocument(join(directory, 'Input.json'), doc);

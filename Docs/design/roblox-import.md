@@ -73,11 +73,9 @@ local FXLoader = FX.Loader
 local Base = FXLoader:RequireFromParent(script, "Generated.COnlineRewardView")
 local Business = FX.Class("COnlineRewardUICompClass", Base)
 
--- 数据和事件先就绪，再执行首次刷新。
-function Business:OnReady()
-    Business.Super.OnReady(self)
-    self:BindUIData()
-    self:Show()
+-- OnReady 在控件绑定后调用此方法，再完成首次刷新。
+function Business:BindUIData()
+    -- 在这里读取完整状态并订阅变化。由外部业务入口调用 Show。
 end
 
 -- 真实数据由游戏维护；动作回调应覆写 OnUIAction。

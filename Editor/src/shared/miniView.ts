@@ -25,17 +25,33 @@ function Base:TrackConnection(connection)
     return connection
 end
 
-function Base:BindUIData()
-    if self.bound then return end
-    self.bound = true
-    if self.BindControls then self:BindControls() end
+function Base:BindControls() end
+function Base:BindUIData() end
+function Base:Render(state, config) end
+
+function Base:OnReady()
+    if self.bound or self.binding then return end
+    assert(not self.disposed, "组件已释放")
+    self.binding = true
+    local ok, err = pcall(function()
+        self:BindControls()
+        self:BindUIData()
+        self.bound = true
+        self:RefreshUI()
+    end)
+    self.binding = false
+    if not ok then
+        self:Dtor()
+        error(err)
+    end
 end
 
 function Base:RefreshUI()
-    if self.refreshing or self.disposed then return end
+    if not self.bound or self.refreshing or self.disposed then return end
     self.refreshing = true
-    local ok, err = pcall(function() self:Render(self:GetUIState()) end)
+    local ok, err = pcall(function() self:Render(self:GetUIState(), self:GetUIConfig()) end)
     self.refreshing = false
+    self.fresh = ok
     if not ok then error(err) end
 end
 
@@ -55,14 +71,14 @@ function Base:ApplyVisibility()
     else anim:Close1(self.panel, finish, 0.2) end
 end
 function Base:Show()
-    if self.disposed then return end
+    assert(self.bound and not self.disposed, "页面未就绪")
     self.wanted = true
-    self:BindUIData()
-    self:RefreshUI()
+    if not self.fresh then self:RefreshUI() end
     self.Root.Visible = true
     self:ApplyVisibility()
 end
 function Base:Hide()
+    self.fresh = false
     self.wanted = false
     self:ApplyVisibility()
 end
@@ -99,7 +115,7 @@ function View:BindControls()
     -- end))
 end
 
-function View:Render(state)
+function View:Render(state, config)
 end
 return View
 `,

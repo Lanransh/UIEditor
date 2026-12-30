@@ -171,19 +171,46 @@ function UI:GetUIState()
     return self.State
 end
 
---- 数据订阅由业务子类覆写，默认刷新一次。
-function UI:BindUIData()
-    self:RefreshUI()
+function UI:BindControls() end
+function UI:BindUIData() end
+function UI:Render(state, config) end
+
+function UI:OnReady()
+    if self._uiReady or self._uiBinding then return end
+    assert(self._cleanups, "组件已释放")
+    self._uiBinding = true
+    local ok, err = pcall(function()
+        self.Root = self:GetRootNode()
+        self:BindControls()
+        self:BindUIData()
+        self._uiReady = true
+        self:RefreshUI()
+    end)
+    self._uiBinding = false
+    if not ok then
+        self:Dtor()
+        error(err, 0)
+    end
+end
+
+function UI:Show()
+    UI.Super.Show(self)
+    if not self._uiFresh then self:RefreshUI() end
+end
+
+function UI:Hide()
+    UI.Super.Hide(self)
+    self._uiFresh = false
 end
 
 --- 将状态交给界面展示类，防止递归刷新。
 function UI:RefreshUI()
+    if not self._uiReady or not self._cleanups then return end
     assert(not self._uiRendering, "Recursive RefreshUI is not allowed")
     self._uiRendering = true
     local ok, err = pcall(function()
-        if self.Render then
-            self:Render(self:GetUIState())
-        end
+        self:Render(self:GetUIState(), self:GetUIConfig())
+        self._uiFresh = true
     end)
     self._uiRendering = false
     if not ok then

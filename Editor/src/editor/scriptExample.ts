@@ -36,11 +36,6 @@ function Preview:GetUIState()
     return self.State
 end
 
--- 数据就绪后刷新界面。
-function Preview:BindUIData()
-    self:RefreshUI()
-end
-
 -- 领取动作只修改模拟状态，不向游戏发奖。
 -- @param action string 交互层动作名
 -- @param payload table 包含稳定 RewardId 的动作参数
@@ -58,7 +53,7 @@ local UI = FX.Class("COnlineRewardView", "CUIView")
 local FXLoader = FX.Loader
 
 -- 绑定静态设计节点，连接随组件销毁清理。
-function UI:OnReady()
+function UI:BindControls()
     local root = FXLoader:PlayerGui("OnlineRewardUI")
     self.RewardTitle = FXLoader:Here(root, "RewardTitle")
     self.StatusText = FXLoader:Here(root, "StatusText")
@@ -72,7 +67,7 @@ end
 
 -- 根据模拟状态更新文案和按钮，保持原始奖励数值。
 -- @param state table 接入类提供的奖励状态
-function UI:Render(state)
+function UI:Render(state, config)
     local reward = self:GetUIConfig().Reward
     self.RewardTitle.Text = reward.Title .. " · " .. reward.Amount
     local text = "Ready"

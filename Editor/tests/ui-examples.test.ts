@@ -14,6 +14,39 @@ import { findNode, type UINode } from '../src/shared/uiDocument';
 for (const [mode, driver, base] of [
   ['eggy', EggyRuntime, eggyBase], ['mini', MiniRuntime, miniBase], ['roblox', RobloxRuntime, uiEditorCompSource],
 ] as const) {
+  test(mode + ' · OnReady 只绑定一次，宿主另行显示，重开刷新数据', async () => {
+    const doc = projectStrategy(mode).createDocument('LifecycleUI');
+    doc.scripts.integration = doc.scripts.integration.replace(/return (\w+)\s*$/, `
+local PreviewClass = $1
+function PreviewClass:BindControls()
+    assert(self.Root and not self.controls)
+    self.controls = true
+end
+function PreviewClass:BindUIData()
+    assert(self.controls and not self.data)
+    self.data = true
+    self.Config.key, self.State.value = "key", 42
+end
+function PreviewClass:Render(state, config)
+    assert(self.data and state.value == 42 and config.key == "key")
+    print("render")
+end
+function PreviewClass:Show()
+    print("show")
+    PreviewClass.Super.Show(self)
+end
+return PreviewClass`);
+    const { session, frame } = await driver.start(resolve('native-bin'), doc, []);
+    try {
+      assert.deepEqual(frame.logs.map(log => log.message), ['render', 'show']);
+      await session.command({ type: 'hide' });
+      const reopened = await session.command({ type: 'show' });
+      assert.deepEqual(reopened.logs.map(log => log.message), ['show', 'render']);
+    } finally {
+      await session.stop();
+    }
+  });
+
   test(mode + ' · 直接运行技能内的领取范例，验证状态、业务 ID 与重复点击', async () => {
     const dir = resolve('../ai-docs/skills/ui-scripting/references', mode);
     const example = await readFile(resolve(dir, 'api.md'), 'utf8');
