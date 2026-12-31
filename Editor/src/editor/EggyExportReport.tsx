@@ -12,7 +12,7 @@ const stages: Record<string, string> = {
 const kinds: Record<string, string> = { add: '新增', replace: '替换', same: '未变化', unbind: '解绑' };
 const imageStates = { unknown: '待核对上传回执', pending: '已取得 ID，等待核验', verified: '图片已核验', rejected: '上传被拒绝' };
 
-const countedStep = /(?:^| · )(上传图片|创建节点|清理工作区未引用图片) (\d+)\/(\d+)/;
+export const countedStep = /(?:^| · )(上传图片|创建节点|清理工作区未引用图片) (\d+)\/(\d+)/;
 export function eggyStepLabel(step: string, fallback: string) {
   return step.match(countedStep)?.[1] ?? stages[step.split(' · ').at(-1) ?? '']
     ?? (step.startsWith('delete:') ? '回收旧图' : fallback);

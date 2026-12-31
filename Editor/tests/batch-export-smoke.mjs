@@ -120,6 +120,12 @@ try {
   await panel.getByRole('button', { name: '开始同步（2）', exact: true }).click();
   await panel.getByText('本轮完成 · 1 成功 · 1 失败', { exact: true }).waitFor();
   assert.equal(await panel.locator('.batch-export-status.failed').count(), 1);
+  await panel.locator('.batch-issue').getByText(/Studio 拒绝导入/).waitFor();
+  assert.equal(await panel.getByRole('progressbar', { name: '已处理界面' }).getAttribute('aria-valuenow'), '2');
+  await panel.getByRole('button', { name: '需关注' }).click();
+  assert.equal(await panel.locator('.batch-export-item').count(), 1);
+  await panel.getByRole('button', { name: '所有界面' }).click();
+  await panel.getByRole('button', { name: /^执行日志/ }).click();
   const lines = panel.locator('.export-lines');
   await lines.evaluate(el => { el.scrollTop = 0; });
   await panel.getByRole('button', { name: '回到底部 ↓' }).click();

@@ -78,6 +78,7 @@ try {
   await page.getByRole('button', { name: '解除原图绑定' }).waitFor();
   await button('同步到平台').click();
   await button('开始同步（1）').click();
+  await page.getByRole('button', { name: /^执行日志/ }).click();
   await page.locator('.export-lines').getByText(/请升级 Kit 以支持画布准备/).waitFor();
   await button('关闭同步窗口').click();
   assert.equal((await calls()).filter(call => call.action === 'export').length, 0);
@@ -112,6 +113,7 @@ try {
   });
   await button('同步到平台').click();
   await button('开始同步（1）').click();
+  await page.getByRole('button', { name: /^执行日志/ }).click();
   await page.locator('.export-lines [data-level="错误"]').getByText(/Edited.*缺少原图/).waitFor();
   await button('关闭同步窗口').click();
   console.log('Eggy export smoke passed');

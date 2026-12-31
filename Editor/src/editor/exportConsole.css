@@ -57,3 +57,35 @@ dialog.export-window[open] > h2 { margin: 0; padding: 17px 20px; font-size: 16px
 .export-step { scroll-margin-top: 44px; }
 .export-log button { overflow-wrap: anywhere; max-width: 100%; }
 .export-window .batch-export-header, .export-window .batch-export-footer { flex-shrink: 0; }
+
+.batch-columns { display: grid; grid-template-columns: minmax(260px, 34%) minmax(0, 1fr); flex: 1; min-height: 0; }
+.batch-columns .batch-export-list { gap: 2px; }
+.batch-columns .batch-export-item { min-height: 34px; padding: 6px 9px; border-radius: 5px; }
+.batch-columns .batch-export-item.selected:not(.failed) { border-color: transparent; background: #f1faf8; }
+.batch-columns .batch-export-item:has([aria-pressed=true]) { box-shadow: inset 3px 0 var(--accent); }
+.batch-columns .batch-export-status { font-size: 11px; }
+.batch-columns .batch-export-copy > * { max-width: 100%; }
+.batch-details { display: flex; flex-direction: column; border-left: 1px solid #dae6e4; min-height: 0; }
+.batch-details > .export-steps, .batch-details > .export-log { flex: 1; border: none; overflow-wrap: anywhere; }
+.batch-details > .export-steps { user-select: text; }
+.batch-details .batch-export-recovery { margin: 0 0 12px; font-size: 13px; }
+.batch-details > .export-steps > small { margin-bottom: 8px; }
+.batch-details > .export-filters, .batch-scopes, .batch-stages { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 12px; }
+.batch-scopes { padding-block: 2px 8px; }
+.batch-details > .export-filters button, .batch-scopes button, .batch-stages button { width: auto; margin: 0; padding: 5px 8px; font-size: 12px; background: transparent; color: #526965; border: none; border-radius: 5px; }
+.batch-columns button[aria-pressed=true], .batch-columns button[aria-pressed]:hover { background: #daf1ed; color: #116e65; }
+.batch-details > .export-filters .batch-issues-count { color: #a24e20; background: #fff3e6; }
+.batch-issue { background: #fff8e9; color: #835308; padding: 10px 14px; border-radius: 6px; margin-bottom: 10px; max-height: 130px; overflow: auto; }
+.batch-issue[data-error=true] { background: #fff2ef; color: #a0342c; }
+.batch-issue summary { cursor: pointer; font-size: 12px; }
+.batch-scopes button { padding-inline: 5px; font-size: 11px; }
+.batch-issue .batch-export-error { margin: 0; padding: 0; border: none; background: none; font-size: inherit; }
+.export-steps .batch-stages { padding: 0; }
+.batch-stages button { background: #eff6f5; }
+.batch-export-progress time { margin-left: auto; color: #506967; font-size: 12px; }
+.batch-details h4 { display: flex; align-items: baseline; gap: 10px; margin: 2px 0 10px; }
+.batch-details h4 small { font-weight: normal; }
+.batch-times { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 14px; gap: 6px; }
+.batch-times button { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 9px 10px; }
+.batch-times time { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.batch-times button[aria-current=step] { color: #116e65; background: #d9f3ed; }

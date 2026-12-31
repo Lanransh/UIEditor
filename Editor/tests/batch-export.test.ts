@@ -1,10 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { advanceTiming, duration } from '../src/editor/batchTiming';
 import { robloxStrategy as strategy } from '../src/editor/roblox';
 import { createBatchExportSnapshot, runSequentialExport } from '../src/editor/batchExport';
 import { resolveImageAssets, type ImageAsset } from '../src/shared/imageAssets';
 import type { RobloxImportTask } from '../src/shared/toolkit';
 import type { UIDocument } from '../src/shared/uiDocument';
+
+test('step timing accumulates repeated stages once and excludes paused time', () => {
+  let timing = { stage: '', since: 0, elapsed: new Map<string, number>() };
+  timing = advanceTiming(timing, '上传图片', 100);
+  timing = advanceTiming(timing, '上传图片', 900);
+  timing = advanceTiming(timing, '等待回执', 2100);
+  timing = advanceTiming(timing, '', 2450);
+  timing = advanceTiming(timing, '上传图片', 502450);
+  timing = advanceTiming(timing, '', 503450);
+  assert.deepEqual([...timing.elapsed], [['上传图片', 3000], ['等待回执', 350]]);
+  assert.equal(duration(65000), '1 分 5 秒');
+  assert.equal(duration(20), '< 0.1 秒');
+});
 
 test('batch export loads, submits and waits for each interface in order, continuing after a rejected item', async () => {
   const events: string[] = [];

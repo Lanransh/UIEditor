@@ -64,7 +64,7 @@ export async function checkEggyExport(app: ElectronApplication, root: string, ca
           qa.uploading = qa.stopping = false;
           return Response.json({ taskId, state: 'failed', phase: 'cancelled', message: '已终止本次上传' });
         }
-        return Response.json({ taskId, state: 'running', cancellable: !qa.stopping, stopping: qa.stopping });
+        return Response.json({ taskId, state: 'running', step: '上传图片 85/266，剩余 181', cancellable: !qa.stopping, stopping: qa.stopping });
       }
       if (action === 'apply' && qa.expired) return Response.json({ detail: '没有对应任务或计划已过期，请重新预检' }, { status: 409 });
       if (action === 'apply' && qa.disconnected) throw Error('lost response');
@@ -277,6 +277,9 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
 
   await app.evaluate(() => Object.assign((globalThis as any).eggyQA, { uploading: true, disconnected: false }));
   await panel.getByRole('button', { name: '开始同步（2）', exact: true }).click();
+  await panel.getByRole('progressbar', { name: '上传图片' }).waitFor();
+  assert.match(await panel.locator('.batch-stage').innerText(), /85 \/ 266/);
+  await panel.locator('.batch-times [aria-current="step"]').getByText(/上传图片/).waitFor();
   await panel.getByRole('button', { name: '终止上传' }).click();
   await panel.getByText(/本轮完成 · 0 成功/).waitFor();
   assert.deepEqual((await read()).calls.slice(-2), ['cancel', 'progress']);
