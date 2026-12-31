@@ -36,7 +36,7 @@ export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], p
   let renders: SkinRender[] = [];
   if (bound) {
     onStep?.('正在读取原图并生成皮肤图片');
-    const result = await window.imageAssets.skinImages(document);
+    const result = await window.imageAssets.skinImages(document, true);
     if (!result.ok) throw Error(result.error);
     renders = result.value;
     onStep?.(`正在核对 ${renders.length} 个图片绑定并去重`);

@@ -675,7 +675,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     }
     let busy = false;
     function handle<T>(channel: string, action: (argument: unknown) => Promise<T>) {
-      const assetRead = ['images:skins', 'images:skin-images', 'images:skin', 'project:list-types', 'images:list', 'images:folders', 'document:list-assets', 'document:preview-asset', 'project:list-styles', 'project:preview-style'].includes(channel);
+      const assetRead = ['images:skins', 'images:skin-images', 'eggy:export-images', 'images:skin', 'project:list-types', 'images:list', 'images:folders', 'document:list-assets', 'document:preview-asset', 'project:list-styles', 'project:preview-style'].includes(channel);
       ipcMain.handle(channel, async (event, argument): Promise<Result<T>> => {
         const instance = play.sender(event);
         if (instance && channel === 'images:skin-images') {
@@ -907,6 +907,10 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       return project.path;
     }
     handle('eggy:target', () => eggyTarget(eggyWorkspace()));
+    handle('eggy:export-images', input => {
+      eggyWorkspace();
+      return renderBindings(input, undefined, undefined, undefined, { eggyExport: true });
+    });
     handle('eggy:preflight', async input => {
       eggyWorkspace();
       await preflightEggy(runtimeDirectory, input);
@@ -917,8 +921,10 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       let library: ReturnType<typeof skinLibrary> | undefined;
       try {
         return await eggySend(eggyWorkspace(), imageStore(), request as import('../src/shared/eggyExport').EggyRequest,
-          (doc, assets, workspace, mode, lane) => renderBindings(doc, assets, workspace, mode, batches[lane] ??= {},
-            doc.skinDrafts?.length ? undefined : library ??= skinLibrary(workspace)));
+          (doc, assets, workspace, mode, lane) => renderBindings(doc, assets, workspace, mode, {
+            eggyExport: true, sharedBatch: batches[lane] ??= {},
+            sharedLibrary: doc.skinDrafts?.length ? undefined : library ??= skinLibrary(workspace),
+          }));
       } finally {
         batches.forEach(closeBatch);
       }
@@ -968,7 +974,9 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     });
     handle('images:skins', async input => currentLibrary(input as UIDocument['skinDrafts']));
     async function renderBindings(input: unknown, snapshot?: ImageAsset[], referenceWorkspace?: string, sourceMode?: string,
-      sharedBatch?: SkinBatch, sharedLibrary?: ReturnType<typeof skinLibrary>) {
+      { sharedBatch, sharedLibrary, eggyExport = false }: {
+        sharedBatch?: SkinBatch; sharedLibrary?: ReturnType<typeof skinLibrary>; eggyExport?: boolean;
+      } = {}) {
       const mode = referenceWorkspace ? (sourceMode==='mini'?'mini':'eggy') : requireProject().manifest.mode;
       const document = projectStrategy(mode).validate(input);
       const result: SkinRender[] = [];
@@ -995,12 +1003,16 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
               const asset = assets.find(a => a.id === item.assetId);
               if (!asset || (mode==='eggy' && !asset.eggy)) throw Error(label + ' / ' + item.key + ' 缺少原图 ' + item.assetId);
               png = asset.previewImage.dataUrl;
-              if (!png.startsWith('data:image/png;base64,')) {
+              const isPng = png.startsWith('data:image/png;base64,');
+              if (eggyExport || !isPng) {
                 const image = nativeImage.createFromDataURL(png);
                 if (image.isEmpty()) throw Error(label + ' / ' + item.key + ' 无法解码，请使用 PNG 原图。');
-                const bytes = image.toPNG();
-                if (bytes.length > 8 * 1024 * 1024) throw Error(label + ' / ' + item.key + ' 转换后超过 8 MiB。');
-                png = 'data:image/png;base64,' + bytes.toString('base64');
+                const output = eggyExport ? fitEggyImage(image) : image;
+                if (output !== image || !isPng) {
+                  const bytes = output.toPNG();
+                  if (bytes.length > 8 * 1024 * 1024) throw Error(label + ' / ' + item.key + ' 转换后超过 8 MiB。');
+                  png = 'data:image/png;base64,' + bytes.toString('base64');
+                }
               }
               cache.set(item.assetId, png);
             }
@@ -1014,7 +1026,7 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
             let png = cache.get(key);
             if (!png) {
               const root = sources.get(binding.skinId)!.get(item.imageId)!;
-              try { png = await renderSkin(workspace, root, px, py, assets, batch, !!referenceWorkspace); }
+              try { png = await renderSkin(workspace, root, px, py, assets, batch, !!referenceWorkspace, eggyExport); }
               catch (error) { throw Error(`${label} / ${item.key} (${px}×${py})：${error}`); }
               cache.set(key, png);
             }
@@ -1039,13 +1051,19 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
     const rendered = new Map<string, string>();
     const baking = new Map<string, Promise<Buffer>>();
     let renderedBytes = 0;
-    async function renderSkin(workspace: string, root: UINode, width: number, height: number, assets: ImageAsset[], batch?: SkinBatch, reference = false) {
+    function fitEggyImage(image: Electron.NativeImage) {
+      const { width, height } = image.getSize();
+      const scale = 2048 / Math.max(width, height);
+      if (scale >= 1) return image;
+      return image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'best' });
+    }
+    async function renderSkin(workspace: string, root: UINode, width: number, height: number, assets: ImageAsset[], batch?: SkinBatch, reference = false, eggyExport = false) {
       const frame = skinFrame(root, width, height, assets);
       const byName = allNodes(frame.source).some(n => n.properties.SortOrder === 'Name');
       const digest = createHash('sha256').update(JSON.stringify([workspace, width, height, frame.source],
         (key, value) => key === 'id' || (!byName && key === 'name') ? undefined : value));
       for (const asset of frame.assets) digest.update(asset.previewImage.dataUrl);
-      const key = digest.digest('hex');
+      const key = (eggyExport ? 'eggy-export:' : '') + digest.digest('hex');
       const hit = rendered.get(key);
       if (!reference && workspace !== skinWorkspace()) throw new Error('工程已切换。');
       if (hit) return hit;
@@ -1054,10 +1072,13 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
         pending = bakeScreenshot(frame.document, frame.config, frame.assets, batch).finally(() => baking.delete(key));
         baking.set(key, pending);
       }
-      const png = await pending;
+      let png = await pending;
       if (!reference && workspace !== skinWorkspace()) throw new Error('工程已切换。');
+      const image = nativeImage.createFromBuffer(png);
+      const output = eggyExport ? fitEggyImage(image) : image;
+      if (output !== image) png = output.toPNG();
       if (png.length > 8 * 1024 * 1024) throw new Error('皮肤图片超过 8 MiB。');
-      if (!nativeImage.createFromBuffer(png).toBitmap().some((byte, index) => index % 4 === 3 && byte))
+      if (!output.toBitmap().some((byte, index) => index % 4 === 3 && byte))
         throw Error('皮肤成图完全透明，请检查图层与尺寸。');
       const url = 'data:image/png;base64,' + png.toString('base64');
       rememberRender(key, url);

@@ -16,7 +16,7 @@ export interface ImageAssetUpdate { id: string; name: string; tags: string; robl
 export interface BakePreviewConfig { skinRootId?: string; mini?: 'layer'; nodeId: string; width: number; height: number }
 export interface ImageAssetAPI {
   skins(drafts?: UIDocument['skinDrafts']): Promise<Result<import('./skinBinding').SkinLibrary>>;
-  skinImages(document: UIDocument): Promise<Result<import('./skinBinding').SkinRender[]>>;
+  skinImages(document: UIDocument, eggyExport?: boolean): Promise<Result<import('./skinBinding').SkinRender[]>>;
   renderSkin(root: UINode, width: number, height: number): Promise<Result<string>>;
   list(): Promise<Result<ImageAsset[]>>;
   import(library: ImageLibrary): Promise<Result<ImageAsset | null>>;

@@ -69,6 +69,32 @@ try {
   assert.equal(await windows(), before);
   app.off('window', countWindow);
   assert.equal(createdWindows, 1, 'one hidden window for all misses, none for warm hits');
+  const large = structuredClone(sample);
+  large.root.children = large.root.children.slice(0, 4);
+  const sizes = [[1920, 1080], [2172, 724], [1024, 2049], [2048, 2048]];
+  large.root.children.forEach((node, i) => { node.properties.Size = { x: sizes[i][0], y: sizes[i][1] }; });
+  const preview = await page.evaluate(doc => window.imageAssets.skinImages(doc), large);
+  if (!preview.ok) throw Error(preview.error);
+  const dimensions = ({ png }: { png: string }) => {
+    const bytes = Buffer.from(png.split(',')[1], 'base64');
+    return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
+  };
+  assert.deepEqual(preview.value.map(dimensions), sizes);
+  const file = join(path, 'large.png');
+  await writeFile(file, Buffer.from(preview.value[2].png.split(',')[1], 'base64'));
+  await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, file);
+  const imported = await page.evaluate(() => window.imageAssets.import('project'));
+  assert.ok(imported.ok && imported.value);
+  const icon = eggy.createNode('EUIImage');
+  icon.assetBindings = [{ assetId: imported.value.id, key: '原图', field: 'Image' }];
+  large.root.children.push(icon);
+  const exported = await page.evaluate(doc => window.imageAssets.skinImages(doc, true), large);
+  if (!exported.ok) throw Error(exported.error);
+  const rows = large.root.children.map(node => exported.value.find(row => row.node === node.id)!);
+  assert.deepEqual(rows.map(dimensions), [[1920, 1080], [2048, 683], [1024, 2048], [2048, 2048], [1024, 2048]]);
+  assert.equal(rows[3].png, preview.value[3].png);
+  assert.ok(rows[4].png === rows[2].png, '相同原图与皮肤缩放后仍可去重');
+  await app.evaluate(({ dialog }, dir) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] }); }, path);
   const edge = await app.evaluate(({ nativeImage }, url) => {
     const img = nativeImage.createFromDataURL(url);
     const pixels = img.toBitmap();
