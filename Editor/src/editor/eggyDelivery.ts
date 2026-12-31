@@ -1,6 +1,7 @@
 import { eggyBatch, prepareEggy, type EggyPlan, type EggyTarget, type EggyRequest, type EggyTask, type ImageGroup } from '../shared/eggyExport';
 import { eggyUri, type ImageAsset } from '../shared/imageAssets';
 import { allNodes, type UIDocument } from '../shared/uiDocument';
+import type { Result } from '../shared/project';
 import type { SkinRender } from '../shared/skinBinding';
 import type { DocumentEditor } from './useDocumentEditor';
 import { usesEggyView } from '../shared/eggyView';
@@ -27,7 +28,7 @@ export function canResumeEggy(task?: EggyTask) {
 }
 
 export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], project: string,
-  onStep?: (step: string) => void) {
+  onStep?: (step: string) => void, batchId?: string) {
   if (!usesEggyView(document.scripts.source)) throw Error(document.name + ' 旧协议请先备份脚本并迁移到 CUIView，再导出。');
   onStep?.('正在检查界面初始化和脚本');
   const checked = await window.eggyKit.preflight(document);
@@ -36,12 +37,40 @@ export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], p
   let renders: SkinRender[] = [];
   if (bound) {
     onStep?.('正在读取原图并生成皮肤图片');
-    const result = await window.imageAssets.skinImages(document, true);
+    const result = await window.imageAssets.skinImages(document, true, batchId);
     if (!result.ok) throw Error(result.error);
     renders = result.value;
     onStep?.(`正在核对 ${renders.length} 个图片绑定并去重`);
   }
   return prepareEggy(document, assets, project, renders);
+}
+
+export async function deliveryPlans<T>(items: T[], read: (item: T) => UIDocument, assets: ImageAsset[], project: string,
+  verify: () => void, onStep?: (item: T, step: string) => void) {
+  const results: Result<Awaited<ReturnType<typeof deliveryPlan>>>[] = [];
+  const id = items.length > 1 ? crypto.randomUUID() : undefined;
+  let cursor = 0;
+  async function worker() {
+    while (cursor < items.length) {
+      verify();
+      const index = cursor++, item = items[index];
+      try {
+        const value = await deliveryPlan(read(item), assets, project, step => onStep?.(item, step), id);
+        results[index] = { ok: true, value };
+      } catch (error) {
+        results[index] = { ok: false, error: String(error) };
+      }
+    }
+  }
+  try {
+    // Drain in-flight screenshots on cancellation before releasing the snapshot.
+    const workers = await Promise.allSettled(Array.from({ length: Math.min(3, items.length) }, worker));
+    for (const result of workers) if (result.status === 'rejected') throw result.reason;
+    verify();
+    return results;
+  } finally {
+    if (id) await window.eggyKit.finishImages(id);
+  }
 }
 
 export async function planBatch(target: EggyTarget, plans: Awaited<ReturnType<typeof deliveryPlan>>[], signal?: AbortSignal,

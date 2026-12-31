@@ -54,7 +54,8 @@ const imageAssets: ImageAssetAPI = {
   import: library => ipcRenderer.invoke('images:import', library),
   importFile: (library, file) => ipcRenderer.invoke('images:import-file', { library, path: webUtils.getPathForFile(file) }),
   skins: drafts => ipcRenderer.invoke('images:skins', drafts),
-  skinImages: (document, eggyExport) => ipcRenderer.invoke(eggyExport ? 'eggy:export-images' : 'images:skin-images', document),
+  skinImages: (document, eggyExport, batchId) => ipcRenderer.invoke(eggyExport ? 'eggy:export-images' : 'images:skin-images',
+    eggyExport && batchId ? { document, id: batchId } : document),
   renderSkin: (root, width, height) => ipcRenderer.invoke('images:skin', { root, width, height }),
   bake: (document, nodeId, name, width, height) => ipcRenderer.invoke('images:bake', { document, nodeId, name, width, height }),
   update: value => ipcRenderer.invoke('images:update', value),
@@ -91,6 +92,7 @@ contextBridge.exposeInMainWorld('automation', {
 });
 
 contextBridge.exposeInMainWorld('eggyKit', {
+  finishImages: (id: string) => ipcRenderer.invoke('eggy:finish-images', id),
   preflight: (document: unknown) => ipcRenderer.invoke('eggy:preflight', document),
   target: () => ipcRenderer.invoke('eggy:target'),
   send: (request: unknown) => ipcRenderer.invoke('eggy:send', request),

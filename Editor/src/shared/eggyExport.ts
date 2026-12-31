@@ -59,6 +59,7 @@ export type EggyRequest = { target: EggyTarget; taskId: string } & (
 declare global {
   interface Window {
     eggyKit: {
+      finishImages(id: string): Promise<Result<boolean>>;
       preflight(document: UIDocument): Promise<Result<boolean>>;
       target(): Promise<Result<EggyTarget>>;
       send(request: EggyRequest): Promise<Result<EggyTask>>;

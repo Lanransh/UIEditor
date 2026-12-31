@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { ImageAssetStore } from '../electron/image-assets';
 import { eggySend, eggyTarget, pageScriptDigest, pageScriptSource, retirementIds, verifyViewScripts, viewBundle } from '../electron/eggy-export';
 import { createHash } from 'node:crypto';
-import { imageRequest, planBatch, repairSummary, retirementMessage, taskMessage, verifyReopened } from '../src/editor/eggyDelivery';
+import { deliveryPlans, imageRequest, planBatch, repairSummary, retirementMessage, taskMessage, verifyReopened } from '../src/editor/eggyDelivery';
 import { applyImageAsset, resolveImageAssets, studId, type ImageAsset } from '../src/shared/imageAssets';
 import { eggyBatch, prepareEggy } from '../src/shared/eggyExport';
 import { eggyBase, renameCanvas } from '../src/shared/eggyView';
@@ -16,6 +16,42 @@ import { readDocument, writeDocument } from '../electron/documents';
 import { allNodes } from '../src/shared/uiDocument';
 
 const strategy = projectStrategy('eggy');
+test('并行准备按选择顺序汇总，隔离失败并在取消时等待在途页面', async t => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'window', original);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+  const pages = ['First', 'Second', 'Third', 'Fourth'].map(name => strategy.createDocument(name));
+  let active = 0, peak = 0, calls = 0, cancelled = false;
+  const finished: string[] = [];
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { eggyKit: {
+    async preflight(doc: typeof pages[number]) {
+      calls++;
+      peak = Math.max(peak, ++active);
+      await new Promise(resolve => setTimeout(resolve, doc.name === 'First' ? 15 : 1));
+      active--;
+      return doc.name === 'Second' ? { ok: false, error: '预检失败' } : { ok: true };
+    },
+    async finishImages(id: string) {
+      assert.equal(active, 0);
+      finished.push(id);
+    },
+  } } });
+  const run = () => deliveryPlans(pages, doc => doc, [], 'project', () => {
+    if (cancelled) throw Error('取消');
+  });
+  const rows = await run();
+  assert.equal(peak, 3);
+  assert.deepEqual(rows.map(row => row.ok ? row.value.snapshot.id : row.error), [pages[0].id, 'Error: 预检失败', pages[2].id, pages[3].id]);
+  calls = 0;
+  const pending = run();
+  cancelled = true;
+  await assert.rejects(pending, /取消/);
+  assert.equal(calls, 3);
+  assert.equal(new Set(finished).size, 2);
+});
+
 test('仅在导出副本省略关闭触摸节点的非默认吞触属性', async t => {
   const doc = strategy.createDocument('SettingsUI');
   const group = strategy.createNode('EUILayout'), button = strategy.createNode('EUIButton');

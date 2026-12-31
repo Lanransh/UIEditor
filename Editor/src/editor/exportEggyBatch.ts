@@ -1,5 +1,5 @@
 import { type EggyTarget, type EggyTask } from '../shared/eggyExport';
-import { canResumeEggy, canvasReplacement, connectEggy, deliveryPlan, planBatch, sendEggy, taskMessage } from './eggyDelivery';
+import { canResumeEggy, canvasReplacement, connectEggy, type deliveryPlan, deliveryPlans, planBatch, sendEggy, taskMessage } from './eggyDelivery';
 import { eggyStepLabel } from './EggyExportReport';
 import type { BatchTask, BatchExportItem } from './batchExport';
 import type { ExportBatchContext } from './exportBatchContext';
@@ -33,17 +33,17 @@ export async function exportEggyBatch({ editor, batch, signal, updateItem, snaps
   const previous = resume && !retry ? pending?.task : undefined;
   if (!previous) {
     setSummary(undefined);
-    for (const item of batch) {
-      signal.throwIfAborted();
+    const results = await deliveryPlans(batch, item => {
       updateItem({ ...item, status: 'loading', message: '收集整批成图…' });
-      try {
-        const plan = await deliveryPlan(editor.strategy.validate(snapshot.get(item.path)), images, editor.projectId,
-          step => history.log('收集界面与资源', step, '信息', item));
-        entries.push({ item: { ...item, document: plan.snapshot, warnings: plan.warnings }, plan });
-      } catch (error) {
-        updateItem({ ...item, status: 'failed', message: String(error) });
-      }
-    }
+      return editor.strategy.validate(snapshot.get(item.path));
+    }, images, editor.projectId, () => signal.throwIfAborted(),
+      (item, step) => history.log('收集界面与资源', step, '信息', item));
+    results.forEach((result, index) => {
+      const item = batch[index];
+      if (!result.ok) return updateItem({ ...item, status: 'failed', message: result.error });
+      const plan = result.value;
+      entries.push({ item: { ...item, document: plan.snapshot, warnings: plan.warnings }, plan });
+    });
     if (!entries.length) return;
   }
   if (!previous) history.log('核对贴图', target.workspaceImages ? '收集全工作区 UI 和皮肤，核对共享贴图' : '核对所选界面成图');

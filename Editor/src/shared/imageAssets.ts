@@ -16,7 +16,7 @@ export interface ImageAssetUpdate { id: string; name: string; tags: string; robl
 export interface BakePreviewConfig { skinRootId?: string; mini?: 'layer'; nodeId: string; width: number; height: number }
 export interface ImageAssetAPI {
   skins(drafts?: UIDocument['skinDrafts']): Promise<Result<import('./skinBinding').SkinLibrary>>;
-  skinImages(document: UIDocument, eggyExport?: boolean): Promise<Result<import('./skinBinding').SkinRender[]>>;
+  skinImages(document: UIDocument, eggyExport?: boolean, batchId?: string): Promise<Result<import('./skinBinding').SkinRender[]>>;
   renderSkin(root: UINode, width: number, height: number): Promise<Result<string>>;
   list(): Promise<Result<ImageAsset[]>>;
   import(library: ImageLibrary): Promise<Result<ImageAsset | null>>;
@@ -105,7 +105,9 @@ export function imagePreviewResolver(assets: ImageAsset[] = builtins as ImageAss
 }
 
 export async function imageDigest(dataUrl: string) {
-  const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]), c => c.charCodeAt(0));
+  const binary = atob(dataUrl.split(',')[1]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('');
 }

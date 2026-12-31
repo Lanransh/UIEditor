@@ -674,8 +674,9 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       }));
     }
     let busy = false;
+    let preflights = 0;
     function handle<T>(channel: string, action: (argument: unknown) => Promise<T>) {
-      const assetRead = ['images:skins', 'images:skin-images', 'eggy:export-images', 'images:skin', 'project:list-types', 'images:list', 'images:folders', 'document:list-assets', 'document:preview-asset', 'project:list-styles', 'project:preview-style'].includes(channel);
+      const assetRead = ['images:skins', 'images:skin-images', 'eggy:export-images', 'eggy:finish-images', 'images:skin', 'project:list-types', 'images:list', 'images:folders', 'document:list-assets', 'document:preview-asset', 'project:list-styles', 'project:preview-style'].includes(channel);
       ipcMain.handle(channel, async (event, argument): Promise<Result<T>> => {
         const instance = play.sender(event);
         if (instance && channel === 'images:skin-images') {
@@ -686,11 +687,16 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
           catch (error) { return { ok: false, error: describeError(error) }; }
         }
         if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== source) return { ok: false, error: '无效的操作来源。' };
-        if (!assetRead && busy) return { ok: false, error: '正在处理工程，请稍后重试。' };
+        const preflight = channel === 'eggy:preflight';
+        if (!assetRead && busy && !(preflight && preflights)) return { ok: false, error: '正在处理工程，请稍后重试。' };
+        if (preflight) preflights++;
         if (!assetRead) busy = true;
         try { return { ok: true, value: await action(argument) }; }
         catch (error) { return { ok: false, error: describeError(error) }; }
-        finally { if (!assetRead) busy = false; }
+        finally {
+          if (preflight) preflights--;
+          if (!assetRead && !preflights) busy = false;
+        }
       });
     }
     async function remember(project: Project, interactive = true, requestId?: string): Promise<Project> {
@@ -907,9 +913,29 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       return project.path;
     }
     handle('eggy:target', () => eggyTarget(eggyWorkspace()));
-    handle('eggy:export-images', input => {
-      eggyWorkspace();
-      return renderBindings(input, undefined, undefined, undefined, { eggyExport: true });
+    let selection: {
+      id: string; workspace: string; assets: Promise<ImageAsset[]>; library?: ReturnType<typeof skinLibrary>;
+    } | undefined;
+    window.webContents.on('render-process-gone', () => { selection = undefined; });
+    window.webContents.on('did-start-loading', () => { selection = undefined; });
+    handle('eggy:finish-images', async id => {
+      if (selection?.id === id) selection = undefined;
+      return true;
+    });
+    handle('eggy:export-images', async input => {
+      const workspace = eggyWorkspace();
+      if (!input || typeof input !== 'object' || !('document' in input))
+        return renderBindings(input, undefined, undefined, undefined, { eggyExport: true });
+      const { id, document } = input as { id: string; document: UIDocument };
+      if (typeof id !== 'string' || !id) throw Error('无效的成图批次。');
+      selection ??= { id, workspace, assets: imageStore().list() };
+      const current = selection;
+      if (current.id !== id || current.workspace !== workspace) throw Error('成图批次或工程已切换。');
+      const assets = await current.assets;
+      if (selection !== current || workspace !== eggyWorkspace()) throw Error('成图批次已结束。');
+      return renderBindings(document, assets, undefined, undefined, {
+        eggyExport: true, sharedLibrary: document.skinDrafts?.length ? undefined : current.library ??= skinLibrary(workspace),
+      });
     });
     handle('eggy:preflight', async input => {
       eggyWorkspace();

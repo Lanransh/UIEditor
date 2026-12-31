@@ -1,7 +1,7 @@
 import type { EggyRequest } from '../shared/eggyExport';
 import type { UIDocument } from '../shared/uiDocument';
 import type { DocumentEditor } from './useDocumentEditor';
-import { connectEggy, deliveryPlan, planBatch, repairSummary, sendEggy } from './eggyDelivery';
+import { connectEggy, deliveryPlans, planBatch, repairSummary, sendEggy } from './eggyDelivery';
 
 // Kit keeps one frozen plan. Keep its application token inside this editor session.
 export function createEggyExport() {
@@ -50,13 +50,11 @@ export function createEggyExport() {
     const assets = await editor.refreshImages();
     verify();
     const plans = [], failures = [];
-    for (const document of documents) {
-      try {
-        plans.push(await deliveryPlan(editor.strategy.validate(document), assets, editor.projectId));
-      } catch (error) {
-        failures.push({ documentId: document.id, name: document.name, preflight: 'failed', delivery: 'notSent', reason: String(error) });
-      }
-      verify();
+    const results = await deliveryPlans(documents, doc => editor.strategy.validate(doc), assets, editor.projectId, verify);
+    for (const [index, result] of results.entries()) {
+      const document = documents[index];
+      if (result.ok) plans.push(result.value);
+      else failures.push({ documentId: document.id, name: document.name, preflight: 'failed', delivery: 'notSent', reason: result.error });
     }
     if (!plans.length) return { operation, target, pages: failures, canApply: false };
     const { preview, request } = await planBatch(target, plans, undefined,
