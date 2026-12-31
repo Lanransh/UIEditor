@@ -50,7 +50,7 @@ function useDelivery(editor: DocumentEditor, key: string) {
       ? canResumeEggy(previous) ? 'resume' : 'progress'
       : previous?.state === 'saveFailed' ? 'retry-save' : 'task';
     const result = previous?.state === 'success' ? previous : await sendEggy(previous
-      ? { action, taskId: request.taskId, target: request.target } : request);
+      ? { action, taskId: request.taskId, target: request.target, monitorUploads: true } : { ...request, monitorUploads: true });
     record({ request, task: result, revision, oldSnapshot: sameTask && operation.oldSnapshot });
     return result;
   }
@@ -242,7 +242,11 @@ export function EggyExportDialog({ editor, onClose }: Props) {
         await continueTask({ action: 'restore', taskId: task.taskId, target });
       })}>用备份重传旧图并修复</button>}
       {task && task.state !== 'success' && <button disabled={busy || !target || task.state === 'running'} onClick={submit}>{canResumeEggy(task) ? '重新核验并继续' : waiting ? '继续查询' : '重新检查'}</button>}
-      <button disabled={busy} onClick={onClose}>{waiting ? '取消等待' : '关闭'}</button>
+      {task?.cancellable && target && d.operation && <button disabled={busy} onClick={() => d.run(async () => {
+        const result = await sendEggy({ action: 'cancel', target, taskId: task.taskId });
+        d.record({ ...d.operation!, task: result });
+      })}>终止上传</button>}
+      <button disabled={busy} onClick={onClose}>{task?.state === 'unknown' ? '取消等待' : waiting ? '关闭窗口' : '关闭'}</button>
       {!task && <button className="import-primary" disabled={busy || !target || !plan} onClick={submit}>导出 UI 和脚本</button>}
     </div>
   </dialog>;

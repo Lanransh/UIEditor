@@ -77,14 +77,31 @@ export async function exportEggyBatch({ editor, batch, signal, updateItem, snaps
   }
   signal.throwIfAborted();
   const action = restore ? 'restore' : summary?.taskId === taskId && canResumeEggy(summary) ? 'resume' : 'progress';
-  let result = await sendEggy(next?.request ?? { action, target, taskId });
+  let result = await sendEggy({ ...(next?.request ?? { action, target, taskId }), monitorUploads: true });
+  let stopping = false;
   while (result.state === 'running') {
     show(result);
-    if (signal.aborted) {
-      show({ taskId, state: 'unknown', message: '已停止等待，已投递批次仍可能执行。' });
-      return;
+    if (signal.aborted && !stopping) {
+      if (!result.cancellable && !result.stopping) {
+        show({ taskId, state: 'unknown', message: '当前阶段不支持终止上传，已提交的操作仍可能执行，请继续查询。' });
+        return;
+      }
+      stopping = true;
+      if (!result.stopping) {
+        result = await sendEggy({ action: 'cancel', target, taskId });
+        continue;
+      }
     }
-    await new Promise(resolve => setTimeout(resolve, 1200));
+    await new Promise<void>(resolve => {
+      const wake = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', wake);
+        resolve();
+      };
+      const timer = setTimeout(wake, 1200);
+      if (!stopping) signal.addEventListener('abort', wake, { once: true });
+    });
+    if (signal.aborted && !stopping) continue;
     result = await sendEggy({ action: 'progress', target, taskId });
   }
   show(result);

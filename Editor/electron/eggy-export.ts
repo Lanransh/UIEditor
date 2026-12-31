@@ -22,9 +22,10 @@ function stripEditorFields(node: UINode) {
   if (omitInactiveSwallow(node)) delete node.properties.SwallowTouchEnabled;
 }
 
-async function post(workspace: string, action: string, fields: object) {
+async function post(workspace: string, action: string, fields: object, monitorUploads = false) {
   const response = await fetch('http://127.0.0.1:34872/ui/' + action, {
-    method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
+    method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json',
+      ...(monitorUploads ? { 'X-Cancellable': 'true' } : {}) },
     body: JSON.stringify({ root: dirname(workspace), ...fields }), signal: AbortSignal.timeout(['plan', 'apply', 'verify-save', 'clear-record'].includes(action) ? 120000 : 15000),
   }).catch(error => {
     const code = error.cause?.code || error.name;
@@ -232,13 +233,13 @@ async function collectImages(workspace: string, store: ImageAssetStore, render: 
 export async function eggySend(workspace: string, store: ImageAssetStore, request: EggyRequest, render?: RenderImages): Promise<EggyTask> {
   const { action, target, taskId } = request;
   if (!target || workspace !== target.workspace || !/^[\da-f-]{36}$/i.test(taskId)
-    || !['task', 'retry-save', 'image', 'plan', 'apply', 'progress', 'resume', 'restore', 'verify-save', 'clear-record'].includes(action)) throw new Error('工程或任务无效，请重新连接。');
+    || !['task', 'retry-save', 'image', 'plan', 'apply', 'cancel', 'progress', 'resume', 'restore', 'verify-save', 'clear-record'].includes(action)) throw new Error('工程或任务无效，请重新连接。');
   const { projectId, mapId, pid } = target;
   const payload = { projectId, mapId, pid, taskId };
   const key = JSON.stringify([workspace, taskId]);
   const images: Record<string, string> = {};
   let planned: FrozenPage[] = [];
-  if (['plan', 'apply', 'progress', 'resume', 'restore', 'verify-save', 'clear-record'].includes(action)) {
+  if (['plan', 'apply', 'cancel', 'progress', 'resume', 'restore', 'verify-save', 'clear-record'].includes(action)) {
     if (!target.overwrite) throw Error('请升级 Kit 后重试覆盖导出。');
     const { id, mode } = JSON.parse(await readFile(join(workspace, 'project.json'), 'utf8'));
     if (!id || mode !== 'eggy') throw Error('工程标识无效。');
@@ -322,7 +323,8 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
     }
   }
   try {
-    const task: EggyTask = await post(workspace, action, payload);
+    const task: EggyTask = await post(workspace, action, payload,
+      request.monitorUploads && (action === 'apply' || action === 'resume'));
     if (task.taskId !== taskId || !['running','unknown','success','failed','saveFailed'].includes(task.state))
       throw new Error('Kit 任务回执不匹配。');
     if (task.plan?.repairs !== undefined) {
@@ -352,7 +354,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
       batches.clear();
       batches.set(key, planned.filter(d => !Object.hasOwn(blocked, d.id)));
     }
-    if (task.state === 'success' && ['apply','progress','resume'].includes(action)) {
+    if (task.state === 'success' && ['apply','progress','resume','cancel'].includes(action)) {
       if (!task.plan || !task.uris || !task.results || !['waitingSave','saved'].includes(task.phase ?? ''))
         throw Error('缺少覆盖任务读回。');
       const actual = new Map(Object.entries(task.results).map(([id, result]) => [id, attributeMap(result.attributes)]));

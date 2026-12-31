@@ -33,6 +33,7 @@ export interface EggyTask {
   integration?: Record<string,{ check:string; status:'verified'|'issue'|'unknown'; path:string; reason:string }[]>;
   candidates?: Record<string, { name: string; ids: string[]; missingId?: string }>;
   autoResume?: boolean;
+  cancellable?: boolean; stopping?: boolean;
   scripts?: { cls: string; documentId: string | null; path: string; old: string | null; target: string; intent?: boolean; readback?: string }[];
   plan?: EggyPlan; planId?: string; digest?: string; phase?: string; resumeId?: string;
   placed?: Record<string,string>;
@@ -48,11 +49,11 @@ export interface EggyTask {
   message?: string; scriptPath?: string; canvasName?: string;
   receipt?: { uploadedFolder?: string; assetId: string; uri: string; sha256: string; uploadedAt: string; assetType: string };
 }
-export type EggyRequest = { target: EggyTarget; taskId: string } & (
+export type EggyRequest = { target: EggyTarget; taskId: string; monitorUploads?: boolean } & (
   { action: 'plan'; batch: EggyBatch; canvasIds?: Record<string, string> } |
   { action: 'clear-record'; documentId: string } |
   { action: 'apply'; planId: string; digest: string } |
-  { action: 'progress' | 'resume' | 'restore' | 'verify-save' } |
+  { action: 'cancel' | 'progress' | 'resume' | 'restore' | 'verify-save' } |
   { action: 'task' | 'retry-save' } |
   { action: 'image'; sha256: string; id?: string; data?: string; replace?: boolean }
 );

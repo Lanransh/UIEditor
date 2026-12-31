@@ -12,7 +12,7 @@ export async function checkEggyExport(app: ElectronApplication, root: string, ca
   // Replace the network boundary in this isolated process. Keep the real IPC and Lua checks.
   await app.evaluate(() => {
     const qa = { calls: [] as string[], batch: null as any, conflict: false, interrupted: false, select: false, multiple: false,
-      restored: false, pause: false, autoResume: false, expired: false, disconnected: false };
+      restored: false, uploading: false, stopping: false, pause: false, autoResume: false, expired: false, disconnected: false };
     (globalThis as any).eggyQA = qa;
     globalThis.fetch = async (url, options) => {
       const action = String(url).split('/').at(-1)!;
@@ -57,6 +57,15 @@ export async function checkEggyExport(app: ElectronApplication, root: string, ca
         ? { taskId, state: 'success', phase: 'verified' }
         : { taskId, state: 'success', phase: 'partial', message: '1 个界面核验通过，CollectionUI 待核对',
             warnings: { Collection: 'CollectionUI 位置已变化' } });
+      if (qa.uploading && ['apply', 'progress', 'cancel'].includes(action)) {
+        if (taskId !== qa.batch.taskId) throw Error('wrong task');
+        if (action === 'cancel') qa.stopping = true;
+        else if (qa.stopping) {
+          qa.uploading = qa.stopping = false;
+          return Response.json({ taskId, state: 'failed', phase: 'cancelled', message: '已终止本次上传' });
+        }
+        return Response.json({ taskId, state: 'running', cancellable: !qa.stopping, stopping: qa.stopping });
+      }
       if (action === 'apply' && qa.expired) return Response.json({ detail: '没有对应任务或计划已过期，请重新预检' }, { status: 409 });
       if (action === 'apply' && qa.disconnected) throw Error('lost response');
       if (action === 'apply' && qa.pause)
@@ -235,6 +244,14 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   await button('重新核验并继续').click();
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   await button('同步到平台').click();
+  await button('核验与恢复').click();
+  await app.evaluate(() => { (globalThis as any).eggyQA.uploading = true; });
+  await button('导出 UI 和脚本').click();
+  await button('终止上传').click();
+  await dialog.getByText('上传已终止', { exact: true }).first().waitFor();
+  assert.deepEqual((await read()).calls.slice(-2), ['cancel', 'progress']);
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await button('同步到平台').click();
   const panel = page.getByRole('region', { name: '多选同步项目UI' });
   await panel.getByRole('button', { name: '全选', exact: true }).click();
   await page.evaluate(() => { window.confirm = () => false; });
@@ -258,6 +275,11 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   assert.ok(!(await rows.filter({ hasText: 'CollectionUI' }).innerText()).includes('已重建'));
   assert.ok((await panel.locator('details > small').first().textContent())?.includes(change));
 
+  await app.evaluate(() => Object.assign((globalThis as any).eggyQA, { uploading: true, disconnected: false }));
+  await panel.getByRole('button', { name: '开始同步（2）', exact: true }).click();
+  await panel.getByRole('button', { name: '终止上传' }).click();
+  await panel.getByText(/本轮完成 · 0 成功/).waitFor();
+  assert.deepEqual((await read()).calls.slice(-2), ['cancel', 'progress']);
   const source = saved.scripts.source;
   await mutate('uie.scripts.set', { source: '--'.padEnd(261800 - source.length, 'x') + '\n' + source });
   await mutate('uie.document.save', { relativePath: 'RebirthUI.json' });

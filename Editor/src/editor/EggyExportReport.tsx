@@ -98,10 +98,11 @@ export function ExportReport({ task, plan, preview, busy, connected, preparing }
         <progress aria-label="界面写入" value={1} max={1} />
         {task.phase !== 'saved' && <p>请在蛋仔世界编辑器保存地图。</p>}
       </section> : task && <section role="alert">
-        <strong>{task.state === 'unknown' ? '待确认导出结果' : '导出失败'}</strong>
+        <strong>{task.state === 'unknown' ? '待确认导出结果' : task.phase === 'cancelled' ? '上传已终止' : '导出失败'}</strong>
         <p>{message || '请检查连接后继续处理原任务。'}</p>
       </section>}
-    {(running || task?.state === 'unknown') && <p>取消等待不会撤销已开始的写入。</p>}
+    {task?.cancellable ? <p>终止后不再上传新图片，已提交的图片将等待回执并归类。关闭窗口不会立即终止上传。</p>
+      : (running || task?.state === 'unknown') && <p>关闭窗口不会撤销已开始的写入。</p>}
     {warnings.length > 0 && <section className="eggy-warning">
       <strong>注意事项（{warnings.length}）</strong>
       {warnings.map((warning, index) => <p key={index}>{eggyDisplayMessage(warning)}</p>)}

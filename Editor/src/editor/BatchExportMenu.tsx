@@ -302,7 +302,7 @@ export function BatchExportMenu({ editor, onEggyRecovery }: { editor: DocumentEd
           {eggy && onlyCurrent && !active && !pending && <button type="button" disabled={busy}
             onClick={() => { setOpen(false); onEggyRecovery(); }}>核验与恢复</button>}
           {eggy && !active && !pending && queue.some(item => item.status === 'skipped') && <button type="button" disabled={busy} onClick={() => void start(true)}>继续队列</button>}
-          {active ? <button type="button" disabled={stopping} onClick={stop}>{stopping ? '正在停止…' : '停止队列'}</button>
+          {active ? <button type="button" disabled={stopping} onClick={stop}>{stopping ? '正在停止…' : eggy && summary?.cancellable ? '终止上传' : '停止队列'}</button>
             : pending ? <>
               {eggy && summary?.canRestore && summary.taskId === pending.task?.id &&
                 <button disabled={busy} onClick={() => void start(true, false, true)}>用备份修复</button>}

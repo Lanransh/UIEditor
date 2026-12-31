@@ -661,6 +661,26 @@ test('自动回收状态跟随 Kit，未声明能力时保留旧图', async t =>
   assert.match(retirementMessage(await eggyTarget('workspace')), /旧图保留/);
 });
 
+test('桌面导出启用失联保护，终止只发送原任务和绑定', async t => {
+  const { workspace, store } = await fixture();
+  await writeFile(join(workspace, 'project.json'), JSON.stringify({ id: 'p', mode: 'eggy' }));
+  const target = { workspace, projectId: 'kit', mapId: 'map', mapName: '测试', pid: 1, overwrite: 1 as const };
+  const taskId = crypto.randomUUID();
+  const sent: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    sent.push(new URL(url).pathname);
+    if (sent.length === 1) assert.equal(new Headers(init.headers).get('X-Cancellable'), 'true');
+    const { root, ...payload } = JSON.parse(String(init.body));
+    assert.ok(root);
+    assert.deepEqual(payload, { projectId: 'kit', mapId: 'map', pid: 1, editorId: 'p', taskId });
+    return Response.json({ taskId, state: 'running', stopping: sent.length === 2 });
+  });
+  await eggySend(workspace, store(), { action: 'resume', taskId, target, monitorUploads: true });
+  const result = await eggySend(workspace, store(), { action: 'cancel', taskId, target });
+  assert.deepEqual(sent, ['/ui/resume', '/ui/cancel']);
+  assert.equal(result.stopping, true);
+});
+
 test('首次投递断连后仅在 Kit 明确查无任务时允许重新预检', async t => {
   const { workspace, store } = await fixture();
   await writeFile(join(workspace, 'project.json'), JSON.stringify({ id: 'p', mode: 'eggy' }));
