@@ -1,13 +1,13 @@
 import type { UIDocument, UINode } from './uiDocument';
 import { responsiveEggySource } from './eggyView';
 import { validateScripts } from './runtime';
-import { imageDigest, checkEggyImageFields, checkEggyImageScripts, eggyFields, eggyUri, type ImageAsset } from './imageAssets';
+import { imageDigest, checkEggyImageFields, checkEggyImageScripts, eggyFields, type ImageAsset } from './imageAssets';
 import type { Result } from './project';
 
 import type { SkinRender } from './skinBinding';
 export interface AttributeRow { nodeId: string; attributes: Record<string, string> }
 export interface EggyTarget {
-  prepareCanvas?: 1; workspaceImages?: 1; retirementProtocol?: 2; commonFolder?: string;
+  workspaceImages?: 1; retirementProtocol?: 2; commonFolder?: string;
   viewProtocol?: 1; finalScripts?: 2;
   nativeSkin?: 1;
   projectId: string; mapId: string; mapName: string; pid: number; workspace: string; skinAttributes?: 1; overwrite?: 1;
@@ -54,14 +54,12 @@ export type EggyRequest = { target: EggyTarget; taskId: string } & (
   { action: 'apply'; planId: string; digest: string } |
   { action: 'progress' | 'resume' | 'restore' | 'verify-save' } |
   { action: 'task' | 'retry-save' } |
-  { action: 'export'; document: UIDocument; attributes?: AttributeRow[] } |
-  { action: 'image'; sha256: string; id?: string; data?: string; replace?: boolean; generated?: boolean }
+  { action: 'image'; sha256: string; id?: string; data?: string; replace?: boolean }
 );
 declare global {
   interface Window {
     eggyKit: {
       preflight(document: UIDocument): Promise<Result<boolean>>;
-      receipts(target: EggyTarget): Promise<Result<[string, string][]>>;
       target(): Promise<Result<EggyTarget>>;
       send(request: EggyRequest): Promise<Result<EggyTask>>;
     };
@@ -97,7 +95,7 @@ export function omitInactiveSwallow(node: UINode) {
 }
 
 // Only use hashes of sources actually encountered by this export.
-export async function prepareEggy(document: UIDocument, _assets: ImageAsset[], _project: string, known = new Map<string, string>(), renders?: SkinRender[]) {
+export async function prepareEggy(document: UIDocument, _assets: ImageAsset[], _project: string, renders?: SkinRender[]) {
   checkEggyImageScripts(document.scripts);
   const snapshot = structuredClone(document);
   delete snapshot.skinDrafts;
@@ -107,7 +105,6 @@ export async function prepareEggy(document: UIDocument, _assets: ImageAsset[], _
   const groups = new Map<string, ImageGroup>();
   const warnings: string[] = [];
   let skippedSwallow = 0;
-  const values = new Map<string, Map<string, string>>();
   const native = new Map<string, Record<string, string>>();
   const hashes = new Map<string, Promise<string>>();
   async function visit(node: UINode, path: string) {
@@ -122,7 +119,6 @@ export async function prepareEggy(document: UIDocument, _assets: ImageAsset[], _
     if (node.skinBinding || node.assetBindings || node.imageResources?.length) {
       const bindings: {key:string;field?:string}[] = [...(node.imageResources ?? []), ...(node.skinBinding?.images ?? []), ...(node.assetBindings ?? [])];
       if (!renders) throw Error(path + ' 需要 Kit 支持节点 Attribute 写入与读回，已停止导出。');
-      values.set(node.id, new Map());
       const fields = bindings.filter(image => image.field);
       if (fields.length) native.set(node.id, {...native.get(node.id), ...Object.fromEntries(fields.map(image => [image.field!, image.key]))});
       for (const { key } of bindings) {
@@ -143,28 +139,7 @@ export async function prepareEggy(document: UIDocument, _assets: ImageAsset[], _
   }
   await visit(snapshot.root, document.name);
   if (skippedSwallow) warnings.push(`${skippedSwallow} 个关闭触摸的节点已省略 SwallowTouchEnabled=false。脚本开启触摸时，请同时设置吞触属性。`);
-  const missing: ImageGroup[] = [], reused: ImageGroup[] = [];
-  for (const group of groups.values()) {
-    const uri = known.get(group.sha256);
-    if (!uri) missing.push(group);
-    else { reused.push(group); resolveGroup(group, uri); }
-  }
-  function resolveGroup(group: ImageGroup, uri: string) {
-    if (!eggyUri(uri)?.startsWith('custom://')) throw Error('未取得有效的自有图片地址。');
-    for (const use of group.uses) {
-      values.get(use.node)!.set(use.key, uri);
-    }
-    known.set(group.sha256, uri);
-    const index = missing.indexOf(group);
-    if (index >= 0) missing.splice(index, 1);
-  }
-  return { snapshot, exportScripts, native, missing, warnings, reused, known, resolveGroup, groups: [...groups.values()],
-    get attributes() {
-      if (!renders) return undefined;
-      if (missing.length) throw Error('图片上传尚未完成。');
-      return Array.from(values, ([nodeId, attrs]) => ({ nodeId, attributes: Object.fromEntries(attrs) }));
-    },
-  };
+  return { snapshot, exportScripts, native, warnings, groups: [...groups.values()] };
 }
 
 export function eggyBatch(plans: Awaited<ReturnType<typeof prepareEggy>>[]): EggyBatch {

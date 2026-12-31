@@ -7,7 +7,7 @@ import { documentLocation } from '../shared/documents';
 import type { BatchExportItem, BatchExportStatus } from './batchExport';
 import type { DocumentEditor } from './useDocumentEditor';
 import { legacyImages, type EggyTarget, type EggyTask } from '../shared/eggyExport';
-import { canResumeEggy, canvasReplacement, EggyBatchDelivery, retirementMessage, taskMessage } from './eggyDelivery';
+import { canResumeEggy, canvasReplacement, retirementMessage, taskMessage } from './eggyDelivery';
 import { RepairDetails } from './EggyExportReport';
 import { runExport } from './exportPipeline';
 
@@ -28,8 +28,6 @@ export function BatchExportMenu({ editor, onEggyRecovery }: { editor: DocumentEd
   const mini = editor.strategy.mode === 'mini';
   const currentSource = useRef<string | undefined>(undefined);
   const original = useRef<EggyTarget | undefined>(undefined);
-  const known = useRef(new Map<string, string>());
-  const delivery = useRef(new EggyBatchDelivery());
   const pageStages = useRef(new Map<string, string>());
   const [open, setOpen] = useState(false);
   const history = useExportLog();
@@ -178,7 +176,7 @@ export function BatchExportMenu({ editor, onEggyRecovery }: { editor: DocumentEd
     history.log('工作区', currentSource.current ? '同步当前编辑内容' : (resume ? '继续处理 ' : '已选择 ') + batch.length + ' 个已保存界面');
     try {
       await runExport({ editor, batch, signal: operation.signal, updateItem, current, source: currentSource.current,
-        assets, targetId, setTargetId, resume, retry, restore, original, known, delivery, pending,
+        assets, targetId, setTargetId, resume, retry, restore, original, pending,
         history, summary, setSummary, priorTaskId });
     } catch (cause) {
       if (!mounted.current) return;
@@ -309,7 +307,7 @@ export function BatchExportMenu({ editor, onEggyRecovery }: { editor: DocumentEd
               {eggy && summary?.canRestore && summary.taskId === pending.task?.id &&
                 <button disabled={busy} onClick={() => void start(true, false, true)}>用备份修复</button>}
               {!eggy && pending.task && <button type="button" disabled={busy} onClick={() => void cancelTask()}>取消当前任务</button>}
-              <button type="button" className="batch-export-start" disabled={busy} onClick={() => void start(true)}>{eggy && original.current?.overwrite && pending.task
+              <button type="button" className="batch-export-start" disabled={busy} onClick={() => void start(true)}>{eggy && pending.task
                 ? canResumeEggy(summary) ? '重新核验并继续' : '继续查询' : mini || pending.task ? '继续队列' : '重试当前项'}</button>
             </> : <button type="button" className="batch-export-start" disabled={busy || loading || chosen.length === 0} onClick={() => void start()}>
               {`开始同步${chosen.length ? `（${chosen.length}）` : ''}`}

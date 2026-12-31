@@ -14,19 +14,13 @@ export async function checkEggyExport(app: ElectronApplication, root: string, ca
     const qa = { calls: [] as string[], batch: null as any, conflict: false, interrupted: false, select: false, multiple: false,
       restored: false, pause: false, autoResume: false, expired: false, disconnected: false };
     (globalThis as any).eggyQA = qa;
-    const child = process.getBuiltinModule('child_process');
-    const original = child.execFile;
-    child.execFile = ((file: string, ...args: any[]) => {
-      if (!file.endsWith('editor-cli.exe')) return Reflect.apply(original, child, [file, ...args]);
-      args.at(-1)(null, JSON.stringify({ execution_mode: 'sync_eval', result: 'ready' }));
-    }) as typeof original;
     globalThis.fetch = async (url, options) => {
       const action = String(url).split('/').at(-1)!;
       const body = JSON.parse(String(options!.body));
       const { taskId } = body;
       qa.calls.push(action);
       if (action === 'target') return Response.json({ projectId: 'kit', mapName: '测试', mapId: 'map', pid: 7,
-        overwrite: 1, nativeSkin: 1, skinAttributes: 1, viewProtocol: 1, saveVerification: 'reopen' });
+        prepareCanvas: 1, overwrite: 1, nativeSkin: 1, skinAttributes: 1, viewProtocol: 1, saveVerification: 'reopen' });
       if (action === 'clear-record') {
         if (!body.documentId || !body.editorId || body.mapId !== 'map') throw Error('wrong binding');
         return Response.json({ taskId, state: 'success', phase: 'cleared', message: '已清除当前界面导出记录。' });
@@ -113,7 +107,7 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   assert.equal(single.canApply, true);
   assert.equal(single.operation, 'plan');
   const qa = await read();
-  assert.deepEqual(qa.calls, ['target', 'target', 'plan']);
+  assert.deepEqual(qa.calls, ['target', 'plan']);
   assert.equal(qa.batch.documents[0].source, responsiveEggySource(before.document));
   assert.equal(qa.batch.documents[0].integration, undefined);
   assert.equal(Object.keys(qa.batch.images).length, 1);
@@ -121,8 +115,7 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   assert.equal(single.repairSummary.uploads, 1);
   assert.equal(single.repairSummary.repairs, 1);
   assert.equal(single.repairSummary.bindings, 1);
-  const task = { taskId: single.task.taskId, mapId: single.target.mapId };
-  await assert.rejects(send({ operation: 'apply', ...task, mapId: 'other' }), /地图/);
+  const task = { taskId: single.task.taskId };
   assert.equal((await send({ operation: 'apply', ...task })).task.state, 'running');
   await assert.rejects(send({ operation: 'apply', ...task }), /预检/);
   assert.equal((await send({ operation: 'progress', ...task })).task.phase, 'waitingSave');
@@ -150,7 +143,7 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   await app.evaluate(() => Object.assign((globalThis as any).eggyQA, { interrupted: false, conflict: true }));
   const blocked = await send({ documentIds: ids });
   assert.equal(blocked.canApply, false);
-  await assert.rejects(send({ operation: 'apply', taskId: blocked.task.taskId, mapId: 'map' }), /预检/);
+  await assert.rejects(send({ operation: 'apply', taskId: blocked.task.taskId }), /预检/);
   assert.equal((await read()).calls.filter((key: string) => key === 'apply').length, 2);
   assert.deepEqual(await state(), before);
   await app.evaluate(() => Object.assign((globalThis as any).eggyQA, { conflict: false, select: true }));
@@ -167,7 +160,7 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   assert.equal(stale.canApply, true);
   assert.match(stale.task.warnings['replacement-' + uid], /节点 ID 将变化/);
   await mutate('uie.scripts.set', { source: saved.scripts.source });
-  await assert.rejects(send({ operation: 'apply', taskId: stale.task.taskId, mapId: 'map' }), /预检/);
+  await assert.rejects(send({ operation: 'apply', taskId: stale.task.taskId }), /预检/);
   assert.equal((await read()).calls.filter((key: string) => key === 'apply').length, 2);
   await app.evaluate(() => Object.assign((globalThis as any).eggyQA, { select: false, pause: true, calls: [] }));
   const page = await app.firstWindow();
@@ -183,7 +176,7 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
     });
     observer.observe(document.body, { childList: true, attributes: true, subtree: true });
   });
-  await button('导出').click();
+  await button('同步到平台').click();
   await button('核验与恢复').click();
   const dialog = page.getByRole('dialog', { name: '导出到蛋仔' });
   await dialog.locator('button.import-primary:enabled').waitFor();
@@ -199,12 +192,12 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   await button('导出 UI 和脚本').click();
   await dialog.getByText('新图待核验 1').waitFor();
   await dialog.getByText('01234567-89ab-4def-8123-456789abcdef · 未选页面仍引用缺失图片 old').waitFor();
-  assert.deepEqual((await read()).calls, ['target', 'clear-record', 'target', 'plan', 'apply']);
+  assert.deepEqual((await read()).calls, ['target', 'clear-record', 'plan', 'apply']);
   await dialog.getByText(/查看详情 · 1 张图片/).click();
   await dialog.getByText(/旧 ID old/).click();
   await dialog.getByText(/RebirthUI \/ Test .*正常图片/).waitFor();
   await button('取消等待').click();
-  await button('导出').click();
+  await button('同步到平台').click();
   await button('核验与恢复').click();
   await button('重新核验并继续').click();
   await dialog.getByText('已读回绑定 1').waitFor().catch(async error => {
@@ -213,19 +206,19 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   assert.deepEqual((await read()).calls.slice(-3), ['apply', 'target', 'resume']);
   await dialog.getByRole('button', { name: '关闭' }).click();
   await app.evaluate(() => Object.assign((globalThis as any).eggyQA, { interrupted: true, autoResume: true }));
-  await button('导出').click();
+  await button('同步到平台').click();
   await button('核验与恢复').click();
   await button('导出 UI 和脚本').click();
   await dialog.getByText('已读回绑定 1').waitFor();
   assert.deepEqual((await read()).calls.slice(-3), ['target', 'plan', 'resume']);
   await dialog.getByRole('button', { name: '关闭' }).click();
   await app.evaluate(() => { (globalThis as any).eggyQA.autoResume = false; });
-  await button('导出').click();
+  await button('同步到平台').click();
   await button('核验与恢复').click();
   await button('导出 UI 和脚本').click();
   await button('重新核验并继续').waitFor();
   await button('取消等待').click();
-  await button('导出').click();
+  await button('同步到平台').click();
   await button('核验与恢复').click();
   await button('重新核验并继续').click();
   await dialog.getByText(/当前界面尚未导出/).waitFor();
@@ -238,14 +231,14 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   await button('重新检查').click();
   await button('重新核验并继续').waitFor();
   assert.notEqual((await read()).batch.taskId, expiredId);
-  assert.deepEqual((await read()).calls.slice(-4), ['apply', 'target', 'plan', 'apply']);
+  assert.deepEqual((await read()).calls.slice(-3), ['apply', 'plan', 'apply']);
   await button('重新核验并继续').click();
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
-  await button('导出').click();
-  const panel = page.getByRole('region', { name: '多选导出项目UI' });
+  await button('同步到平台').click();
+  const panel = page.getByRole('region', { name: '多选同步项目UI' });
   await panel.getByRole('button', { name: '全选', exact: true }).click();
   await page.evaluate(() => { window.confirm = () => false; });
-  await panel.getByRole('button', { name: '开始导出（2）', exact: true }).click();
+  await panel.getByRole('button', { name: '开始同步（2）', exact: true }).click();
   await panel.getByText(/队列已暂停/).waitFor();
   await panel.getByText('整批图片统计与保护原因').click();
   await panel.getByText(/查看详情 · 1 张图片/).click();
@@ -255,7 +248,7 @@ ui.skins.bind(button.id,skin.id,{{imageId=skin.setSource("正常图片",box.id),
   await panel.getByRole('button', { name: '重新核验并继续' }).click();
   await panel.getByText(/本轮完成 · 2 成功/).waitFor();
   await app.evaluate(() => { (globalThis as any).eggyQA.disconnected = true; });
-  await panel.getByRole('button', { name: '开始导出（2）', exact: true }).click();
+  await panel.getByRole('button', { name: '开始同步（2）', exact: true }).click();
   await panel.getByRole('button', { name: '继续查询' }).click();
   await panel.getByText(/本轮完成 · 2 成功/).waitFor();
   assert.deepEqual((await read()).calls.slice(-3), ['apply', 'target', 'progress']);

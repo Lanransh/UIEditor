@@ -5,22 +5,17 @@ import type { SkinRender } from '../shared/skinBinding';
 import type { DocumentEditor } from './useDocumentEditor';
 import { usesEggyView } from '../shared/eggyView';
 
-export async function connectEggy(workspace: string, original?: EggyTarget, recoverBatch = false) {
+export async function connectEggy() {
   const result = await window.eggyKit.target();
   if (!result.ok) throw new Error(result.error);
-  const target = result.value;
-  const durable = recoverBatch && original?.overwrite === 1 && target.overwrite === 1;
-  if (target.workspace !== workspace || (original && (original.workspace !== workspace || original.projectId !== target.projectId
-    || original.mapId !== target.mapId || (!durable && original.pid !== target.pid))))
-    throw new Error('原工程、地图或窗口已切换，请恢复原连接后继续。');
-  return target;
+  return result.value;
 }
 
 export async function sendEggy(request: EggyRequest): Promise<EggyTask> {
   try {
     const result = await window.eggyKit.send(request);
     if (result.ok) return result.value;
-    return { taskId: request.taskId, state: ['export','image'].includes(request.action) ? 'failed' : 'unknown', message: result.error };
+    return { taskId: request.taskId, state: request.action === 'image' ? 'failed' : 'unknown', message: result.error };
   } catch (error) {
     return { taskId: request.taskId, state: 'unknown', message: String(error) };
   }
@@ -31,30 +26,22 @@ export function canResumeEggy(task?: EggyTask) {
   return task?.state === 'unknown' && ['paused', 'running', 'repair'].includes(task.phase ?? '');
 }
 
-export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], project: string, target?: EggyTarget,
-  known = new Map<string, string>(), onStep?: (step: string) => void) {
+export async function deliveryPlan(document: UIDocument, assets: ImageAsset[], project: string,
+  onStep?: (step: string) => void) {
   if (!usesEggyView(document.scripts.source)) throw Error(document.name + ' 旧协议请先备份脚本并迁移到 CUIView，再导出。');
-  if (target && (!target.overwrite || target.viewProtocol !== 1))
-    throw Error('请升级 Kit 以支持 CUIView v1，再导出界面。');
   onStep?.('正在检查界面初始化和脚本');
   const checked = await window.eggyKit.preflight(document);
   if (!checked.ok) throw Error(checked.error);
   const bound = allNodes(document.root).some(n => n.imageResources?.length || n.skinBinding || n.assetBindings);
-  if (!target?.skinAttributes) return prepareEggy(document, assets, project, known);
   let renders: SkinRender[] = [];
   if (bound) {
-    if (!target.nativeSkin || !target.overwrite) throw Error('请升级 Kit 以支持静态皮肤图片写入和读回。');
     onStep?.('正在读取原图并生成皮肤图片');
     const result = await window.imageAssets.skinImages(document);
     if (!result.ok) throw Error(result.error);
     renders = result.value;
     onStep?.(`正在核对 ${renders.length} 个图片绑定并去重`);
-    if (target.overwrite) return prepareEggy(document, assets, project, new Map(), renders);
-    const receipts = await window.eggyKit.receipts(target);
-    if (!receipts.ok) throw Error(receipts.error);
-    for (const [hash, uri] of receipts.value) known.set(hash, uri);
   }
-  return prepareEggy(document, assets, project, known, renders);
+  return prepareEggy(document, assets, project, renders);
 }
 
 export async function planBatch(target: EggyTarget, plans: Awaited<ReturnType<typeof deliveryPlan>>[], signal?: AbortSignal,
@@ -112,11 +99,10 @@ export async function planBatch(target: EggyTarget, plans: Awaited<ReturnType<ty
 }
 
 export function imageRequest(target: EggyTarget, group: ImageGroup): EggyRequest {
-  const generated = group.uses.length > 0;
-  if (target.overwrite && generated) throw Error('请通过整批预检导出皮肤。');
-  const source = !generated && group.assets.find(asset => asset.eggy?.path);
+  if (group.uses.length) throw Error('请通过整批预检导出皮肤。');
+  const source = group.assets.find(asset => asset.eggy?.path);
   return { target, taskId: crypto.randomUUID(), action: 'image', sha256: group.sha256,
-    generated, replace: !generated && group.assets.some(asset => !!asset.eggy?.uri),
+    replace: group.assets.some(asset => !!asset.eggy?.uri),
     ...(source ? { id: source.id } : { data: group.preview.split(',')[1] }) };
 }
 
@@ -135,41 +121,6 @@ export async function bindGroup(editor: DocumentEditor, group: ImageGroup, uri: 
   }
 }
 
-export class EggyBatchDelivery {
-  private plans = new WeakMap<UIDocument, Awaited<ReturnType<typeof deliveryPlan>>>();
-  private uploads = new Map<string, UIDocument>();
-
-  remember(plan: Awaited<ReturnType<typeof deliveryPlan>>) {
-    this.plans.set(plan.snapshot, plan);
-  }
-
-  async submit(target: EggyTarget, document: UIDocument, signal: AbortSignal): Promise<EggyTask> {
-    const plan = this.plans.get(document);
-    if (!plan) throw Error('缺少批量导出快照，请重新选择界面。');
-    if (signal.aborted) return { taskId: crypto.randomUUID(), state: 'failed', message: '队列已停止，未写入界面。' };
-    const group = plan.missing[0];
-    if (!group) return sendEggy({ target, taskId: crypto.randomUUID(), action: 'export', document, attributes: plan.attributes });
-    const request = imageRequest(target, group);
-    this.uploads.set(request.taskId, document);
-    return this.advance(target, await sendEggy(request), signal);
-  }
-
-  async status(target: EggyTarget, taskId: string, signal: AbortSignal) {
-    return this.advance(target, await sendEggy({ target, taskId, action: 'task' }), signal);
-  }
-
-  private async advance(target: EggyTarget, task: EggyTask, signal: AbortSignal): Promise<EggyTask> {
-    const document = this.uploads.get(task.taskId);
-    if (!document || task.state === 'unknown' || task.state === 'running') return task;
-    this.uploads.delete(task.taskId);
-    if (task.state !== 'success') return task;
-    const plan = this.plans.get(document)!;
-    if (task.receipt?.sha256 !== plan.missing[0].sha256) throw Error('成图上传回执不匹配。');
-    plan.resolveGroup(plan.missing[0], task.receipt.uri);
-    return this.submit(target, document, signal);
-  }
-}
-
 export function repairSummary(plan?: EggyPlan) {
   if (!plan?.repairs || !Object.keys(plan.repairs).length) return;
   const hashes = new Set(Object.keys(plan.repairs));
@@ -182,7 +133,6 @@ export function repairSummary(plan?: EggyPlan) {
 }
 
 export function retirementMessage(target: EggyTarget) {
-  if (!target.overwrite) return '当前 Kit 使用旧协议，请升级以支持整批预检。不会回收旧图。';
   if (target.deletion && target.workspaceImages && target.retirementProtocol === 2)
     return '保存并核验重开地图后，才会复查并回收无引用的受管图片。未选页面仍在使用的旧图会保留。';
   if (target.deletion && target.workspaceImages) return '导出成功后自动清理本游戏 UI 导出目录内工作区未引用的托管图片，含公共图。旧地图引用不阻止删除，请先同步 Git 并保存其他页面。';
@@ -190,10 +140,8 @@ export function retirementMessage(target: EggyTarget) {
   return '真实回收未启用，旧图保留。' + (target.deletionReason ?? '');
 }
 
-export async function verifyReopened(target: EggyTarget, taskId?: string) {
-  const current = await connectEggy(target.workspace);
-  if (current.projectId !== target.projectId || current.mapId !== target.mapId || current.saveVerification !== 'reopen')
-    throw Error('请重开原工程绑定的地图并检查 Kit 版本。');
+export async function verifyReopened(taskId?: string) {
+  const current = await connectEggy();
   const result = await sendEggy({ action: 'verify-save', target: current, taskId: taskId ?? crypto.randomUUID() });
   if (result.state !== 'success' && result.message === '同名画布需选择并确认接管')
     throw Error('待核验的原画布已找不到。请重新导出对应界面，唯一同名画布会自动覆盖，多个同名时需选择。完成后请保存并重开地图。');

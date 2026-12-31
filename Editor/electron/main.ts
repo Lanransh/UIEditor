@@ -39,7 +39,7 @@ import { changeStyle, readStyles } from './project-styles';
 import { checkReferences, type SkinRender } from '../src/shared/skinBinding';
 import { references } from '../src/shared/skinBinding';
 import { skinFrame } from '../src/editor/skinBake';
-import { eggySend, eggyTarget, skinReceipts } from './eggy-export';
+import { eggySend, eggyTarget } from './eggy-export';
 import stud from '../src/assets/images/StudTile.png';
 import { ImageAssetStore, permanentImageRoot } from './image-assets';
 import { watchAssetDirectory } from './asset-watcher';
@@ -912,12 +912,11 @@ if (!app.requestSingleInstanceLock({ workspacePath: startupWorkspace ?? null, mc
       await preflightEggy(runtimeDirectory, input);
       return true;
     });
-    handle('eggy:receipts', target => skinReceipts(runtime, eggyWorkspace(), target as import('../src/shared/eggyExport').EggyTarget));
     handle('eggy:send', async request => {
       const batches: SkinBatch[] = [];
       let library: ReturnType<typeof skinLibrary> | undefined;
       try {
-        return await eggySend(eggyWorkspace(), imageStore(), request as import('../src/shared/eggyExport').EggyRequest, runtime,
+        return await eggySend(eggyWorkspace(), imageStore(), request as import('../src/shared/eggyExport').EggyRequest,
           (doc, assets, workspace, mode, lane) => renderBindings(doc, assets, workspace, mode, batches[lane] ??= {},
             doc.skinDrafts?.length ? undefined : library ??= skinLibrary(workspace)));
       } finally {

@@ -20,7 +20,6 @@ interface BatchExportHooks {
   validationError(document: UIDocument): string;
   submit(document: UIDocument): Promise<BatchTask>;
   status(task: BatchTask): Promise<BatchTask>;
-  eggy?: boolean;
   wait?(milliseconds: number): Promise<void>;
   onUpdate(item: BatchExportItem): void;
   signal?: AbortSignal;
@@ -51,7 +50,7 @@ export async function runSequentialExport(assets: Pick<BatchExportItem, 'path' |
   const results: BatchExportItem[] = [];
   function skipRemaining(index: number) {
     for (const asset of assets.slice(index)) {
-      const status = asset.task && !terminal.has(asset.task.status) ? 'stopped' : asset.document && !hooks.eggy ? 'uncertain' : 'skipped';
+      const status = asset.task && !terminal.has(asset.task.status) ? 'stopped' : asset.document ? 'uncertain' : 'skipped';
       const item: BatchExportItem = { ...asset, status, message: status === 'skipped' ? '队列已停止，尚未导出。'
         : '队列已停止，当前提交仍未确认结束。' };
       results.push(item); hooks.onUpdate(item);
@@ -77,10 +76,7 @@ export async function runSequentialExport(assets: Pick<BatchExportItem, 'path' |
         if (validationError) throw new Error(validationError);
         update({ status: 'submitting', message: '正在提交到 Toolkit…', document });
         task = await hooks.submit(document);
-        update({ task, document: hooks.eggy ? document : undefined });
-      } else if (hooks.eggy) {
-        task = await hooks.status(task);
-        update({ task });
+        update({ task, document: undefined });
       }
       update({ status: 'waiting', message: task.message || '等待 Studio 回执…' });
       while (task.status !== 'unknown' && !terminal.has(task.status)) {
@@ -98,7 +94,7 @@ export async function runSequentialExport(assets: Pick<BatchExportItem, 'path' |
       if (task.status === 'unknown') update({ status: 'uncertain', message: '回执不明，队列已暂停。' + task.message });
       else if (task.status === 'succeeded') update({ status: 'succeeded', document: undefined, message: task.message || '已导出到 Studio' });
       else if (terminal.has(task.status)) update({ status: 'failed', message: task.status === 'cancelled' ? '导出已取消' : task.message || '导出失败' });
-      else update({ status: 'stopped', message: hooks.eggy ? '队列已停止，当前任务仍可能在蛋仔世界编辑器执行。' : '队列已停止，当前任务仍可能在 Studio 执行。' });
+      else update({ status: 'stopped', message: '队列已停止，当前任务仍可能在 Studio 执行。' });
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
       update(item.status === 'submitting' || (asset.document && !asset.task)

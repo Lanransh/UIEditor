@@ -15,9 +15,7 @@ export function createEggyExport() {
       || plan.session !== session || plan.revision !== revision))
       throw Error('预检已失效或已投递，请先查询原任务，设计变化后重新预检。');
     if (operation === 'plan') pending = undefined;
-    const target = await connectEggy(editor.projectPath, plan?.request.target);
-    if (!target.overwrite) throw Error('请升级 Kit 以支持蛋仔整批预检。');
-    if (operation !== 'plan' && target.mapId !== args.mapId) throw Error('目标地图与任务不符，请核对 Kit 绑定。');
+    const target = plan?.request.target ?? await connectEggy();
     verify();
 
     if (operation === 'verify-save') {
@@ -54,7 +52,7 @@ export function createEggyExport() {
     const plans = [], failures = [];
     for (const document of documents) {
       try {
-        plans.push(await deliveryPlan(editor.strategy.validate(document), assets, editor.projectId, target));
+        plans.push(await deliveryPlan(editor.strategy.validate(document), assets, editor.projectId));
       } catch (error) {
         failures.push({ documentId: document.id, name: document.name, preflight: 'failed', delivery: 'notSent', reason: String(error) });
       }

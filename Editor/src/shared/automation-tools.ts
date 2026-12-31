@@ -9,7 +9,7 @@ const properties = {
   canvasIds: { type: 'object', propertyNames: uuid, minProperties: 1, maxProperties: 500,
     additionalProperties: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,128}$' } },
   documentIds: { type: 'array', items: uuid, minItems: 1, maxItems: 500, uniqueItems: true },
-  taskId: uuid, mapId: { type: 'string', minLength: 1 },
+  taskId: uuid,
   skinId: { type: 'string' }, imageId: { type: 'string' },
   width: { type: 'integer', minimum: 1, maximum: 4096 }, height: { type: 'integer', minimum: 1, maximum: 4096 },
   path: { type: 'string' }, minimized: { type: 'boolean', default: true },
@@ -48,7 +48,7 @@ const fields: Record<string, string[]> = {
   'uie.assets.search': ['query', 'library', 'offset', 'limit', 'projectId', 'projectPath'], 'uie.assets.get': ['id', 'library', 'projectId', 'projectPath'],
   'uie.assets.configure': ['sessionId', 'revision', 'id', 'name', 'tags', 'robloxId'],
   'uie.assets.import': ['sessionId', 'revision', 'library', 'filePath'],
-  'uie.document.export': ['operation', 'documentIds', 'canvasIds', 'taskId', 'mapId'],
+  'uie.document.export': ['operation', 'documentIds', 'canvasIds', 'taskId'],
   'uie.play.execute': ['source'],
   'uie.assets.copy': ['sessionId', 'revision', 'sourceProjectId', 'sourceAssetId', 'sourceProjectPath'],
   'uie.skins.list': ['query', 'offset', 'limit'],
@@ -77,7 +77,7 @@ const descriptions = [
   'Scroll a ScrollingFrame, Mini UIList or enabled EUIListView by ID. Supply exactly one of to or delta in canvas pixels; to preserves unspecified axes. Returns clamped position and range.',
   'Roblox: drag id to targetId (local from/to 0–1, default centers), to alone on id, or canvasTo {x,y} in 1280×720 pixels. Full drag uses steps 1–32 (default 8). For screenshots between calls use phase down (optional from), move (endpoint, optional holdMs), up (optional endpoint) or cancel with same source id. No click. Mini accepts the same endpoints and phases, hit-tests the actual item, scrolls its UIList after the drag threshold and treats a short tap as a click. EUI requires local from/to, uses preview touch hit testing and reports actual list position and range. EUI supports down (requires from), move (requires to), up and cancel on the same id. No targetId or canvasTo.',
   'For Roblox and Mini only. Import a local PNG/JPEG/WebP/GIF (up to 8 MiB) by absolute filePath into the current project or permanent image library. Saves immediately, without uploading or assigning a Roblox ID; not a document undo operation. Read fresh state after importing, then use ui.assets.apply(nodeId,assetId) in code.execute.',
-  'Export in edit mode. Roblox and Mini take no arguments and export the current snapshot including unsaved changes. Roblox requires configured image IDs and one Toolkit target. awaiting_studio still requires Studio confirmation and save. Eggy defaults to operation=plan (no writes): omit documentIds for the current design or supply saved project UI UUIDs for a batch. A unique same-name canvas is selected automatically. For multiple matches in task.candidates, ask the user and repeat plan with canvasIds mapping document UUIDs to selected canvas IDs. Warn that replaceExisting changes canvas and node IDs. Review task.plan.adoptions and task.plan.repairs before apply. Repairs are included in planned uploads. Check target.mapId, task.taskId, warnings and blocked pages. Only with user authorization use operation=apply with taskId and mapId to upload baked skins and write UI and scripts. Use progress with the same IDs after submission or timeout. Use resume only for the original interrupted task, never resubmit blindly. For waitingSave, after the user confirms SE save and reopen, use verify-save with the same IDs to check the binding and all pending pages. This may retire previously authorized images. Does not publish.',
+  'Export in edit mode. Roblox and Mini take no arguments and export the current snapshot including unsaved changes. Roblox requires configured image IDs and one Toolkit target. awaiting_studio still requires Studio confirmation and save. Eggy defaults to operation=plan (no writes): omit documentIds for the current design or supply saved project UI UUIDs for a batch. A unique same-name canvas is selected automatically. For multiple matches in task.candidates, ask the user and repeat plan with canvasIds mapping document UUIDs to selected canvas IDs. Warn that replaceExisting changes canvas and node IDs. Review task.plan.adoptions and task.plan.repairs before apply. Repairs are included in planned uploads. Check target.mapId, task.taskId, warnings and blocked pages. Only with user authorization use operation=apply with taskId to upload baked skins and write UI and scripts. Use progress with the same taskId after submission or timeout. Use resume only for the original interrupted task, never resubmit blindly. For waitingSave, after the user confirms SE save and reopen, use verify-save with the same taskId to check the binding and all pending pages. This may retire previously authorized images. Does not publish.',
   'Launch UIEditor if needed and open an existing UIEditorWorkspace by absolute path. minimized defaults to true; false shows the window normally. Reuses the same workspace without reloading. Unsafe switches require human intervention to save and close the existing editor. Never discards changes or force-kills. Returns ready state including workspacePath.',
   'Permanently delete a saved UI and its two companion Luau scripts by UUID target in the current project or permanent library. Template deletion requires user request or agreement. Requires session/revision and stopped preview. Deleting the open UI clears the canvas; unsaved changes require discardChanges=true. No dialog or document undo.',
   'Read-only Eggy or Mini skin PNG preview. Supply skinId, optional imageId and optional pixel width and height. Defaults to every image at design size.',
@@ -104,7 +104,7 @@ export function validateTool(name: string, args: unknown) {
   const values = args as Record<string, unknown>;
   if (name === 'uie.document.export') {
     if (values.operation === undefined || values.operation === 'plan') {
-      if (values.mapId !== undefined || values.taskId !== undefined) throw Error('预检不接受指定任务或地图。');
+      if (values.taskId !== undefined) throw Error('预检不接受指定任务。');
       if (values.documentIds !== undefined) validateDocumentIds(values.documentIds);
       if (values.canvasIds !== undefined) {
         const ids = values.canvasIds;
@@ -117,7 +117,6 @@ export function validateTool(name: string, args: unknown) {
       if (values.canvasIds !== undefined) throw Error('只有预检可选择画布。');
       if (values.documentIds !== undefined) throw Error('只有预检可指定界面列表。');
       validateUUID(values.taskId);
-      if (typeof values.mapId !== 'string' || !values.mapId.trim()) throw Error('请提供预检返回的 mapId。');
     }
   }
   if (values.projectPath !== undefined && values.projectId === undefined) throw Error('projectPath 须与 projectId 一起使用。');

@@ -27,14 +27,13 @@ try {
       const body = JSON.parse(options.body);
       const action = url.split('/').pop();
       globalThis.calls.push({ action, body });
-      if (action === 'target') return Response.json({ projectId: 'kit', mapId: '2', pid: 3, mapName: '测试' });
+      if (action === 'target') return Response.json({ projectId: 'kit', mapId: '2', pid: 3, mapName: '测试', ...(globalThis.receipt ? {} : { prepareCanvas: 1, skinAttributes: 1, nativeSkin: 1, overwrite: 1, viewProtocol: 1 }) });
       const { taskId, sha256 } = body;
       if (action === 'image') {
         globalThis.receipt = { uri: 'custom://test', assetId: '123', sha256, assetType: 'Image', uploadedAt: new Date().toISOString() };
         return Response.json({ taskId, state: 'saveFailed', receipt: globalThis.receipt });
       }
       if (action === 'retry-save') return Response.json({ taskId, state: 'success', receipt: globalThis.receipt });
-      if (action === 'export') throw new Error('断连');
       return Response.json({ taskId, state: 'success', scriptPath: 'Generated/CTestView.lua', canvasName: 'TestUI' });
     };
   }, parent);
@@ -79,7 +78,7 @@ try {
   await page.getByRole('button', { name: '解除原图绑定' }).waitFor();
   await button('同步到平台').click();
   await button('开始同步（1）').click();
-  await page.locator('.export-lines').getByText(/请升级 Kit 以支持 CUIView v1/).waitFor();
+  await page.locator('.export-lines').getByText(/请升级 Kit 以支持画布准备/).waitFor();
   await button('关闭同步窗口').click();
   assert.equal((await calls()).filter(call => call.action === 'export').length, 0);
   await button('项目图片').click();
@@ -108,7 +107,7 @@ try {
   await app.evaluate(() => {
     const previous = globalThis.fetch;
     globalThis.fetch = async (url, options) => url.endsWith('/target')
-      ? Response.json({ projectId: 'kit', mapId: '2', pid: 3, mapName: '测试', skinAttributes: 1, nativeSkin: 1, overwrite: 1, viewProtocol: 1 })
+      ? Response.json({ projectId: 'kit', mapId: '2', pid: 3, mapName: '测试', skinAttributes: 1, nativeSkin: 1, overwrite: 1, viewProtocol: 1, prepareCanvas: 1 })
       : previous(url, options);
   });
   await button('同步到平台').click();

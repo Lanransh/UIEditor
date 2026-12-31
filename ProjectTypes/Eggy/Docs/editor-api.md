@@ -10,9 +10,9 @@
 
 1. 单页用 `{}` 预检当前设计，包含未保存修改。批量用 `{"operation":"plan","documentIds":["<界面 UUID 1>","<界面 UUID 2>"]}`，从 `editor.documents.list()` 选择当前工程已保存的界面，按顺序读取磁盘版本。预检不会上传图片或写地图。
 2. 核对 `target.mapName`、`target.mapId`、`pages` 的警告及 `task.plan` 的变更和冲突。原图需要可用的资源 URI。若 `canApply` 为 false，不可提交部分页面。设计变化或重新预检后，旧预检失效。
-3. 用户已授权对应地图和变更且 `canApply` 为 true 时，用 `{"operation":"apply","taskId":"<task.taskId>","mapId":"<target.mapId>"}` 提交一次。Kit 按需上传烘焙图片，交付画布和 View，批次共用一份 CUIView。模拟脚本不写入游戏。
-4. 保留同一组 ID，将 operation 改为 `progress` 查询，超时或断线也先查原任务。预检提示存在未完成任务时，使用返回的原任务 ID。确认中断任务和恢复范围已获授权后才用 `resume` 续传原批次。`autoResume=true` 表示 Kit 已核对快照，可在已有导出授权内续跑一次。恢复其他旧快照后要说明当前设计尚未交付，再为当前设计预检。预检过期时用新计划，不重复提交原请求。
-5. `waitingSave` 表示仍需在 SE 保存地图、退出原进程并重开。用户确认已重开后，使用原任务和地图 ID 调用 `verify-save`。该操作核验当前绑定的全部待保存页面，可能执行之前已授权的旧图回收。`verified` 表示重开核验通过。单独报告 App 预览、投递、保存重开和 SE 试玩结果。导出不会发布地图。
+3. 用户已授权对应地图和变更且 `canApply` 为 true 时，用 `{"operation":"apply","taskId":"<task.taskId>"}` 提交一次。Kit 按需上传烘焙图片，交付画布和 View，批次共用一份 CUIView。模拟脚本不写入游戏。
+4. 保留同一任务 ID，将 operation 改为 `progress` 查询，超时或断线也先查原任务。预检提示存在未完成任务时，使用返回的原任务 ID。确认中断任务和恢复范围已获授权后才用 `resume` 续传原批次。`autoResume=true` 表示 Kit 已核对快照，可在已有导出授权内续跑一次。恢复其他旧快照后要说明当前设计尚未交付，再为当前设计预检。预检过期时用新计划，不重复提交原请求。
+5. `waitingSave` 表示仍需在 SE 保存地图、退出原进程并重开。用户确认已重开后，使用原任务 ID 调用 `verify-save`。该操作核验当前绑定的全部待保存页面，可能执行之前已授权的旧图回收。`verified` 表示重开核验通过。单独报告 App 预览、投递、保存重开和 SE 试玩结果。导出不会发布地图。
 
 若返回 `repairSummary`，其中 `uploads` 已包含 `repairs`，`bindings` 是补传涉及的绑定点数。用 `task.plan.repairs[sha256].missingIds` 和 `task.plan.changes` 按摘要关联旧 ID、页面、节点和属性。补传保留旧图，原图恢复后可能出现重复资源。未返回补传字段时不推断自动恢复能力。`task.imageSteps` 中的 `unknown` 和 `pending` 分别表示回执未知和新图待核验，保留原任务核对。`verified` 在图片步骤中仅表示该图可用，仍需检查绑定和地图保存结果。
 

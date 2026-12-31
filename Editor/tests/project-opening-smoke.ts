@@ -184,7 +184,7 @@ try {
   assert.ok((await hit.evaluate(el => el.style.backgroundImage)).includes(normal.previewImage.dataUrl));
   const output = await page.evaluate(doc => window.imageAssets.skinImages(doc), reopened);
   assert.ok(output.ok);
-  const batch = eggyBatch([await prepareEggy(reopened, rendered.value, eggy.manifest.id, new Map(), output.value)]);
+  const batch = eggyBatch([await prepareEggy(reopened, rendered.value, eggy.manifest.id, output.value)]);
   assert.equal(Object.keys(batch.images).length, 2);
   assert.deepEqual(batch.documents[0].native, { [icon.id]: { Image: '默认' } });
   assert.equal(batch.images[batch.documents[0].attributes[0].attributes['选中']], selected.previewImage.dataUrl.split(',')[1]);
@@ -237,7 +237,7 @@ try {
   const pageDoc=(await state()).document;
   const baked=await page.evaluate(doc=>window.imageAssets.skinImages(doc),pageDoc);
   assert.ok(baked.ok);
-  const packet=eggyBatch([await prepareEggy(pageDoc,rendered.value,eggy.manifest.id,new Map(),baked.value)]).documents[0];
+  const packet=eggyBatch([await prepareEggy(pageDoc,rendered.value,eggy.manifest.id,baked.value)]).documents[0];
   assert.deepEqual(packet.native,{[pageDoc.root.children[0].id]:{Image:'Placeholder'},
     [pageDoc.root.children[1].id]:{NormalImage:'CloseBG',PressImage:'Placeholder'}});
   assert.equal(packet.attributes[0].nodeId,pageDoc.root.id);
