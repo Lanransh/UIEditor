@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { ImageAssetStore } from '../electron/image-assets';
 import { eggySend, eggyTarget, pageScriptDigest, pageScriptSource, retirementIds, verifyViewScripts, viewBundle } from '../electron/eggy-export';
 import { createHash } from 'node:crypto';
-import { deliveryPlans, imageRequest, planBatch, repairSummary, retirementMessage, taskMessage, verifyReopened } from '../src/editor/eggyDelivery';
+import { deliveryPlans, imageRequest, planBatch, repairSummary, retirementMessage, taskMessage, taskNotice, verifyReopened } from '../src/editor/eggyDelivery';
 import { applyImageAsset, resolveImageAssets, studId, type ImageAsset } from '../src/shared/imageAssets';
 import { eggyBatch, prepareEggy } from '../src/shared/eggyExport';
 import { eggyBase, renameCanvas } from '../src/shared/eggyView';
@@ -134,6 +134,40 @@ test('补传按内容计入上传总数，跨页绑定逐项统计，兼容旧 K
   assert.deepEqual([summary.uploads, summary.repairs, summary.bindings], [20, 20, 48]);
   const message = taskMessage({ taskId: 't', phase: 'paused', state: 'unknown', plan: { ...plan, repairs }, uploaded: 1 });
   assert.match(message, /复用 9.*预计上传 20 张，其中补传 20 张.*48 处绑定.*已获上传回执 1/);
+});
+
+test('恢复导出提示区分上次窗口忙和图片不可见，技术详情保留原始回执', () => {
+  const task = { taskId: 'old-task', resumeId: 'old-task', state: 'unknown' as const, phase: 'paused',
+    message: '请先恢复未完成任务 old-task SE 窗口暂忙，无法确认地图，请稍后重试 [EDITOR_BUSY]',
+    step: 'upload:abcdef', uploaded: 128,
+    scripts: [{ cls: 'CTest', path: 'Generated/CTest.lua', target: 'abcdef', old: null, documentId: null }] };
+  assert.match(taskNotice(task)!, /上次.*SE.*重新核验并继续.*128/);
+  assert.doesNotMatch(taskNotice(task)!, /old-task|upload:|abcdef|Generated/);
+  assert.match(taskMessage(task), /EDITOR_BUSY.*upload:abcdef.*Generated/);
+  const missing = taskNotice({ ...task, message: '已取得图片 ID abc，图片暂不可见，请重新核验并继续' })!;
+  assert.match(missing, /查不到.*共建.*删除/);
+  assert.doesNotMatch(missing, /已确认删除|自动补传/);
+  assert.equal(taskNotice({ ...task, message: '脚本冲突' }), undefined);
+});
+
+test('图片核验失败时定位含原任务回执的工程 JSON，不显示资源 ID 或误报其他记录', async t => {
+  const { workspace, store } = await fixture();
+  const editorId = 'p', mapId = 'map', taskId = crypto.randomUUID(), resumeId = crypto.randomUUID();
+  await writeFile(join(workspace, 'project.json'), JSON.stringify({ id: editorId, mode: 'eggy' }));
+  const target = { workspace, projectId: 'kit', mapId, mapName: '测试', pid: 1, overwrite: 1 as const };
+  const file = join(workspace, 'eggy-export', createHash('sha256').update(JSON.stringify({ editorId, mapId })).digest('hex') + '.json');
+  await mkdir(join(workspace, 'eggy-export'));
+  const uris = { h: 'custom://oldImage' };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ taskId, resumeId, state: 'failed',
+    message: '已取得图片 ID oldImage，图片暂不可见，请重新核验并继续' }));
+  const query = () => eggySend(workspace, store(), { action: 'progress', taskId, target });
+  await writeFile(file, JSON.stringify({ tasks: [{ id: resumeId, uris }] }));
+  const task = await query();
+  assert.match(taskNotice(task)!, /导出记录.*SE 查不到/);
+  assert.doesNotMatch(taskNotice(task)!, /oldImage/);
+  assert.ok(taskMessage(task).includes(file));
+  await writeFile(file, JSON.stringify({ tasks: [{ id: taskId, uris }, { id: resumeId, uris: {} }] }));
+  assert.ok(!taskMessage(await query()).includes(file));
 });
 
 test('画布改名保留文档 ID、View 和组件归属，只更新模板声明', async () => {

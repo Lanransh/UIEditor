@@ -230,12 +230,36 @@ async function collectImages(workspace: string, store: ImageAssetStore, render: 
   return { resourcePages: pages, workspaceReferences: [...references] };
 }
 
+async function receiptFiles(workspace: string, editorId: string, target: EggyTarget, task: EggyTask, uri: string) {
+  const { mapId, projectId } = target;
+  const id = task.resumeId ?? task.taskId;
+  const files: string[] = [];
+  // Kit hashes sorted binding keys. Only show files that actually contain this task's receipt.
+  async function check(path: string, label: string) {
+    try {
+      const { tasks } = JSON.parse(await readFile(path, 'utf8'));
+      const job = Array.isArray(tasks) ? tasks.find(row => row.id === id) : tasks[id];
+      if (Object.values(job?.uris ?? {}).includes(uri)) files.push(label + ' ' + path);
+    } catch { /* A missing or unreadable record must not mask the Kit error. */ }
+  }
+  await check(join(workspace, 'eggy-export', sha(JSON.stringify({ editorId, mapId })) + '.json'), '工程共享记录');
+  const state = process.env.STUDIOGAMETOOLKIT_STATE_DIR || process.env.AIGAMEDEVPIPELINE_STATE_DIR
+    || (process.env.APPDATA && join(process.env.APPDATA, 'StudioGameToolkit'));
+  const settings = await readFile(join(dirname(workspace), 'GameKitWorkspace', 'setting.json')).catch(() => undefined);
+  if (state && settings) {
+    const binding = createHash('sha256').update(settings).digest('hex');
+    const key = sha(JSON.stringify({ binding, editorId, mapId, projectId }));
+    await check(join(state, 'ui-overwrite', key + '.json'), 'Kit 本机任务记录');
+  }
+  return files;
+}
+
 export async function eggySend(workspace: string, store: ImageAssetStore, request: EggyRequest, render?: RenderImages): Promise<EggyTask> {
   const { action, target, taskId } = request;
   if (!target || workspace !== target.workspace || !/^[\da-f-]{36}$/i.test(taskId)
     || !['task', 'retry-save', 'image', 'plan', 'apply', 'cancel', 'progress', 'resume', 'restore', 'verify-save', 'clear-record'].includes(action)) throw new Error('工程或任务无效，请重新连接。');
   const { projectId, mapId, pid } = target;
-  const payload = { projectId, mapId, pid, taskId };
+  const payload: { projectId: string; mapId: string; pid: number; taskId: string; editorId?: string } = { projectId, mapId, pid, taskId };
   const key = JSON.stringify([workspace, taskId]);
   const images: Record<string, string> = {};
   let planned: FrozenPage[] = [];
@@ -243,7 +267,7 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
     if (!target.overwrite) throw Error('请升级 Kit 后重试覆盖导出。');
     const { id, mode } = JSON.parse(await readFile(join(workspace, 'project.json'), 'utf8'));
     if (!id || mode !== 'eggy') throw Error('工程标识无效。');
-    Object.assign(payload, { editorId: id });
+    payload.editorId = id;
     if (action === 'clear-record') {
       if (!/^[\w-]{1,128}$/.test(request.documentId)) throw Error('界面标识无效。');
       Object.assign(payload, { documentId: request.documentId });
@@ -327,6 +351,10 @@ export async function eggySend(workspace: string, store: ImageAssetStore, reques
       request.monitorUploads && (action === 'apply' || action === 'resume'));
     if (task.taskId !== taskId || !['running','unknown','success','failed','saveFailed'].includes(task.state))
       throw new Error('Kit 任务回执不匹配。');
+    const missing = task.message?.match(/已取得图片 ID ([\w-]+)，图片暂不可见/);
+    if (missing && payload.editorId && (task.state === 'unknown' || task.state === 'failed')) {
+      task.receiptFiles = await receiptFiles(workspace, payload.editorId, target, task, 'custom://' + missing[1]);
+    }
     if (task.plan?.repairs !== undefined) {
       const { repairs, uploads, changes, stats } = task.plan;
       if (!repairs || typeof repairs !== 'object' || Array.isArray(repairs) || !Array.isArray(changes))

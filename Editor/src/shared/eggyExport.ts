@@ -30,6 +30,7 @@ export interface EggyPlan {
   changes: { documentId: string; nodeId: string; key: string; kind: string; old: string; sha256: string }[];
 }
 export interface EggyTask {
+  receiptFiles?: string[];
   integration?: Record<string,{ check:string; status:'verified'|'issue'|'unknown'; path:string; reason:string }[]>;
   candidates?: Record<string, { name: string; ids: string[]; missingId?: string }>;
   autoResume?: boolean;

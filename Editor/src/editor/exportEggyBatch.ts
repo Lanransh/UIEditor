@@ -1,5 +1,5 @@
 import { type EggyTarget, type EggyTask } from '../shared/eggyExport';
-import { canResumeEggy, canvasReplacement, connectEggy, type deliveryPlan, deliveryPlans, planBatch, sendEggy, taskMessage } from './eggyDelivery';
+import { canResumeEggy, canvasReplacement, connectEggy, type deliveryPlan, deliveryPlans, planBatch, sendEggy, taskMessage, taskNotice } from './eggyDelivery';
 import { eggyStepLabel } from './EggyExportReport';
 import type { BatchTask, BatchExportItem } from './batchExport';
 import type { ExportBatchContext } from './exportBatchContext';
@@ -7,7 +7,7 @@ import type { RefObject } from 'react';
 import type { useExportLog } from './ExportConsole';
 
 function batchTask(task: EggyTask, name: string, documentId?: string): BatchTask {
-  const message = [documentId && canvasReplacement(task, documentId), taskMessage(task)].filter(Boolean).join(' · ');
+  const message = [documentId && canvasReplacement(task, documentId), taskNotice(task) ?? taskMessage(task)].filter(Boolean).join(' · ');
   return { id: task.taskId, name, message,
     status: task.state === 'success' ? 'succeeded' : task.state === 'saveFailed' ? 'failed' : task.state };
 }

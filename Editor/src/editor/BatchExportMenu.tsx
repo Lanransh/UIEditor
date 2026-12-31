@@ -291,6 +291,7 @@ export function BatchExportMenu({ editor, onEggyRecovery }: { editor: DocumentEd
         </div>
       </>} recovery={!active && pending && <div className="batch-export-recovery" role="status">
         <span>{pending.message}</span>
+        {eggy && summary?.receiptFiles?.map(file => <small key={file}>{file}</small>)}
         {mini ? <small>已完成的界面将保留。</small> : pending.task ? <small>目标：{targetId} · 任务：{pending.task.id}</small>
           : <small>重试当前项会使用原快照恢复任务；确认当前项结束后才会继续。</small>}
       </div>}>

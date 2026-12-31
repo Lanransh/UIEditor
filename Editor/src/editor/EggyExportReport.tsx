@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { EggyPlan, EggyTask } from '../shared/eggyExport';
 import { findNode, type UIDocument } from '../shared/uiDocument';
-import { canvasReplacement, repairSummary, taskMessage } from './eggyDelivery';
+import { canvasReplacement, repairSummary, taskMessage, taskNotice } from './eggyDelivery';
 import './eggyExport.css';
 
 type Report = { task?: EggyTask; plan?: EggyPlan };
@@ -83,7 +83,7 @@ export function ExportReport({ task, plan, preview, busy, connected, preparing }
   const stats = plan?.stats;
   const warnings = Object.entries(task?.warnings ?? preview?.warnings ?? {}).map(([id, message]) => message.startsWith(id) ? message : id + ' · ' + message);
   const pending = Object.values(task?.imageSteps ?? {}).filter(status => status === 'pending').length;
-  const message = task?.message?.replace(timing, '');
+  const message = task && (taskNotice(task) ?? task.message?.replace(timing, ''));
   const success = task?.state === 'success';
   const running = task?.state === 'running';
   const metrics = stats && [
@@ -100,6 +100,7 @@ export function ExportReport({ task, plan, preview, busy, connected, preparing }
       </section> : task && <section role="alert">
         <strong>{task.state === 'unknown' ? '待确认导出结果' : task.phase === 'cancelled' ? '上传已终止' : '导出失败'}</strong>
         <p>{message || '请检查连接后继续处理原任务。'}</p>
+        {task.receiptFiles?.map(file => <p key={file} style={{ overflowWrap: 'anywhere' }}>{file}</p>)}
       </section>}
     {task?.cancellable ? <p>终止后不再上传新图片，已提交的图片将等待回执并归类。关闭窗口不会立即终止上传。</p>
       : (running || task?.state === 'unknown') && <p>关闭窗口不会撤销已开始的写入。</p>}

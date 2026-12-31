@@ -185,11 +185,26 @@ export function canvasReplacement(task: EggyTask, id: string) {
   return `${row.canvasName ?? id} 已重建，画布 ID ${row.replacedCanvasId} → ${next ?? '未返回新 ID'}，请核对外部引用。`;
 }
 
+export function taskNotice(task: EggyTask) {
+  if (task.state !== 'unknown' && task.state !== 'failed') return;
+  const message = task.message ?? '';
+  const retry = canResumeEggy(task) ? '点击“重新核验并继续”' : '重试';
+  const receipts = task.uploaded ? ` 已收到 ${task.uploaded} 张图片的上传回执。` : '';
+  if (message.includes('[EDITOR_BUSY]')) {
+    return (task.resumeId ? '上次导出时，' : '') + 'SE 窗口忙，无法确认目标地图。请确认地图已打开，等窗口恢复响应后' + retry + '。' + receipts;
+  }
+  if (message.includes('图片暂不可见')) {
+    const records = task.receiptFiles?.length ? '请将下方文件路径和任务信息发给维护者' : '未能定位记录文件，请将任务信息发给维护者';
+    return 'Kit 导出记录显示图片已上传，但 SE 查不到这张图，旧任务无法继续。请与共建成员确认是否删除过贴图。'
+      + '若未删除，请等同步完成后' + retry + '。若已删除，' + records + '，解除旧任务后重新导出。请勿删除整份 JSON。';
+  }
+}
+
 export function taskMessage(task: EggyTask) {
   const message = task.message || ({ running: '等待蛋仔世界编辑器写入…', failed: '导出失败', saveFailed: '保存地址失败',
     unknown: '结果未知，请继续查询原任务。', success: '已写入' })[task.state];
   const s = task.plan?.stats;
-  return [message, task.step, task.phase && '任务 ' + task.taskId, task.canvasName && '画布 ' + task.canvasName, task.scriptPath && '脚本 ' + task.scriptPath,
+  return [message, ...(task.receiptFiles ?? []), task.step, task.phase && '任务 ' + task.taskId, task.canvasName && '画布 ' + task.canvasName, task.scriptPath && '脚本 ' + task.scriptPath,
     s && `预计收集 ${s.collected} · 去重 ${s.unique} · 复用 ${s.reused} · 新增 ${s.added} · 替换 ${s.replaced} · 可回收 ${s.recyclable} · 写入 ${s.writes} · 解绑 ${s.unbinds}`,
     repairSummary(task.plan)?.message,
     ...(task.scripts ?? []).map(s => [s.path, s.intent ? '写入' : '复用', s.readback ?? '待读回'].join(' ')),
